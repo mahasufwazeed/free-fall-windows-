@@ -45,10 +45,15 @@ public static class Theme
     public static Color Color(string name) => ((SolidColorBrush)Brush(name)).Color;
 
     /// Windows 11 corners and a title bar that matches.
+    static bool _seen;
+    /// Off: the panel, Settings and the other windows are left out of every screenshot, like the buddy.
+    public static void SeenByModel(bool on) { _seen = on; foreach (Window w in Application.Current.Windows) Dress(w); }
+
     public static void Dress(Window w)
     {
         var h = new WindowInteropHelper(w).Handle;
         if (h == 0 || w.AllowsTransparency) return;
+        Win32.SetWindowDisplayAffinity(h, _seen ? 0u : 0x11u);
         var dark = Dark ? 1 : 0;
         Win32.DwmSetWindowAttribute(h, 20, ref dark, 4);
         var round = 2;

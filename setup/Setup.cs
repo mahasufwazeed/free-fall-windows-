@@ -22,12 +22,12 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Freefall for Windows Setup")]
 [assembly: AssemblyProduct("Freefall for Windows")]
 [assembly: AssemblyCopyright("Freefall contributors, MIT License")]
-[assembly: AssemblyVersion("0.3.1.0")]
-[assembly: AssemblyFileVersion("0.3.1.0")]
+[assembly: AssemblyVersion("0.3.2.0")]
+[assembly: AssemblyFileVersion("0.3.2.0")]
 
 static class Setup
 {
-    public const string Name = "Freefall for Windows", Version = "0.3.1", Marker = "freefall-files.txt";
+    public const string Name = "Freefall for Windows", Version = "0.3.2", Marker = "freefall-files.txt";
     const string AppKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\FreefallForWindows";
 
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -94,6 +94,25 @@ static class Setup
         foreach (var p in Running(folder)) try { p.Kill(); p.WaitForExit(5000); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }
     }
 
+    /// Virus scanners read a program file for minutes after it ran (McAfee does), so others may go on reading while it is
+    /// replaced. A file that is really locked gets up to 15 s to become free.
+    static void Extract(ZipArchiveEntry e, string to)
+    {
+        for (var tries = 0; ; tries++)
+            try
+            {
+                using (var from = e.Open())
+                using (var f = new FileStream(to, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) from.CopyTo(f);
+                File.SetLastWriteTime(to, e.LastWriteTime.DateTime);
+                return;
+            }
+            catch (Exception x)
+            {
+                if (!(x is IOException || x is UnauthorizedAccessException) || x is DirectoryNotFoundException || x is PathTooLongException || tries >= 60) throw;
+                System.Threading.Thread.Sleep(250);
+            }
+    }
+
     public static void Install(string folder, bool desktop, bool filesOnly, Action<double> progress)
     {
         var marker = Path.Combine(folder, Marker);
@@ -118,7 +137,7 @@ static class Setup
                 if (!to.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("This setup file is damaged. Download it again.");
                 if (e.Name.Length == 0) { Directory.CreateDirectory(to); continue; }
                 Directory.CreateDirectory(Path.GetDirectoryName(to));
-                e.ExtractToFile(to, true);
+                Extract(e, to);
                 now.Add(e.FullName.Replace('/', '\\'));
                 done += e.Length;
                 if (progress != null) progress(total == 0 ? 1 : (double)done / total);

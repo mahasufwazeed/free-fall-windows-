@@ -20,7 +20,7 @@ using System.Text;
 
 [assembly: AssemblyTitle("Freefall speech helper")]
 [assembly: AssemblyProduct("Freefall for Windows")]
-[assembly: AssemblyVersion("0.3.1.0")]
+[assembly: AssemblyVersion("0.3.2.0")]
 
 static class FreefallSpeech
 {

@@ -158,8 +158,12 @@ public sealed record Notice(string Short, string Full)
         : s.Contains("memory") ? ("This PC ran out of memory for the model", "Close some apps or pick a smaller model.")
         : null;
 
+    /// Paid up front and used up. Waiting does not help, so it is not the same as "busy".
+    static bool NoCredit(string s) => s.Contains("insufficient_quota") || s.Contains("credit_balance") || s.Contains("credit balance") || s.Contains("out of credit");
+
     static (string Short, string Step)? Model(string s) =>
-        s.Contains("401") || s.Contains("403") || s.Contains("api key") || s.Contains("unauthorized") ? ("The model refused the key", "Re-enter the key in Settings > Models.")
+        NoCredit(s) ? ("That account is out of credit", "Add credit on the company's website, or pick another model in Settings > Models.")
+        : s.Contains("401") || s.Contains("403") || s.Contains("api key") || s.Contains("unauthorized") ? ("The model refused the key", "Re-enter the key in Settings > Models.")
         : s.Contains("429") || s.Contains("quota") || s.Contains("rate limit") ? ("The model is busy or out of quota", "Wait a minute or pick another model.")
         : s.Contains("timed out") || s.Contains("took longer") || s.Contains("timeout") ? ("The model took too long", "Try again, or pick a faster model.")
         : s.Contains("connect") || s.Contains("network") || s.Contains("offline") ? ("Could not reach the model", "Check your connection, then try again.")
@@ -171,12 +175,22 @@ public sealed record Notice(string Short, string Full)
         .Replace("Freefall.app", "Freefall").Replace("menu-bar", "tray").Replace("menu bar", "tray")
         .Replace("your login Keychain", "Windows Credential Manager").Replace("Keychain", "Credential Manager");
 
+    /// Why Live is not on. Its model is chosen apart from the one for tasks, so say which one it was.
+    public static Notice Live(string name, string error, bool starting)
+    {
+        var (what, s) = (starting ? "did not start" : "stopped", $"Live {(starting ? "did not start" : "stopped")}");
+        var lower = error.ToLowerInvariant();
+        if (NoCredit(lower)) return new("Live: that account is out of credit", $"{name} {what}: that account is out of credit. Add credit on the company's website, or pick the other Live model in Settings > Voice.");
+        return new(s, Model(lower) is { } k ? $"{name} {what}. {k.Short}. {k.Step}" : $"{name} {what}: {ForWindows(error.Trim())}");
+    }
+
     public static Notice Error(string code, string message, bool local = false)
     {
         var msg = ForWindows(message.Trim());
         var lower = msg.ToLowerInvariant();
         if (local && LocalModel(lower) is { } own) return new(own.Short, $"{own.Short}. {own.Step}");
         var known = Model(lower);
+        if (NoCredit(lower)) return new(known!.Value.Short, $"The account behind this model is out of credit. {known.Value.Step}");
         var full = known is { } k && !msg.Contains(k.Step) && !lower.Contains("settings >") ? $"{msg}{(msg.EndsWith('.') ? " " : ". ")}{k.Step}" : msg;
         if (msg.Length is > 0 and <= Limit) return new(msg, full);
         var s = code switch

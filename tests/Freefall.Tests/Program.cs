@@ -120,6 +120,12 @@ Check("error fits the pill", Notice.Error("model", "The request to the model pro
 Check("Ollama off is said plainly", Notice.Error("model", "ollama: ConnectError: All connection attempts failed", true).Full == "Ollama is not running. Start it in Settings > Models.");
 Check("a missing local model is said plainly", Notice.Error("model", "ollama: HTTP 404: model 'x' not found", true).Full.StartsWith("That model is not in Ollama"));
 Check("hosted errors keep their own words", !Notice.Error("model", "openai: HTTP 401 unauthorized").Full.Contains("Ollama"));
+const string Broke = "ConnectionClosedError: received 1013 (try again later) insufficient_quota.credit_balance_exhausted; then sent 1013 (try again later) insufficient_quota.credit_balance_exhausted";
+var spent = Notice.Live("OpenAI Realtime", Broke, true);
+Check("Live says whose credit is used up", spent.Full.StartsWith("OpenAI Realtime did not start: that account is out of credit.") && spent.Full.Contains("Settings > Voice") && !spent.Full.Contains("1013") && spent.Short.Length <= Notice.Limit, spent.Full);
+Check("so does a task", Notice.Error("model", "openai: HTTP 429: insufficient_quota") is { Short: "That account is out of credit" } e1 && !e1.Full.Contains("429"));
+Check("a busy model is not called out of credit", Notice.Error("model", "gemini: HTTP 429: RESOURCE_EXHAUSTED check your plan and billing details").Full.Contains("Wait a minute"));
+Check("Live that ends by itself did not fail to start", Notice.Live("Gemini Live", "live session closed", false).Short == "Live stopped");
 Check("a model on this PC is found", new LocalModels(true, true, ["huihui_ai/qwen3.5-abliterated:9b", "qwen3.5:4b"]).Better("qwen3-vl:4b-instruct") == "qwen3.5:4b");
 Check("a model that is there stays", new LocalModels(true, true, ["a:latest", "b:1"]).Better("a") is null);
 Same("Mac words become Windows words", "on this PC", Notice.ForWindows("on this Mac"));

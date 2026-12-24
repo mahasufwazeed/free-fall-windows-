@@ -50,6 +50,7 @@ public sealed class HistoryWindow : Window
         var head = new Grid { Margin = new(24, 20, 16, 14), Children = { Ui.Text("History", "Title"), clear } };
         DockPanel.SetDock(head, Dock.Top);
         Content = new DockPanel { Children = { head, new ScrollViewer { Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false } } };
+        IsVisibleChanged += (_, _) => { if (IsVisible) Fill(); };
         Closed += (_, _) => _open = null;
         app.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(AppState.Recent) && IsVisible) Fill(); };
     }

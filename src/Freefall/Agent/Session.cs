@@ -119,7 +119,7 @@ public sealed class Session : IDisposable
         var here = Displays.UnderPointer().Id;
         var d = new JsonObject
         {
-            ["client"] = "freefall-windows-app/0.3.1",
+            ["client"] = "freefall-windows-app/0.3.2",
             ["displays"] = new JsonArray([.. Displays.All().OrderBy(x => x.Id != here).Select(DisplayJson)]),
             ["modes"] = Cfg.Mode == Mode.DryRun ? new JsonArray("dry-run") : new JsonArray("dry-run", Cfg.Mode.Wire()),
             ["mode"] = Cfg.Mode.Wire(),
@@ -467,6 +467,7 @@ public sealed class Session : IDisposable
         var d = new JsonObject { ["held"] = held, ["pointer"] = Pointer() };
         var front = WindowList.Front();
         if (front is { } f0 && f0.Pid != Processes.Self) _exec.LastFront = f0;
+        else if (front is not null && !(_exec.LastFront is { } l0 && Win32.IsWindow(l0.Hwnd))) _exec.LastFront = WindowList.Behind();
         var app = front is { } f && f.Pid != Processes.Self ? f : _exec.LastFront;
         var mine = Cfg.PrivateMode ? app is { } a && a.Pid == _exec.Target?.Pid : app is not null;
         d["frontmost_app"] = mine ? Processes.Name(app!.Value.Pid) : null;

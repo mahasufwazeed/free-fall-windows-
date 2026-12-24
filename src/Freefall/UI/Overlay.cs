@@ -352,11 +352,49 @@ public sealed class Overlay : IOverlay
 
     void Affinity()
     {
+        Theme.SeenByModel(_app.S.ModelSeesFreefall);
         Buddy.SeenByModel(_app.S.ModelSeesFreefall);
         Confirm.SeenByModel(_app.S.ModelSeesFreefall);
         foreach (var b in _boards.Values) b.SeenByModel(DrawingsSeen);
     }
     bool DrawingsSeen => _app.S.DrawingsVisible && !_app.S.PrivateMode;
+
+    // Freefall's own windows, when they cover what a step needs
+
+    readonly List<Window> _aside = [];
+    DispatcherTimer? _back;
+    int _quiet;
+
+    public bool StepAside(nint window) => _ui.Invoke(() =>
+    {
+        // An open list belongs to the window it dropped down from.
+        var owner = Win32.GetAncestor(window, 3);
+        var all = Application.Current.Windows.Cast<Window>().Where(w => w is not FloatingWindow && w.IsVisible).ToList();
+        Window? By(nint h) => all.FirstOrDefault(w => new WindowInteropHelper(w).Handle == h);
+        if ((By(window) ?? By(owner)) is not { } w) return false;
+        w.Hide();
+        // The panel opens with its shortcut again; anything else comes back by itself.
+        if (w is not Flyout && !_aside.Contains(w)) _aside.Add(w);
+        if (_back is null) { _back = new() { Interval = TimeSpan.FromMilliseconds(400) }; _back.Tick += (_, _) => ComeBack(); }
+        _quiet = 0;
+        _back.Start();
+        return true;
+    });
+
+    void ComeBack()
+    {
+        _quiet = _app.IsBusy ? 0 : _quiet + 1;
+        if (_quiet < 3) return;
+        _back!.Stop();
+        foreach (var w in _aside.Where(w => !w.IsVisible))
+        {
+            // Without taking the keyboard. Windows cannot do that for a maximized one.
+            w.ShowActivated = w.WindowState == WindowState.Maximized;
+            w.Show();
+            w.ShowActivated = true;
+        }
+        _aside.Clear();
+    }
 
     public void FlyTo(double x, double y) => _ui.BeginInvoke(() => Buddy.FlyTo(x, y));
 

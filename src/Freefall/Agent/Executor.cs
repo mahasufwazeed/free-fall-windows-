@@ -14,6 +14,8 @@ public interface IOverlay
     void ClearDrawings(bool byUser);
     void FlyTo(double x, double y);
     void Copied(byte[] png);
+    /// Hides one of Freefall's own windows until the task is over. False when it is not one that can.
+    bool StepAside(nint window);
 }
 
 /// Carries out one command line. Everything here runs on the session's own thread.
@@ -222,6 +224,22 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
 
     // Drive: the real mouse and keyboard
 
+    /// Freefall's own windows are left out of the model's picture, so they must not catch what it aims at behind them.
+    void MakeWay(IReadOnlyList<InputEvent> events)
+    {
+        Win32.GetCursorPos(out var at);
+        foreach (var e in events)
+        {
+            if (e.Kind == EventKind.Move) at = new() { X = (int)Math.Floor(e.X), Y = (int)Math.Floor(e.Y) };
+            else if (e.Kind is not (EventKind.ButtonDown or EventKind.Scroll)) continue;
+            for (var i = 0; i < 4 && Win32.WindowFromPoint(at) is var h and not 0 && Mine(h); i++)
+                if (!overlay.StepAside(Win32.GetAncestor(h, 2))) break;
+        }
+        if (cfg.Mode != Mode.Drive || !events.Any(e => e.Kind is EventKind.KeyDown or EventKind.Unicode)) return;
+        if (Win32.GetForegroundWindow() is var f and not 0 && Mine(f) && overlay.StepAside(Win32.GetAncestor(f, 2)))
+            for (var i = 0; i < 25 && (Win32.GetForegroundWindow() is var now && (now == 0 || Mine(now))); i++) Thread.Sleep(20);
+    }
+
     bool Mine(nint h) => WindowList.OwnerOf(Win32.GetAncestor(h, 2)).Pid == Processes.Self;
     bool Allowed(nint h)
     {
@@ -232,6 +250,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
 
     JsonObject Drive(WireCommand c, Line l, List<InputEvent> events)
     {
+        MakeWay(events);
         GuardSecure(c, l, uia.FocusIsSecure);
         if (Presses(l)) GuardPress(c, () => uia.At(events[0].X, events[0].Y));
         else if (PressesFocus(l)) GuardPress(c, uia.Focused);
@@ -274,7 +293,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         }
         if (_acted is { } a && Win32.IsWindow(a.Top)) return a;
         if (WindowList.Front() is { } f && f.Pid != Processes.Self) return f;
-        return LastFront is { } l && Win32.IsWindow(l.Hwnd) ? l : throw new LineException("no_target_app");
+        return LastFront is { } l && Win32.IsWindow(l.Hwnd) ? l : WindowList.Behind() ?? throw new LineException("no_target_app");
     }
     static bool InFront(uint pid) => WindowList.Front() is { } f && f.Pid == pid;
 
@@ -290,6 +309,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
     JsonObject BackgroundPointer(WireCommand c, Line l, List<InputEvent> events)
     {
         double x = events[0].X, y = events[0].Y;
+        MakeWay(events);
         var h = Win32.WindowFromPoint(new POINT { X = (int)Math.Floor(x), Y = (int)Math.Floor(y) });
         if (h == 0) throw new LineException("off_target_window");
         if (Mine(h)) throw new LineException("off_target_window: that is Freefall itself");

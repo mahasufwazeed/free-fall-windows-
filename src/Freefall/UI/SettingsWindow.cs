@@ -185,7 +185,7 @@ public sealed class SettingsWindow : Window
         Add(r, Row("Voice", null, voice));
         Add(r, Row("Rate", null, Ui.Row(Ui.Button("Try it", () => _app.Speech.Say("This is how I sound.", S.Voice, S.VoiceRate), "Ghost"), Named(Slide(S.VoiceRate, 0, 1, 0.1, x => { S.VoiceRate = x; _app.Save(); }), "Rate"))));
         var l = Section("Live conversation");
-        Add(l, Row("Live model", "Your microphone and one screenshot a second go to this company while Live is on.", Combo(Providers.Live.Select(x => (x.Label, x.Spec)), S.LiveSpec, x => { S.LiveSpec = x; _app.Save(brain: true); })));
+        Add(l, Row("Live model", "Chosen apart from the model for tasks. Your microphone and one screenshot a second go to this company while Live is on.", Combo(Providers.Live.Select(x => (x.Label, x.Spec)), S.LiveSpec, x => { S.LiveSpec = x; _app.Save(brain: true); })));
         Toggle(l, "Live speaks", "Off: you only see its words.", S.LiveSpeaks, on => { S.LiveSpeaks = on; _app.Save(); });
         Toggle(l, "I wear headphones", "On: you can interrupt while it speaks. Off: the microphone pauses then, so it does not hear itself.", S.Headphones, on => { S.Headphones = on; _app.Save(); });
         (string[] Voices, string[] Languages) info = ([], []);
@@ -348,7 +348,7 @@ public sealed class SettingsWindow : Window
         Add(p, Row("Right now", _app.Indicator + ".", null));
         var v = Section("What the model sees");
         Toggle(v, "Hide password managers", "1Password, Bitwarden, KeePass, Dashlane, LastPass, Proton Pass and Windows sign-in windows are black in every screenshot. Password fields always are.", S.HidePasswordManagers, x => { S.HidePasswordManagers = x; _app.Save(session: true); });
-        Toggle(v, "Let the model see Freefall", "Off: the buddy and this app are left out of screenshots. That includes your own screenshots and recordings.", S.ModelSeesFreefall, x => { S.ModelSeesFreefall = x; _app.Save(); });
+        Toggle(v, "Let the model see Freefall", "Off: Freefall's own windows and the buddy are left out of screenshots. That includes your own screenshots and recordings: turn this on to take a picture of Freefall.", S.ModelSeesFreefall, x => { S.ModelSeesFreefall = x; _app.Save(); });
         var m = Section("Memory");
         Toggle(m, "Remember recent tasks and preferences", "So “do that again” and “I use Edge” work. Kept on this PC and sent along with your requests.", S.MemoryOn, x => { S.MemoryOn = x; if (!x) _app.ForgetAll(); _app.Save(); Fill(); });
         if (S.MemoryOn && !_app.Memory.IsEmpty)
@@ -421,7 +421,7 @@ public sealed class SettingsWindow : Window
     void About()
     {
         var a = Section("Freefall for Windows");
-        Add(a, Row("Version 0.3.1", "Talk. It clicks. The Windows desktop app for the open-source Freefall agent.", null));
+        Add(a, Row("Version 0.3.2", "Talk. It clicks. The Windows desktop app for the open-source Freefall agent.", null));
         Button copy = null!;
         copy = Ui.Button("Copy a report", () => Flyout.Copied(copy, _app.Report()));
         Add(a, Row("Something wrong?", "Copies versions, your choices and the log. Keys and typed text are removed.", copy));

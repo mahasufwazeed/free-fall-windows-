@@ -156,6 +156,10 @@ public static class WindowList
         return h == 0 ? null : (OwnerOf(h).Pid, h);
     }
 
+    /// The app a person sees behind Freefall's own windows.
+    public static (uint Pid, nint Hwnd)? Behind() =>
+        All().FirstOrDefault(w => w.OnScreen && w.Pid != Processes.Self && !w.Tool && !w.SeeThrough && w.Title.Length > 0 && !IsShell(w.Class)) is { } b ? (b.Pid, b.Hwnd) : null;
+
     static readonly string[] NeverShare = ["WindowsTerminal", "ApplicationFrameHost"];
     public static string? PrivateRefusal(string exe) =>
         exe.Equals("WindowsTerminal", StringComparison.OrdinalIgnoreCase)

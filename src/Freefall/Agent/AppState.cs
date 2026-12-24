@@ -174,7 +174,19 @@ public sealed class AppState : Observable, ISessionHost
 
     // Connecting
 
-    public void Reconnect(bool restartBrain) { if (restartBrain) _brain.Stop(); _attempt = 0; Connect(); }
+    public void Reconnect(bool restartBrain)
+    {
+        if (restartBrain)
+        {
+            // Hang up first: a brain that goes away on purpose is not a lost connection.
+            var s = _session;
+            _session = null;
+            s?.Dispose();
+            _brain.Stop();
+        }
+        _attempt = 0;
+        Connect();
+    }
 
     public async void Connect()
     {
@@ -410,6 +422,8 @@ public sealed class AppState : Observable, ISessionHost
     // Live
 
     bool _wantLive;
+    /// Live has its own model, whatever does the other tasks.
+    public string LiveName => Providers.Live.FirstOrDefault(l => l.Spec == S.LiveSpec).Label ?? "Live";
     public void ToggleLive() { if (LiveOn || LiveStarting) { _session?.StopLive(); EndLive(); } else StartLive(); }
 
     void StartLive()
@@ -531,7 +545,7 @@ public sealed class AppState : Observable, ISessionHost
             return;
         }
         EndLive();
-        if (error is not null) { Trouble = Notice.ForWindows(error); Say(Status.Error, "Live did not start", 5); } else if (!asked) Say(Status.Idle, "Live is off", 2);
+        if (error is not null) { var n = Notice.Live(LiveName, error, asked); Trouble = n.Full; Say(Status.Error, n.Short, 5); } else if (!asked) Say(Status.Idle, "Live is off", 2);
     });
     void ISessionHost.Transcript(string role, string text, bool final) => On(() => Caption = role == "user" ? $"“{text}”" : text);
     void ISessionHost.LiveActivity(string who, bool active) { if (who == "user" && active) _player.Flush(); }
@@ -575,7 +589,7 @@ public sealed class AppState : Observable, ISessionHost
 
     /// For a bug report: versions, choices and the redacted log. No keys, no typed text, no screenshots.
     public string Report() => $"""
-        Freefall for Windows 0.3.1
+        Freefall for Windows 0.3.2
         Windows {Environment.OSVersion.Version}, .NET {Environment.Version}
         Mode {Mode.Wire()}, provider {S.Provider}, model {S.Model}, private {S.PrivateMode}, speech {S.Speech}
         Link {Link}, problem: {Log.Redact(Problem ?? "none")}
