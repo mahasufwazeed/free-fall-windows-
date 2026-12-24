@@ -81,6 +81,8 @@ public sealed class Settings
         get => Models.TryGetValue(Provider, out var m) && !string.IsNullOrWhiteSpace(m) ? m : Providers.Named(Provider).DefaultModel;
         set => Models[Provider] = value.Trim();
     }
+    /// Picks the model company for tasks. When it has a Live model too, Live goes along with it.
+    public void Use(string provider) { Provider = provider; if (Providers.LiveOf(provider) is { } live) LiveSpec = live; }
     [JsonIgnore] public bool VoiceLocal => Speech != "cloud";
     [JsonIgnore] public Mode EffectiveMode => Providers.Effective(Mode, Provider, DriveAllowed);
 

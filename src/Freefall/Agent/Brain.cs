@@ -75,7 +75,7 @@ public sealed class BrainProcess : IDisposable
         if (s.Language.Length > 0) args.AddRange(["--stt-language", s.Language.Split('-')[0]]);
         var info = Command(args);
         var given = new List<string>();
-        foreach (var name in Providers.BrainKeys(s.Provider, s.LiveSpec, !s.VoiceLocal))
+        foreach (var name in Providers.BrainKeys(s.Provider, Providers.LiveFor(s.LiveSpec, KeyVault.Has).Spec, !s.VoiceLocal))
             if (KeyVault.Read(name) is { Length: > 0 } key) { info.Environment[name] = key; given.Add(name); lock (Log.Secrets) Log.Secrets.Add(key); }
         info.Environment["FREEFALL_APP_KEYS"] = string.Join(',', given.Order());
         info.Environment["FREEFALL_EXIT_WITH_APP"] = "1";

@@ -43,7 +43,9 @@ public static class KeyVault
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CredReadW(string t, uint type, uint flags, out nint c);
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern bool CredDeleteW(string t, uint type, uint flags);
     [DllImport("advapi32.dll")] static extern void CredFree(nint c);
-    static string Target(string name) => $"Freefall:{name}";
+    /// `FREEFALL_VAULT` names another set of keys, so that tests never touch the user's own.
+    public static readonly string Vault = Environment.GetEnvironmentVariable("FREEFALL_VAULT") is { Length: > 0 } v ? v : "Freefall";
+    static string Target(string name) => $"{Vault}:{name}";
 
     public static bool Save(string name, string value)
     {

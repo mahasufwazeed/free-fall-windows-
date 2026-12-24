@@ -11,7 +11,7 @@ public static class Providers
     public static readonly Provider[] All =
     [
         new("OpenRouter", "openrouter", "OPENROUTER_API_KEY", "anthropic/claude-haiku-5.5", "One key for many models", "https://openrouter.ai/keys", "Claude, GPT, Gemini and more with one key"),
-        new("OpenAI", "openai", "OPENAI_API_KEY", "gpt-6-luna", "From the OpenAI platform", "https://platform.openai.com/api-keys", "Also turns your voice into text"),
+        new("OpenAI", "openai", "OPENAI_API_KEY", "gpt-6-luna", "From the OpenAI platform", "https://platform.openai.com/api-keys", "Also powers Live mode, and can turn your voice into text"),
         new("Anthropic", "anthropic", "ANTHROPIC_API_KEY", "claude-haiku-5-5", "From the Claude Console", "https://console.anthropic.com/settings/keys", "Claude, directly from Anthropic"),
         new("Gemini", "gemini", "GEMINI_API_KEY", "gemini-3.1-flash-lite", "From Google AI Studio", "https://aistudio.google.com/apikey", "Also powers Live mode"),
         new("DeepSeek", "deepseek", "DEEPSEEK_API_KEY", "deepseek-flash", "From the DeepSeek platform", "https://platform.deepseek.com/api_keys", "Low-cost hosted models"),
@@ -32,6 +32,16 @@ public static class Providers
         ("Gemini Live", "gemini-live:gemini-live-1", "GEMINI_API_KEY"),
         ("OpenAI Realtime", "openai-realtime:gpt-realtime-2.1", "OPENAI_API_KEY"),
     ];
+
+    /// The Live model that will really be used: the chosen one, or one with a saved key when the chosen one has none.
+    public static (string Label, string Spec, string Key) LiveFor(string spec, Func<string, bool> saved)
+    {
+        var chosen = Live.FirstOrDefault(l => l.Spec == spec);
+        if (chosen.Spec is null) chosen = Live[0];
+        return saved(chosen.Key) ? chosen : Live.FirstOrDefault(l => saved(l.Key)) is { Spec: not null } other ? other : chosen;
+    }
+    /// The Live model of the same company as a provider, or null when it has none.
+    public static string? LiveOf(string provider) => Named(provider).KeyName is { } key ? Live.FirstOrDefault(l => l.Key == key).Spec : null;
 
     /// Only the keys this setup needs are handed to the brain.
     public static List<string> BrainKeys(string provider, string liveSpec, bool cloudSpeech)

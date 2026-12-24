@@ -106,6 +106,37 @@ sealed class ModelServer : IDisposable
     public void Dispose() => _http.Close();
 }
 
+/// Stands in for Gemini Live on this PC: notes what the brain asks for, then refuses the key. So the microphone never opens.
+sealed class LiveServer : IDisposable
+{
+    public const int Port = 11998;
+    readonly System.Net.HttpListener _http = new();
+    readonly List<string> _seen = [];
+    public List<string> Seen { get { lock (_seen) return [.. _seen]; } }
+    public LiveServer()
+    {
+        _http.Prefixes.Add($"http://localhost:{Port}/");
+        _http.Start();
+        _ = Task.Run(async () => { while (_http.IsListening) { try { var c = await _http.GetContextAsync(); _ = Task.Run(() => Answer(c)); } catch (Exception e) when (e is System.Net.HttpListenerException or ObjectDisposedException) { return; } } });
+    }
+    async Task Answer(System.Net.HttpListenerContext c)
+    {
+        try
+        {
+            if (!c.Request.IsWebSocketRequest) { lock (_seen) _seen.Add("http"); c.Response.StatusCode = 401; c.Response.Close(); return; }
+            var ws = (await c.AcceptWebSocketAsync(null)).WebSocket;
+            var b = new byte[1 << 20];
+            var n = 0;
+            for (var end = false; !end;) { var got = await ws.ReceiveAsync(new ArraySegment<byte>(b, n, b.Length - n), default); n += got.Count; end = got.EndOfMessage; }
+            using var d = JsonDocument.Parse(b.AsMemory(0, n));
+            lock (_seen) _seen.Add($"{d.RootElement.GetProperty("setup").GetProperty("model").GetString()} with {c.Request.Headers["x-goog-api-key"]}");
+            await ws.CloseAsync(System.Net.WebSockets.WebSocketCloseStatus.PolicyViolation, "API key not valid. Please pass a valid API key.", default);
+        }
+        catch (Exception e) when (e is IOException or JsonException or KeyNotFoundException or System.Net.WebSockets.WebSocketException or System.Net.HttpListenerException) { }
+    }
+    public void Dispose() => _http.Close();
+}
+
 sealed class InUse() : Exception("this PC is in use");
 
 static class EndToEnd
@@ -132,6 +163,7 @@ static class EndToEnd
     static Process? _app;
     static string Data => Path.Combine(_work, "e2e-data");
     /// Not the usual shortcuts: the user's own Freefall may be running and must not answer.
+    const string Vault = "FreefallTest", LiveKey = "GEMINI_API_KEY", TestKey = "made-up-test-key";
     static readonly ushort[] OpenPanel = [0x11, 0x12, 0x10, 0x7A];
     static readonly List<string> Failed = [];
     static int _ok;
@@ -151,7 +183,8 @@ static class EndToEnd
     static AutomationElement? Part(string window, string id) => Win(window)?.FindFirst(TreeScope.Descendants, new OrCondition(
         new PropertyCondition(AutomationElement.AutomationIdProperty, id), new PropertyCondition(AutomationElement.NameProperty, id)));
     static List<string> Texts(string window) => [.. (Win(window)?.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text)).Cast<AutomationElement>() ?? []).Select(e => e.Current.Name)];
-    static bool Push(string window, string id) { if (Part(window, id) is not { } e) return false; ((InvokePattern)e.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); return true; }
+    static bool Push(string window, string id) { if (Win(window)?.FindFirst(TreeScope.Descendants, new AndCondition(new PropertyCondition(AutomationElement.IsInvokePatternAvailableProperty, true), new OrCondition(
+        new PropertyCondition(AutomationElement.AutomationIdProperty, id), new PropertyCondition(AutomationElement.NameProperty, id)))) is not { } e) return false; ((InvokePattern)e.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); return true; }
 
     static List<TaskRecord> Tasks() { try { return JsonSerializer.Deserialize<List<TaskRecord>>(File.ReadAllText(Path.Combine(Data, "history.json"))) ?? []; } catch (Exception e) when (e is IOException or JsonException) { return []; } }
     static string LogTail(int n = 6) { try { using var f = new FileStream(Path.Combine(Data, "freefall.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite); return string.Join("\n", new StreamReader(f).ReadToEnd().Split('\n').TakeLast(n)); } catch (IOException) { return ""; } }
@@ -164,6 +197,8 @@ static class EndToEnd
         File.WriteAllText(Path.Combine(Data, "settings.json"), JsonSerializer.Serialize(settings));
         var i = new ProcessStartInfo(_exe) { ArgumentList = { "--tray" }, UseShellExecute = false };
         i.Environment["FREEFALL_DATA"] = Data;
+        i.Environment["FREEFALL_VAULT"] = Vault; // never the user's own keys
+        i.Environment["FREEFALL_GEMINI_BASE_URL"] = $"http://localhost:{LiveServer.Port}/v1beta";
         if (_model is not null) i.Environment["FREEFALL_OLLAMA_BASE_URL"] = $"http://localhost:{ModelServer.Port}/v1";
         _app = Process.Start(i)!;
         _mine = GetTickCount();
@@ -203,6 +238,7 @@ static class EndToEnd
     public static int Run(string[] a)
     {
         (_exe, _work) = (a[0], a[1]);
+        Environment.SetEnvironmentVariable("FREEFALL_VAULT", Vault); // before anything reads a key
         var only = a.Length > 2 ? a[2] : "";
         // These tests need the keyboard and the front window: never take them from someone who is working.
         if (IdleSeconds() < 15 && !Until(() => IdleSeconds() >= 15, double.TryParse(Environment.GetEnvironmentVariable("E2E_WAIT"), out var w) ? w : 25)) { Console.WriteLine($"SKIPPED: this PC is in use (last input {IdleSeconds():0} s ago)"); return 3; }
@@ -217,7 +253,7 @@ static class EndToEnd
             var k = 1366 / d.Bounds.W;
             string At(string name, double dx = 0.5, double dy = 0.5) { var r = fx.Rect(name); return $"{Math.Round((r.X + r.W * dx - d.Bounds.X) * k)} {Math.Round((r.Y + r.H * dy - d.Bounds.Y) * k)}"; }
             object Settings(string mode, bool drive = false, bool priv = false, bool seen = true) => new { Onboarded = true, OpenKeys = "Ctrl+Alt+Shift+F11", TalkKeys = "Ctrl+Alt+Shift+F12", Mode = mode, DriveAllowed = drive, Provider = "Local", Models = new Dictionary<string, string> { ["Local"] = "scripted" }, ModelSeesFreefall = seen, Accepted = Array.Empty<string>(), PrivateMode = priv, PrivateApp = priv ? "Freefall-fixture" : "", Countdown = 6, ShowBuddy = true };
-            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("real", Real) };
+            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("real", Real) };
             foreach (var (name, go) in suites) if (only.Length == 0 ? name != "real" : only.Split(',').Contains(name)) { Console.WriteLine($"{name}  ({clock.Elapsed.TotalSeconds:0} s)"); go(); }
 
             void Background()
@@ -467,6 +503,52 @@ static class EndToEnd
                     Check("a click is not made on a window that came in between", refused && !early, string.Join(" / ", fx.New.TakeLast(4)));
                     Check("and the task goes on when it is gone", fx.New.LastOrDefault(l => l.Contains("\tname"))?.EndsWith("name covered") == true && Tasks().FirstOrDefault() is { Landed: true }, string.Join(" / ", fx.New.TakeLast(4)) + " " + Say(Tasks().FirstOrDefault()));
                 }
+            }
+            // Live and the first-run pages. Nothing here leaves this PC, and the microphone stays closed.
+            void Live()
+            {
+                if (KeyVault.Vault != Vault) throw new InvalidOperationException("the tests would touch the user's own keys, so nothing was tried");
+                using var gemini = new LiveServer();
+                object With(string provider, string live) => new { Onboarded = true, OpenKeys = "Ctrl+Alt+Shift+F11", TalkKeys = "Ctrl+Alt+Shift+F12", Mode = "Background", Provider = provider, LiveSpec = live, ModelSeesFreefall = true, Accepted = new[] { "Google" } };
+                string Saved() { using var j = JsonDocument.Parse(File.ReadAllText(Path.Combine(Data, "settings.json"))); return j.RootElement.GetProperty("LiveSpec").GetString()!; }
+                bool Panel() { for (var i = 0; i < 3; i++) { if (Part("Freefall", "Live conversation") is not null) return true; Polite(); Press(OpenPanel); if (Until(() => Part("Freefall", "Live conversation") is not null, 2)) return true; } return false; }
+                void SwitchLive() { if (!Panel()) return; Polite(); Part("Freefall", "Live conversation")!.SetFocus(); Thread.Sleep(80); Press(0x20); }
+                bool Shows(string window, string text, double seconds = 8) => Until(() => Texts(window).Any(t => t.Contains(text)), seconds);
+                string All(string window) => string.Join(" | ", Texts(window));
+                try
+                {
+                    // Tasks use Gemini and its key is saved, but Live was left on OpenAI, which has no key.
+                    if (!KeyVault.Save(LiveKey, TestKey)) throw new InvalidOperationException("the test key was not saved");
+                    StartApp(With("Gemini", "openai-realtime:gpt-realtime-2.1"));
+                    Check("the panel names the Live model that will be used", Panel() && Shows("Freefall", "with Gemini Live"), All("Freefall"));
+                    SwitchLive();
+                    Until(() => gemini.Seen.Count > 0);
+                    Check("Live starts with Gemini and the saved Gemini key", gemini.Seen.FirstOrDefault() == $"models/gemini-live-1 with {TestKey}", string.Join(", ", gemini.Seen) + " " + All("Freefall"));
+                    Check("a refused key is said plainly, with the right name", Shows("Freefall", "Gemini Live did not start. The model refused the key."), All("Freefall"));
+                    Check("nothing speaks of OpenAI", !All("Freefall").Contains("OPENAI"), All("Freefall"));
+
+                    // Without any key it says which ones would do, and the first-run pages keep out of it.
+                    KeyVault.Delete(LiveKey);
+                    StartApp(With("Demo", "openai-realtime:gpt-realtime-2.1"));
+                    SwitchLive();
+                    Check("without a key it names both that would do", Shows("Freefall", "Live needs a key from Google (Gemini) or OpenAI."), All("Freefall"));
+                    var opened = Panel() && Push("Freefall", "Settings");
+                    Until(() => Part("Freefall settings", "Run it again") is not null, 5);
+                    Check("the first-run window opens", Push("Freefall settings", "First-run setup") && Until(() => Win("Welcome to Freefall") is not null, 5), $"settings {opened}: {All("Freefall settings")} / panel: {All("Freefall")}");
+                    if (Win("Welcome to Freefall") is null) return;
+                    foreach (var next in (string[])["Continue", "I agree", "Continue", "Continue"]) { Until(() => Part("Welcome to Freefall", next) is not null, 4); Push("Welcome to Freefall", next); Thread.Sleep(500); }
+                    Check("its last page is there", Shows("Welcome to Freefall", "Try it safely"), All("Welcome to Freefall"));
+                    Check("and does not repeat the old error", !All("Welcome to Freefall").Contains("needs a key"), All("Welcome to Freefall"));
+                    Shot(Path.Combine(_work, "live-welcome.png"), Win("Welcome to Freefall")!.Current.NativeWindowHandle);
+                    SwitchLive();
+                    Shows("Freefall", "Live needs a key");
+                    Check("nor a new one about Live", !All("Welcome to Freefall").Contains("needs a key"), All("Welcome to Freefall"));
+                    Push("Welcome to Freefall", "Show me a dry run");
+                    Check("the dry run shows its result there", Until(() => Tasks().Count > 0, 15) && !All("Welcome to Freefall").Contains("needs a key"), All("Welcome to Freefall"));
+                    Push("Welcome to Freefall", "Finish");
+                    Check("picking OpenAI by hand is kept", Saved() == "openai-realtime:gpt-realtime-2.1", Saved());
+                }
+                finally { KeyVault.Delete(LiveKey); }
             }
             static bool Beige(byte[] jpeg, string at)
             {

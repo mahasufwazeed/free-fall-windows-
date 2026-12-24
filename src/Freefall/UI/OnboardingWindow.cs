@@ -70,6 +70,7 @@ public sealed class OnboardingWindow : Window
         _next.Content = _step switch { 1 => "I agree", 4 => "Finish", _ => "Continue" };
         _next.IsEnabled = true;
         _body.Children.Clear();
+        if (_step is 3 or 4 && !_app.IsBusy) _app.DismissAnswer(); // these pages show what happens now, not an older answer or error
         switch (_step) { case 0: Agent(); break; case 1: Sent(); break; case 2: Act(); break; case 3: Talk(); break; default: Try(); break; }
     }
 
@@ -110,7 +111,7 @@ public sealed class OnboardingWindow : Window
             var b = new RadioButton { GroupName = "agent", IsChecked = S.Provider == name, Style = Ui.Style("Choice"), Margin = new(0, 0, 12, 6) };
             AutomationProperties.SetName(b, $"{name}. {p.Blurb}");
             b.Content = new DockPanel { Children = { chip, Ui.Column(Ui.Text(name, "Strong"), Ui.Text(p.Blurb, "Note")) } };
-            b.Checked += (_, _) => { S.Provider = name; S.Save(); slot.Content = Extra(p); };
+            b.Checked += (_, _) => { S.Use(name); S.Save(); slot.Content = Extra(p); };
             _body.Children.Add(b);
         }
         slot.Content = Extra(Providers.Named(S.Provider));
@@ -194,7 +195,7 @@ public sealed class OnboardingWindow : Window
         _body.Children.Add(keys);
         if (Tray.Taken.Contains(S.TalkKeys)) _body.Children.Add(Ui.Text("Another program is using these keys. Pick others in Settings > Shortcuts.", "Note", new(0, 8, 0, 0)));
         var heard = Ui.Text("Try it now: hold the keys and say “scroll down”.");
-        _live = () => heard.Text = _app.Talking || _app.Status == Status.Listening ? "Listening…" : _app.Caption.Length > 0 ? $"Heard {_app.Caption}" : _app.Trouble ?? "Try it now: hold the keys and say “scroll down”.";
+        _live = () => heard.Text = _app.Talking || _app.Status == Status.Listening ? "Listening…" : _app.Caption.Length > 0 ? $"Heard {_app.Caption}" : _app.TaskTrouble ?? "Try it now: hold the keys and say “scroll down”.";
         _body.Children.Add(Ui.Card(heard, new(0, 20, 0, 0)));
         _body.Children.Add(Ui.Text("Microphone not working? Windows Settings > Privacy & security > Microphone > Let desktop apps access your microphone.", "Note", new(2, 14, 0, 0)));
     }
@@ -207,7 +208,7 @@ public sealed class OnboardingWindow : Window
         go.HorizontalAlignment = HorizontalAlignment.Left;
         _body.Children.Add(go);
         var card = Ui.Card(out1, new(0, 14, 0, 18));
-        _live = () => { out1.Text = _app.Trouble ?? (_app.Answer is { } a ? a : _app.StatusText); };
+        _live = () => { out1.Text = _app.TaskTrouble ?? (_app.Answer is { } a ? a : _app.StatusText); };
         Live();
         _body.Children.Add(card);
         _body.Children.Add(Point("\uE8A5", "Find it by the clock", "Click the orange drop next to the clock. If you do not see it, open the ˄ arrow there and drag the drop out."));

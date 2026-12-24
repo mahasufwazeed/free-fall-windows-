@@ -89,7 +89,11 @@ public sealed class AppState : Observable, ISessionHost
     public string? Answer { get => _answer; private set => Set(ref _answer, value); }
     string? _trouble;
     /// What went wrong with the last request, in full.
-    public string? Trouble { get => _trouble; private set => Set(ref _trouble, value); }
+    public string? Trouble { get => _trouble; private set { _aboutLive = false; Set(ref _trouble, value); } }
+    bool _aboutLive;
+    /// The same, unless it is about Live: the first-run pages have nothing to do with that.
+    public string? TaskTrouble => _aboutLive ? null : _trouble;
+    void LiveTrouble(string full, string brief, double seconds) { _aboutLive = true; Set(ref _trouble, full, nameof(Trouble)); Say(Status.Error, brief, seconds); }
     bool _live, _liveStarting, _talking, _consent;
     public bool LiveOn { get => _live; private set { Set(ref _live, value); Changed(nameof(StatusText), nameof(Indicator)); } }
     public bool LiveStarting { get => _liveStarting; private set => Set(ref _liveStarting, value); }
@@ -105,7 +109,7 @@ public sealed class AppState : Observable, ISessionHost
     public Mode Mode => S.EffectiveMode;
     public string ModeNote => Providers.Named(S.Provider).Scripted && S.Mode is Mode.Background or Mode.Drive ? "The Demo model only plans. Pick a real model to let it act." : Mode.Note();
     public string? PrivateAppName => !S.PrivateMode ? null : S.PrivateApp.Length == 0 ? "" : WindowList.Shareable().FirstOrDefault(a => a.Exe.Equals(S.PrivateApp, StringComparison.OrdinalIgnoreCase)).Name ?? S.PrivateApp;
-    public List<string> Recipients => Disclosure.Recipients(S.Provider, S.Model, LiveOn || LiveStarting ? S.LiveSpec : null, S.VoiceLocal ? null : "openai:", _info?.Decider);
+    public List<string> Recipients => Disclosure.Recipients(S.Provider, S.Model, LiveOn || LiveStarting ? _liveNow.Spec : null, S.VoiceLocal ? null : "openai:", _info?.Decider);
     public string Indicator => Disclosure.Indicator(S.PrivateMode, PrivateAppName, Recipients, _session?.Sending == true, S.VoiceLocal && !LiveOn);
     public List<TaskRecord> Recent => [.. History.Tasks.Take(4)];
 
@@ -422,21 +426,23 @@ public sealed class AppState : Observable, ISessionHost
     // Live
 
     bool _wantLive;
-    /// Live has its own model, whatever does the other tasks.
-    public string LiveName => Providers.Live.FirstOrDefault(l => l.Spec == S.LiveSpec).Label ?? "Live";
+    /// The Live model in use while Live is on, whatever is chosen meanwhile.
+    (string Label, string Spec, string Key) _liveNow = Providers.Live[0];
+    public string LiveName => (LiveOn || LiveStarting ? _liveNow : NextLive).Label;
+    (string Label, string Spec, string Key) NextLive => Providers.LiveFor(S.LiveSpec, KeyVault.Has);
     public void ToggleLive() { if (LiveOn || LiveStarting) { _session?.StopLive(); EndLive(); } else StartLive(); }
 
     void StartLive()
     {
-        var live = Providers.Live.FirstOrDefault(l => l.Spec == S.LiveSpec);
-        if (live.Key is { } key && !KeyVault.Has(key)) { Trouble = $"{live.Label} needs a key. Add {key} in Settings > Models."; Say(Status.Error, "Live needs a key", 4); return; }
+        _liveNow = NextLive;
+        if (!KeyVault.Has(_liveNow.Key)) { LiveTrouble($"Live needs a key from Google (Gemini) or OpenAI. Add {string.Join(" or ", Providers.Live.Select(l => l.Key))} in Settings > Models.", "Live needs a key", 4); return; }
         LiveStarting = true;
         if (!S.Covers(Recipients)) { LiveStarting = false; _wantLive = true; NeedsConsent = true; S.Accepted ??= []; return; }
         if (_session is not { Open: true } s) { LiveStarting = false; Say(Status.Error, "The brain is not ready yet", 3); return; }
-        s.StartLive(S.LiveSpec, S.LiveSpeaks);
+        s.StartLive(_liveNow.Spec, S.LiveSpeaks);
     }
     /// Consent for Live names its company too.
-    public List<string> AskedRecipients => Disclosure.Recipients(S.Provider, S.Model, _wantLive ? S.LiveSpec : null, S.VoiceLocal ? null : "openai:");
+    public List<string> AskedRecipients => Disclosure.Recipients(S.Provider, S.Model, _wantLive ? _liveNow.Spec : null, S.VoiceLocal ? null : "openai:");
 
     void EndLive() { _mic.Close(); _player.Flush(); (LiveOn, LiveStarting, Level) = (false, false, 0); Changed(nameof(Indicator)); }
 
@@ -539,13 +545,13 @@ public sealed class AppState : Observable, ISessionHost
         var asked = LiveStarting;
         if (on)
         {
-            try { _mic.Open(S.Microphone); } catch (InvalidOperationException e) { Trouble = e.Message; _session?.StopLive(); EndLive(); Say(Status.Error, "The microphone did not open", 5); return; }
+            try { _mic.Open(S.Microphone); } catch (InvalidOperationException e) { _session?.StopLive(); EndLive(); LiveTrouble(e.Message, "The microphone did not open", 5); return; }
             (LiveStarting, LiveOn, Caption) = (false, true, "");
             Say(Status.Idle, "Live. Just talk", 3);
             return;
         }
         EndLive();
-        if (error is not null) { var n = Notice.Live(LiveName, error, asked); Trouble = n.Full; Say(Status.Error, n.Short, 5); } else if (!asked) Say(Status.Idle, "Live is off", 2);
+        if (error is not null) { var n = Notice.Live(_liveNow.Label, error, asked); LiveTrouble(n.Full, n.Short, 5); } else if (!asked) Say(Status.Idle, "Live is off", 2);
     });
     void ISessionHost.Transcript(string role, string text, bool final) => On(() => Caption = role == "user" ? $"“{text}”" : text);
     void ISessionHost.LiveActivity(string who, bool active) { if (who == "user" && active) _player.Flush(); }
@@ -589,7 +595,7 @@ public sealed class AppState : Observable, ISessionHost
 
     /// For a bug report: versions, choices and the redacted log. No keys, no typed text, no screenshots.
     public string Report() => $"""
-        Freefall for Windows 0.3.2
+        Freefall for Windows 0.3.3
         Windows {Environment.OSVersion.Version}, .NET {Environment.Version}
         Mode {Mode.Wire()}, provider {S.Provider}, model {S.Model}, private {S.PrivateMode}, speech {S.Speech}
         Link {Link}, problem: {Log.Redact(Problem ?? "none")}

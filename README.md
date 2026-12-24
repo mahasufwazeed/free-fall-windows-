@@ -70,7 +70,7 @@ Tests are in `tests/Freefall.Tests`:
 Freefall.Tests [lines_cases.json]        the parts without a screen; the file is from the Freefall repository
 Freefall.Tests capture <folder>          what a screenshot contains
 Freefall.Tests looks <folder>            a picture of every window, light and dark
-Freefall.Tests e2e <Freefall.exe> <folder> [background,drive,private,guide,asks,covered]
+Freefall.Tests e2e <Freefall.exe> <folder> [background,drive,private,guide,asks,covered,live]
 Freefall.Tests e2e <Freefall.exe> <folder> real qwen3.5:4b
 ```
 

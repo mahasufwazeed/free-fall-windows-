@@ -185,7 +185,10 @@ public sealed class SettingsWindow : Window
         Add(r, Row("Voice", null, voice));
         Add(r, Row("Rate", null, Ui.Row(Ui.Button("Try it", () => _app.Speech.Say("This is how I sound.", S.Voice, S.VoiceRate), "Ghost"), Named(Slide(S.VoiceRate, 0, 1, 0.1, x => { S.VoiceRate = x; _app.Save(); }), "Rate"))));
         var l = Section("Live conversation");
-        Add(l, Row("Live model", "Chosen apart from the model for tasks. Your microphone and one screenshot a second go to this company while Live is on.", Combo(Providers.Live.Select(x => (x.Label, x.Spec)), S.LiveSpec, x => { S.LiveSpec = x; _app.Save(brain: true); })));
+        Add(l, Row("Live model", "Follows the provider when you pick Gemini or OpenAI in Models. Your microphone and one screenshot a second go to this company while Live is on.", Combo(Providers.Live.Select(x => (x.Label, x.Spec)), S.LiveSpec, x => { S.LiveSpec = x; _app.Save(brain: true); Fill(); })));
+        var (chosen, used) = (Providers.Live.FirstOrDefault(x => x.Spec == S.LiveSpec), Providers.LiveFor(S.LiveSpec, KeyVault.Has));
+        if (!KeyVault.Has(used.Key)) Add(l, Row("Live needs a key", $"Add {string.Join(" or ", Providers.Live.Select(x => x.Key))} in Models.", Ui.Button("Go to Models", () => Go("Models"))));
+        else if (used.Spec != chosen.Spec) Add(l, Row($"Using {used.Label}", $"{chosen.Label ?? "The chosen model"} has no key yet. Add {chosen.Key} in Models to use it.", Ui.Button("Go to Models", () => Go("Models"))));
         Toggle(l, "Live speaks", "Off: you only see its words.", S.LiveSpeaks, on => { S.LiveSpeaks = on; _app.Save(); });
         Toggle(l, "I wear headphones", "On: you can interrupt while it speaks. Off: the microphone pauses then, so it does not hear itself.", S.Headphones, on => { S.Headphones = on; _app.Save(); });
         (string[] Voices, string[] Languages) info = ([], []);
@@ -199,7 +202,7 @@ public sealed class SettingsWindow : Window
     void Models()
     {
         var m = Section("Model");
-        Add(m, Row("Provider", Providers.Named(S.Provider).Blurb, Combo(Providers.All.Select(p => (p.Name, p.Name)), S.Provider, x => { S.Provider = x; _app.Save(brain: true); Fill(); })));
+        Add(m, Row("Provider", Providers.Named(S.Provider).Blurb, Combo(Providers.All.Select(p => (p.Name, p.Name)), S.Provider, x => { S.Use(x); _app.Save(brain: true); Fill(); })));
         var p = Providers.Named(S.Provider);
         if (!p.Scripted && p.Vendor != "chatgpt")
         {
@@ -421,7 +424,7 @@ public sealed class SettingsWindow : Window
     void About()
     {
         var a = Section("Freefall for Windows");
-        Add(a, Row("Version 0.3.2", "Talk. It clicks. The Windows desktop app for the open-source Freefall agent.", null));
+        Add(a, Row("Version 0.3.3", "Talk. It clicks. The Windows desktop app for the open-source Freefall agent.", null));
         Button copy = null!;
         copy = Ui.Button("Copy a report", () => Flyout.Copied(copy, _app.Report()));
         Add(a, Row("Something wrong?", "Copies versions, your choices and the log. Keys and typed text are removed.", copy));

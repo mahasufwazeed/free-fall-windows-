@@ -119,7 +119,7 @@ public sealed class Session : IDisposable
         var here = Displays.UnderPointer().Id;
         var d = new JsonObject
         {
-            ["client"] = "freefall-windows-app/0.3.2",
+            ["client"] = "freefall-windows-app/0.3.3",
             ["displays"] = new JsonArray([.. Displays.All().OrderBy(x => x.Id != here).Select(DisplayJson)]),
             ["modes"] = Cfg.Mode == Mode.DryRun ? new JsonArray("dry-run") : new JsonArray("dry-run", Cfg.Mode.Wire()),
             ["mode"] = Cfg.Mode.Wire(),

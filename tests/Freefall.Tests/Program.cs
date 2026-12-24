@@ -91,6 +91,18 @@ Check("consent covers only that company", s.Covers(["OpenAI"]) && !s.Covers(["Op
 Check("the scripted model never acts", Providers.Effective(Mode.Drive, "Demo", true) == Mode.DryRun);
 Check("Drive needs its switch", Providers.Effective(Mode.Drive, "OpenAI", false) == Mode.Background && Providers.Effective(Mode.Drive, "OpenAI", true) == Mode.Drive);
 Check("only the keys in use", Providers.BrainKeys("Anthropic", "gemini-live:gemini-live-1", false) is var bk && bk.SequenceEqual(["ANTHROPIC_API_KEY", "GEMINI_API_KEY"]), string.Join(",", bk));
+const string G = "gemini-live:gemini-live-1", O = "openai-realtime:gpt-realtime-2.1";
+Same("Live uses the chosen model when its key is saved", O, Providers.LiveFor(O, _ => true).Spec);
+Same("or the one with a key when the chosen one has none", G, Providers.LiveFor(O, k => k == "GEMINI_API_KEY").Spec);
+Same("in both directions", O, Providers.LiveFor(G, k => k == "OPENAI_API_KEY").Spec);
+Same("without any key the choice stays", O, Providers.LiveFor(O, _ => false).Spec);
+Same("an unknown Live model becomes the first", G, Providers.LiveFor("old:model", _ => false).Spec);
+var pick = new Settings { LiveSpec = O };
+pick.Use("Anthropic"); Same("a provider without Live leaves Live alone", O, pick.LiveSpec);
+pick.Use("Gemini"); Same("Live goes along with Gemini", G, pick.LiveSpec);
+pick.Use("OpenAI"); Same("and with OpenAI", O, pick.LiveSpec);
+pick.Use("Local"); Same("a model on this PC leaves Live alone", O, pick.LiveSpec);
+Check("a provider that says it powers Live does", Providers.All.All(x => x.Blurb.Contains("Live") == (Providers.LiveOf(x.Name) is not null)));
 
 // Password managers
 Check("knows a vault", PasswordManagers.Is("Bitwarden", "Bitwarden") && PasswordManagers.Is("KeePassXC", "Database") && !PasswordManagers.Is("notepad", "Untitled"));
