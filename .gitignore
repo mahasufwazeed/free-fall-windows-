@@ -1,0 +1,8 @@
+bin/
+obj/
+out/
+work/
+dist/
+.vs/
+*.user
+FreefallSetup.exe

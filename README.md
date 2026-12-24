@@ -1,0 +1,81 @@
+# Freefall for Windows
+
+Talk. It clicks. Hold a key, say what you want, and Freefall looks at your screen and does it: it clicks, types, scrolls, opens apps, draws on the screen to show you things, and answers questions about what you see.
+
+This is a Windows desktop app for the open-source [Freefall](https://github.com/walidboulanouar/freefall) agent, which has its desktop app on the Mac. The agent itself (the "brain") is the original, unchanged, version 0.3.1; a small start file (`freefall_windows.py`) only tells the model about the commands this app has on Windows. Everything you see and everything that touches Windows is new.
+
+## Install
+
+Run `FreefallSetup.exe`. It installs for you only, needs no administrator rights, and brings everything it needs (about 270 MB). Windows may say it does not know the publisher, because the file is not signed: choose **More info**, then **Run anyway**.
+
+To remove it: Windows Settings > Apps > Installed apps > Freefall for Windows.
+
+Needs Windows 10 version 2004 or newer, 64-bit. Built and tested on Windows 11.
+
+## Use it
+
+Freefall lives by the clock. Click the orange drop, or:
+
+| Do this | Keys |
+| --- | --- |
+| Talk (hold, speak, let go) | `Ctrl+Shift+Space` |
+| Open the panel and type | `Ctrl+Alt+F` |
+| Stop everything, at any time | `Esc` `Esc` |
+
+You can change the first two in Settings > Shortcuts.
+
+**Four ways to work**
+
+- **Dry run** plans every step and does nothing.
+- **Background** works inside apps and leaves your mouse alone, even in a window behind the one you are using.
+- **Drive** uses your real mouse and keyboard, for apps that ignore Background. It is off until you allow it. Move the mouse to take over.
+- **Guide** draws on your screen to show you how, and never clicks.
+
+**Pick a model** in Settings > Models
+
+- **Demo** needs nothing and only plans.
+- **Local** uses [Ollama](https://ollama.com) on this PC: free, and nothing leaves it. Settings shows the models you have that can see pictures. How fast it is depends on your graphics card, and the first answer after a pause is the slowest.
+- **OpenRouter, OpenAI, Anthropic, Gemini** and others need your own API key. Keys are kept in Windows Credential Manager.
+
+## Your privacy
+
+- Nothing is sent to a company until you agree to that company by name.
+- Password fields and password managers are black in the screenshots.
+- *One app (Private)* in Settings > Privacy shares a single app's windows and nothing else.
+- It asks before it sends, deletes, pays or types a password. Right before every click it also reads the name of the button under the pointer, so a model that aims wrong is stopped too. No answer means no.
+- Your voice is turned into text by Windows on this PC, unless you choose OpenAI.
+- Settings, history and the log are in `%APPDATA%\Freefall`. Text that Freefall types is not written there.
+
+## What is different from the Mac app
+
+- Speech to text uses the speech recognition that is part of Windows. It knows the languages installed in Windows and is less accurate than the Mac app's own voice models, which are not included. When it is unsure, it shows you the words first.
+- Freefall cannot act in apps that run as administrator, and never locks or signs out of Windows.
+- Some apps (many games, and a few that draw their own controls) ignore Background mode. Use Drive there.
+
+## Build it yourself
+
+You need the .NET 11 SDK and Git Bash. Nothing else is downloaded.
+
+```sh
+sh tools/build.sh out            # build the app
+sh tools/speech.sh out/bin/Freefall/debug
+sh tools/package.sh work dist    # make dist/FreefallSetup.exe
+```
+
+Packaging takes the brain from an installed Freefall (`C:\Program Files\Freefall\brain`), or from the folder in `BRAIN`.
+
+Tests are in `tests/Freefall.Tests`:
+
+```
+Freefall.Tests [lines_cases.json]        the parts without a screen; the file is from the Freefall repository
+Freefall.Tests capture <folder>          what a screenshot contains
+Freefall.Tests looks <folder>            a picture of every window, light and dark
+Freefall.Tests e2e <Freefall.exe> <folder> [background,drive,private,guide,asks]
+Freefall.Tests e2e <Freefall.exe> <folder> real qwen3.5:4b
+```
+
+`e2e` runs the real app and brain against a small test window. It plays the model itself, so it needs no AI service; only `real` uses a model in Ollama. It waits until nobody is using the PC.
+
+## Credits
+
+Freefall is made by the Freefall contributors and is under the MIT License (see `LICENSE`). The installed app includes the Freefall brain with Python, and Microsoft's .NET; their licenses are in the `brain` and `runtime` folders.

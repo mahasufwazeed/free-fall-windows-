@@ -1,0 +1,473 @@
+// Runs the real app and the real brain against a target app. This program answers in place of a local model
+// (it listens where Ollama would), from a written script.
+// Usage: Freefall.Tests e2e <Freefall.exe> <work folder> [suites, such as background,guide]
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Windows.Automation;
+using Freefall.Core;
+using Freefall.Native;
+
+namespace Freefall.Tests;
+
+/// The target app, with its log of what really reached it.
+sealed class FixtureApp : IDisposable
+{
+    readonly Process _p;
+    readonly string _log, _layout;
+    readonly Dictionary<string, double[]> _at;
+    int _seen;
+    public uint Pid => (uint)_p.Id;
+    public nint Window { get; }
+
+    public FixtureApp(string folder, string title, int x, int y)
+    {
+        var id = title.Replace(' ', '-');
+        (_log, _layout) = (Path.Combine(folder, id + ".log"), Path.Combine(folder, id + ".layout"));
+        File.Delete(_log); File.Delete(_layout);
+        // A copy of this program's starter under the target's own name, so it counts as a separate app.
+        var exe = Path.Combine(AppContext.BaseDirectory, id + ".exe");
+        File.Copy(Environment.ProcessPath!, exe, true);
+        _p = Process.Start(new ProcessStartInfo(exe) { ArgumentList = { "fixture", title, $"{x}", $"{y}", _log, _layout }, UseShellExecute = false })!;
+        for (var i = 0; i < 100 && !File.Exists(_layout); i++) Thread.Sleep(50);
+        Thread.Sleep(80);
+        _at = File.ReadAllLines(_layout).Select(l => l.Split(' ')).ToDictionary(l => l[0], l => l.Skip(1).Select(double.Parse).ToArray());
+        _p.Refresh();
+        Window = _p.MainWindowHandle;
+    }
+    public RectD Rect(string name) { var a = _at[name]; return new(a[2], a[3], a[4], a[5]); }
+    string[] All() { try { using var f = new FileStream(_log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite); return new StreamReader(f).ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries); } catch (IOException) { return []; } }
+    /// Forgets everything logged so far.
+    public void Mark() => _seen = All().Length;
+    public string[] New => [.. All().Skip(_seen)];
+    public bool Saw(string what) => New.Any(l => l.Split('\t')[^1].StartsWith(what));
+    public void Dispose() { try { _p.Kill(); } catch (InvalidOperationException) { } _p.Dispose(); }
+}
+
+/// Stands in for Ollama: answers each request with the next part of the script and keeps what it was sent.
+sealed class ModelServer : IDisposable
+{
+    readonly System.Net.HttpListener _http = new();
+    readonly Lock _gate = new();
+    string[] _replies = ["done \"ok\"\n"];
+    int _next;
+    public readonly List<string> Requests = [];
+
+    public ModelServer()
+    {
+        _http.Prefixes.Add("http://localhost:11434/");
+        _http.Start();
+        _ = Task.Run(async () => { while (_http.IsListening) { try { var c = await _http.GetContextAsync(); _ = Task.Run(() => Answer(c)); } catch (Exception e) when (e is System.Net.HttpListenerException or ObjectDisposedException) { return; } } });
+    }
+    public void Play(string script) { lock (_gate) { _replies = script.Replace("\r", "").Split("\n---\n"); _next = 0; Requests.Clear(); } }
+    void Answer(System.Net.HttpListenerContext c)
+    {
+        try
+        {
+            var body = new StreamReader(c.Request.InputStream).ReadToEnd();
+            if (!c.Request.Url!.AbsolutePath.EndsWith("/chat/completions")) { c.Response.StatusCode = 404; c.Response.Close(); return; }
+            string text;
+            int turn;
+            lock (_gate) { Requests.Add(body); turn = _next++; text = _replies[Math.Min(turn, _replies.Length - 1)]; }
+            if (turn > 0) Thread.Sleep(2000); // a model needs time to think about what the last step changed
+            c.Response.ContentType = "text/event-stream";
+            using var w = new StreamWriter(c.Response.OutputStream) { AutoFlush = true };
+            foreach (var part in text.Chunk(9)) w.Write($"data: {JsonSerializer.Serialize(new { choices = new[] { new { index = 0, delta = new { content = new string(part) } } } })}\n\n");
+            w.Write("data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+        }
+        catch (Exception e) when (e is IOException or System.Net.HttpListenerException) { }
+    }
+    /// The pictures of the last request, as JPEG bytes.
+    public List<byte[]> Pictures()
+    {
+        lock (_gate)
+        {
+            var o = new List<byte[]>();
+            foreach (var r in Requests)
+                foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(r, "data:image/[a-z]+;base64,([A-Za-z0-9+/=]+)")) o.Add(Convert.FromBase64String(m.Groups[1].Value));
+            return o;
+        }
+    }
+    public void Dispose() => _http.Close();
+}
+
+sealed class InUse() : Exception("this PC is in use");
+
+static class EndToEnd
+{
+    static ModelServer _model = null!;
+    static uint _mine;
+    static bool _realInput;
+    static int _hung;
+    /// Has someone touched the mouse or keyboard since the last input this test sent?
+    static bool Touched() { var i = new LASTINPUTINFO { cbSize = 8 }; GetLastInputInfo(ref i); return !_realInput && unchecked((int)(i.dwTime - _mine)) > 120; }
+    static void Polite()
+    {
+        if (!Touched()) return;
+        if (!Until(() => IdleSeconds() >= 6, 20)) throw new InUse();
+        _mine = GetTickCount();
+    }
+
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [StructLayout(LayoutKind.Sequential)] struct LASTINPUTINFO { public uint cbSize, dwTime; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO i);
+    static double IdleSeconds() { var i = new LASTINPUTINFO { cbSize = 8 }; return GetLastInputInfo(ref i) ? unchecked(GetTickCount() - i.dwTime) / 1000.0 : 0; }
+    [DllImport("kernel32.dll")] static extern uint GetTickCount();
+    static string _work = "", _exe = "";
+    static Process? _app;
+    static string Data => Path.Combine(_work, "e2e-data");
+    static readonly List<string> Failed = [];
+    static int _ok;
+
+    static void Check(string what, bool ok, object? got = null) { Console.WriteLine($"  {(ok ? "ok  " : "FAIL")} {what}{(ok || got is null ? "" : $"\n         got: {got}")}"); if (ok) _ok++; else { Failed.Add(what); if (Touched()) Console.WriteLine("         (someone used the mouse or keyboard during this)"); } }
+    static bool Until(Func<bool> f, double seconds = 8) { var t = Stopwatch.StartNew(); while (t.Elapsed.TotalSeconds < seconds) { if (f()) return true; Thread.Sleep(40); } return f(); }
+
+    // The user's hands: real input that does not carry Freefall's mark.
+    static void Send(params INPUT[] i) { Win32.SendInput((uint)i.Length, i, Marshal.SizeOf<INPUT>()); _mine = GetTickCount(); }
+    static INPUT Key(ushort vk, bool up) => new() { type = 1, u = new() { ki = new() { wVk = vk, dwFlags = up ? 2u : 0 } } };
+    static void Press(params ushort[] vks) { Send([.. vks.Select(v => Key(v, false))]); Thread.Sleep(30); Send([.. vks.Reverse().Select(v => Key(v, true))]); }
+    static void Nudge(int dx, int dy) => Send(new INPUT { type = 0, u = new() { mi = new() { dx = dx, dy = dy, dwFlags = 1 } } });
+    static void Front(nint h) { Send(Key(0xE8, true)); Win32.SetForegroundWindow(h); Until(() => Win32.GetForegroundWindow() == h, 2); }
+
+    static AutomationElement? Win(string title) => AutomationElement.RootElement.FindFirst(TreeScope.Children, new AndCondition(
+        new PropertyCondition(AutomationElement.ProcessIdProperty, _app!.Id), new PropertyCondition(AutomationElement.NameProperty, title)));
+    static AutomationElement? Part(string window, string id) => Win(window)?.FindFirst(TreeScope.Descendants, new OrCondition(
+        new PropertyCondition(AutomationElement.AutomationIdProperty, id), new PropertyCondition(AutomationElement.NameProperty, id)));
+    static List<string> Texts(string window) => [.. (Win(window)?.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text)).Cast<AutomationElement>() ?? []).Select(e => e.Current.Name)];
+    static bool Push(string window, string id) { if (Part(window, id) is not { } e) return false; ((InvokePattern)e.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); return true; }
+
+    static List<TaskRecord> Tasks() { try { return JsonSerializer.Deserialize<List<TaskRecord>>(File.ReadAllText(Path.Combine(Data, "history.json"))) ?? []; } catch (Exception e) when (e is IOException or JsonException) { return []; } }
+    static string LogTail(int n = 6) { try { using var f = new FileStream(Path.Combine(Data, "freefall.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite); return string.Join("\n", new StreamReader(f).ReadToEnd().Split('\n').TakeLast(n)); } catch (IOException) { return ""; } }
+
+    static void StartApp(object settings)
+    {
+        StopApp();
+        if (Directory.Exists(Data)) Directory.Delete(Data, true);
+        Directory.CreateDirectory(Data);
+        File.WriteAllText(Path.Combine(Data, "settings.json"), JsonSerializer.Serialize(settings));
+        var i = new ProcessStartInfo(_exe) { ArgumentList = { "--tray" }, UseShellExecute = false };
+        i.Environment["FREEFALL_DATA"] = Data;
+        _app = Process.Start(i)!;
+        _mine = GetTickCount();
+        Until(() => LogTail().Contains("brain listening"), 15);
+        Thread.Sleep(700);
+    }
+    static void StopApp() { if (_app is null) return; try { _app.Kill(true); _app.WaitForExit(3000); } catch (InvalidOperationException) { } _app = null; }
+
+    /// Types a request into the real panel, as a user would. The script says what the "model" answers.
+    static bool Ask(nint front, string script, string text = "do the test")
+    {
+        Polite();
+        _model?.Play(script);
+        if (front != 0) Front(front);
+        for (var go = 0; go < 3; go++)
+        {
+            Press(0x11, 0x12, 0x46); // Ctrl+Alt+F
+            if (!Until(() => Part("Freefall", "Ask") is not null, 2)) continue;
+            ((ValuePattern)Part("Freefall", "Ask")!.GetCurrentPattern(ValuePattern.Pattern)).SetValue(text);
+            if (Until(() => Part("Freefall", "Send") is not null, 1) && Push("Freefall", "Send")) return true;
+        }
+        Check("the panel opens with its shortcut", false, LogTail());
+        return false;
+    }
+    static TaskRecord? Do(nint front, string script, double seconds = 10, string text = "do the test")
+    {
+        var n = Tasks().Count;
+        if (!Ask(front, script, text)) return null;
+        if (Until(() => Tasks().Count > n, seconds)) return Tasks()[0];
+        if (Win("Freefall asks") is not null) Console.WriteLine("         it was asking: " + string.Join(" | ", Texts("Freefall asks")));
+        if (++_hung >= 2) throw new InvalidOperationException("two tasks never ended, so the rest was not tried\n" + LogTail());
+        return null;
+    }
+    static string Say(TaskRecord? t) => t is null ? "the task never ended\n" + LogTail() : $"landed {t.Landed}, problem '{t.Problem}', steps {string.Join(" | ", t.Steps.Select(s => $"{s.Text}: {s.Status}"))}";
+
+    public static int Run(string[] a)
+    {
+        (_exe, _work) = (a[0], a[1]);
+        var only = a.Length > 2 ? a[2] : "";
+        // These tests need the keyboard and the front window: never take them from someone who is working.
+        if (IdleSeconds() < 15 && !Until(() => IdleSeconds() >= 15, double.TryParse(Environment.GetEnvironmentVariable("E2E_WAIT"), out var w) ? w : 25)) { Console.WriteLine($"SKIPPED: this PC is in use (last input {IdleSeconds():0} s ago)"); return 3; }
+        var clock = Stopwatch.StartNew();
+        try
+        {
+            var real = only.StartsWith("real");
+            using var model = _model = real ? null! : new ModelServer();
+            using var fx = new FixtureApp(_work, "Freefall fixture", 120, 120);
+            using var other = new FixtureApp(_work, "Other app", 700, 300);
+            var d = Displays.At(fx.Rect("save").X, fx.Rect("save").Y);
+            var k = 1366 / d.Bounds.W;
+            string At(string name, double dx = 0.5, double dy = 0.5) { var r = fx.Rect(name); return $"{Math.Round((r.X + r.W * dx - d.Bounds.X) * k)} {Math.Round((r.Y + r.H * dy - d.Bounds.Y) * k)}"; }
+            object Settings(string mode, bool drive = false, bool priv = false) => new { Onboarded = true, Mode = mode, DriveAllowed = drive, Provider = "Local", Models = new Dictionary<string, string> { ["Local"] = "scripted" }, ModelSeesFreefall = true, Accepted = Array.Empty<string>(), PrivateMode = priv, PrivateApp = priv ? "Freefall-fixture" : "", Countdown = 6, ShowBuddy = true };
+            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("real", Real) };
+            foreach (var (name, go) in suites) if (only.Length == 0 ? name != "real" : only.Split(',').Contains(name)) { Console.WriteLine($"{name}  ({clock.Elapsed.TotalSeconds:0} s)"); go(); }
+
+            void Background()
+            {
+                StartApp(Settings("Background"));
+                Win32.GetCursorPos(out var before);
+                fx.Mark();
+                var t = Do(fx.Window, $"click {At("save")}\ndone \"saved\"\n");
+                Check("a click presses the button", fx.Saw("click save"), Say(t));
+                Check("the task is in the history as done", t is { Landed: true }, Say(t));
+
+                fx.Mark();
+                t = Do(fx.Window, $"click {At("name")}\n---\ntype \"Zoë 👋 100%\"\ndone \"typed\"\n");
+                Check("typing lands, with accents and emoji", fx.Saw("name Zoë 👋 100%"), string.Join(" / ", fx.New.TakeLast(3)) + " " + Say(t));
+                fx.Mark();
+                t = Do(fx.Window, $"click {At("name")}\npress ctrl+a\ntype \"new\"\ndone \"typed\"\n");
+                Check("select all and replace", fx.New.LastOrDefault(l => l.Contains("\tname"))?.EndsWith("name new") == true, string.Join(" / ", fx.New.TakeLast(5)) + " " + Say(t));
+                fx.Mark();
+                t = Do(fx.Window, $"scroll {At("list")} 0 600\ndone \"scrolled\"\n");
+                Check("a list scrolls", fx.Saw("list at"), Say(t));
+                fx.Mark();
+                t = Do(fx.Window, $"double {At("canvas", 0.3, 0.3)}\nclick {At("canvas", 0.6, 0.6)} right\ndrag {At("canvas", 0.2, 0.2)} {At("canvas", 0.8, 0.8)}\ndone \"drew\"\n");
+                Check("double click", fx.Saw("double Left"), string.Join(" / ", fx.New) + Say(t));
+                Check("right click", fx.Saw("down Right"), Say(t));
+                Check("drag", fx.Saw("drag "), string.Join(" / ", fx.New.TakeLast(4)) + Say(t));
+
+                // Another app comes to the front while the agent works.
+                fx.Mark(); other.Mark();
+                if (Ask(fx.Window, $"wait 1200\nclick {At("save")}\nclick {At("name")}\ntype \"behind\"\ndone \"ok\"\n"))
+                {
+                    Thread.Sleep(350);
+                    Front(other.Window);
+                    var n = Tasks().Count;
+                    Until(() => Tasks().Count > n, 9);
+                    Check("works in an app that is behind another", fx.New.Any(l => l == "behind\tclick save"), string.Join(" / ", fx.New) + " " + Say(Tasks().FirstOrDefault()));
+                    Check("and types there", fx.New.Any(l => l.StartsWith("behind\tname") && l.Contains("behind", StringComparison.Ordinal) && l.EndsWith("behind")), string.Join(" / ", fx.New));
+                    Check("without taking the front", Win32.GetForegroundWindow() == other.Window);
+                    Check("the other app got nothing", other.New.Length == 0, string.Join(" / ", other.New));
+                }
+                Win32.GetCursorPos(out var after);
+                Check("the mouse was never moved", Math.Abs(after.X - before.X) + Math.Abs(after.Y - before.Y) < 3, $"{before.X},{before.Y} to {after.X},{after.Y}");
+
+                // Risky steps ask first.
+                fx.Mark();
+                var had = Tasks().Count;
+                if (Ask(fx.Window, $"click {At("delete")}\ndone \"deleted\"\n", "delete my account"))
+                {
+                    var asked = Until(() => Part("Freefall asks", "Cancel") is not null, 6);
+                    Check("it asks before deleting", asked, LogTail());
+                    Check("and says what it would press", Part("Freefall asks", "Press “Delete account”?") is not null, string.Join(" | ", Texts("Freefall asks")));
+                    Check("nothing is pressed while it asks", !fx.Saw("click delete"));
+                    if (asked) Shot(Path.Combine(_work, "asks.png"), (nint)Win("Freefall asks")!.Current.NativeWindowHandle);
+                    if (asked) { Thread.Sleep(600); Push("Freefall asks", "Cancel"); }
+                    Until(() => Tasks().Count > had, 9);
+                    Check("Cancel means it does not happen", !fx.Saw("click delete"), string.Join(" / ", fx.New));
+                    had = Tasks().Count;
+                    Ask(fx.Window, $"click {At("delete")}\ndone \"deleted\"\n", "delete my account");
+                    if (Until(() => Part("Freefall asks", "Do it now") is not null, 6)) { Thread.Sleep(700); Push("Freefall asks", "Do it now"); }
+                    Check("Do it now does it once", Until(() => fx.Saw("click delete"), 5) && fx.New.Count(l => l.EndsWith("click delete")) == 1, string.Join(" / ", fx.New) + LogTail());
+                    Until(() => Tasks().Count > had, 6);
+                    fx.Mark(); had = Tasks().Count;
+                    Ask(fx.Window, $"click {At("delete")}\ndone \"deleted\"\n", "delete my account");
+                    Until(() => Part("Freefall asks", "Cancel") is not null, 6);
+                    var gone = Until(() => Part("Freefall asks", "Cancel") is null, 9);
+                    Check("no answer means no", gone && !fx.Saw("click delete"), string.Join(" / ", fx.New));
+                    Until(() => Tasks().Count > had, 9);
+                }
+
+                // Passwords.
+                fx.Mark(); had = Tasks().Count;
+                Ask(fx.Window, $"click {At("password")}\ntype \"hunter2hunter2\"\ndone \"ok\"\n");
+                Until(() => Tasks().Count > had || Part("Freefall asks", "Cancel") is not null, 8);
+                Check("a password field is never typed into unasked", !fx.Saw("password changed"), string.Join(" / ", fx.New));
+                if (Part("Freefall asks", "Cancel") is not null) { Thread.Sleep(600); Push("Freefall asks", "Cancel"); }
+                Until(() => Tasks().Count > had, 9);
+                lock (_model) Check("a password on screen never reaches the model as text", _model.Requests.Count > 0 && _model.Requests.All(r => !r.Contains("fixture-secret")), $"{_model.Requests.Count} requests");
+                Check("typed text and passwords stay out of the log and history", !File.ReadAllText(Path.Combine(Data, "history.json")).Contains("hunter2") && !LogTail(400).Contains("hunter2"));
+
+                // Esc Esc.
+                fx.Mark(); had = Tasks().Count;
+                if (Ask(fx.Window, $"wait 2500\nclick {At("save")}\ndone \"ok\"\n"))
+                {
+                    Thread.Sleep(700);
+                    Press(0x1B); Thread.Sleep(120); Press(0x1B);
+                    var stopped = Until(() => Tasks().Count > had, 2);
+                    Thread.Sleep(2600);
+                    Check("Esc Esc stops at once and nothing more happens", stopped && !fx.Saw("click save"), string.Join(" / ", fx.New) + Say(Tasks().FirstOrDefault()));
+                }
+
+                // A new request while one is running.
+                fx.Mark(); had = Tasks().Count;
+                if (Ask(fx.Window, $"wait 3000\nclick {At("delete")}\ndone \"old\"\n", "the first request"))
+                {
+                    Thread.Sleep(600);
+                    t = Do(fx.Window, $"click {At("save")}\ndone \"new\"\n", 10, "the second request");
+                    Until(() => fx.Saw("click save"), 3);
+                    Thread.Sleep(2600);
+                    Check("a new request replaces the running one", fx.Saw("click save") && !fx.Saw("click delete") && Tasks().Count == had + 2 && Tasks()[0] is { Landed: true }, string.Join(" / ", fx.New) + Say(Tasks().FirstOrDefault()) + LogTail(3));
+                }
+
+                // Answers and opening apps.
+                t = Do(fx.Window, "answer \"Forty two\"\ndone \"ok\"\n");
+                Press(0x11, 0x12, 0x46);
+                Check("an answer is shown in the panel", Until(() => Part("Freefall", "Answer")?.TryGetCurrentPattern(ValuePattern.Pattern, out var v) == true && ((ValuePattern)v).Current.Value == "Forty two", 3), Say(t));
+                Press(0x1B);
+                fx.Mark();
+                t = Do(other.Window, $"open \"Freefall fixture\"\nclick {At("save")}\ndone \"ok\"\n");
+                Check("open finds a running app and works in it", fx.Saw("click save"), Say(t));
+                t = Do(fx.Window, "press win+l\ndone \"ok\"\n");
+                Check("it never locks Windows", t is not null && t.Steps.All(s => s.Status != "done" || !s.Text.Contains("Win+L")), Say(t));
+                Check("no unexpected errors in the log", !LogTail(400).Contains("Exception"), string.Join("\n", LogTail(400).Split('\n').Where(l => l.Contains("Exception")).Take(3)));
+            }
+
+            // A harmless request whose step lands on a risky button: small models do that.
+            void Asks()
+            {
+                void Wrong(string how)
+                {
+                    foreach (var yes in (bool[])[false, true])
+                    {
+                        fx.Mark();
+                        var n = Tasks().Count;
+                        Ask(fx.Window, $"click {At("delete")}\ndone \"saved\"\n", "save this page");
+                        var asked = Until(() => Part("Freefall asks", "Press “Delete account”?") is not null, 6);
+                        Check($"{how}: a wrong click on Delete asks first", asked && !fx.Saw("click delete"), string.Join(" / ", fx.New) + LogTail(4));
+                        if (asked) { Thread.Sleep(700); Push("Freefall asks", yes ? "Do it now" : "Cancel"); }
+                        Until(() => Tasks().Count > n, 6);
+                        Check(yes ? $"{how}: a yes presses it once" : $"{how}: a no leaves it alone", fx.New.Count(l => l.EndsWith("click delete")) == (yes ? 1 : 0), string.Join(" / ", fx.New) + Say(Tasks().FirstOrDefault()));
+                    }
+                    fx.Mark();
+                    var t = Do(fx.Window, $"click {At("save")}\ndone \"ok\"\n", 10, "save this page");
+                    Check($"{how}: a harmless button does not ask", fx.Saw("click save") && t is { Landed: true }, Say(t));
+                }
+                StartApp(Settings("Background"));
+                Wrong("background");
+
+                fx.Mark();
+                var had = Tasks().Count;
+                Ask(fx.Window, $"click {At("name")}\npress ctrl+a\n---\ntype \"report\"\nwait 600\n---\npress enter\ndone \"ok\"\n", "write the word");
+                var open = Until(() => Part("Freefall asks", "Cancel") is not null, 14);
+                Check("Enter in a delete dialog asks first", open && !fx.Saw("dialog"), string.Join(" / ", fx.New) + LogTail(4));
+                if (open) { Shot(Path.Combine(_work, "asks-dialog.png"), (nint)Win("Freefall asks")!.Current.NativeWindowHandle); Thread.Sleep(600); Push("Freefall asks", "Cancel"); }
+                Until(() => Tasks().Count > had, 8);
+                Check("and a no leaves the dialog open", !fx.Saw("dialog"), string.Join(" / ", fx.New));
+                // Close the test window's own dialog: while it is open, that window takes no clicks.
+                foreach (var w in WindowList.All().Where(w => w.Pid == fx.Pid && w.Class == "#32770")) Win32.PostMessageW(w.Hwnd, 0x0010, 0, 0);
+                Check("the test's dialog is closed again", Until(() => fx.Saw("dialog Cancel"), 3), string.Join(" / ", fx.New));
+
+                _realInput = true;
+                Win32.GetCursorPos(out var home);
+                StartApp(Settings("Drive", drive: true));
+                Wrong("drive");
+                SetCursorPos(home.X, home.Y);
+                (_realInput, _mine) = (false, GetTickCount());
+            }
+
+            void Drive()
+            {
+                _realInput = true;
+                StartApp(Settings("Drive", drive: true));
+                Win32.GetCursorPos(out var home);
+                fx.Mark();
+                var t = Do(fx.Window, $"click {At("save")}\nclick {At("name")}\npress ctrl+a\n---\ntype \"driven ü\"\ndone \"ok\"\n");
+                Check("real mouse click", fx.New.Any(l => l == "front\tclick save"), string.Join(" / ", fx.New) + Say(t));
+                Check("real typing", fx.New.LastOrDefault(l => l.Contains("\tname"))?.EndsWith("name driven ü") == true, string.Join(" / ", fx.New.TakeLast(4)) + Say(t));
+                fx.Mark();
+                t = Do(fx.Window, $"drag {At("canvas", 0.2, 0.2)} {At("canvas", 0.8, 0.8)}\nscroll {At("list")} 0 600\ndone \"ok\"\n");
+                Check("real drag", fx.New.Count(l => l.Contains("\tdrag")) > 5 && fx.Saw("up Left"), string.Join(" / ", fx.New.TakeLast(4)) + Say(t));
+                Check("real scroll", Until(() => fx.Saw("list at"), 1), Say(t));
+
+                fx.Mark();
+                var had = Tasks().Count;
+                if (Ask(fx.Window, $"wait 2000\nclick {At("save")}\ndone \"ok\"\n"))
+                {
+                    Thread.Sleep(700);
+                    for (var i = 0; i < 12; i++) { Nudge(14, 9); Thread.Sleep(15); }
+                    Thread.Sleep(2600);
+                    Check("moving the mouse takes over", !fx.Saw("click save"), string.Join(" / ", fx.New) + Say(Tasks().FirstOrDefault()));
+                    Until(() => Tasks().Count > had, 3);
+                }
+                fx.Mark(); had = Tasks().Count;
+                if (Ask(fx.Window, $"click {At("canvas")}\nhold shift\nwait 2500\nclick {At("save")}\ndone \"ok\"\n"))
+                {
+                    Thread.Sleep(1100);
+                    Press(0x1B); Thread.Sleep(120); Press(0x1B);
+                    Thread.Sleep(400);
+                    Check("Esc Esc lets go of held keys", (Win32.GetAsyncKeyState(0x10) & 0x8000) == 0);
+                    Thread.Sleep(2300);
+                    Check("and nothing more happens", !fx.Saw("click save"), Say(Tasks().FirstOrDefault()));
+                }
+                SetCursorPos(home.X, home.Y);
+                (_realInput, _mine) = (false, GetTickCount());
+            }
+
+            void Private()
+            {
+                StartApp(Settings("Background", priv: true));
+                fx.Mark(); other.Mark();
+                // The picture is only the shared app's windows, 8 pixels wider on every side.
+                Win32.DwmGetWindowAttribute(fx.Window, 9, out RECT r, Marshal.SizeOf<RECT>());
+                var s = fx.Rect("save");
+                var t = Do(other.Window, $"click {Math.Round(s.X + s.W / 2 - r.Left + 8)} {Math.Round(s.Y + s.H / 2 - r.Top + 8)}\ndone \"ok\"\n");
+                Check("works in the shared app, whatever is in front", fx.Saw("click save") && other.New.Length == 0, string.Join(" / ", fx.New) + Say(t));
+                var pics = _model.Pictures();
+                if (pics.Count > 0) File.WriteAllBytes(Path.Combine(_work, "sent-private.jpg"), pics[0]);
+                Check("only that app's picture is sent", pics.Count > 0 && System.Windows.Media.Imaging.BitmapFrame.Create(new MemoryStream(pics[0])).PixelWidth < 900, $"{pics.Count} pictures");
+                // Ticking a box must show in the list of controls the model gets next.
+                var g = fx.Rect("agree");
+                Do(other.Window, $"click {Math.Round(g.X + 12 - r.Left + 8)} {Math.Round(g.Y + g.H / 2 - r.Top + 8)}\n---\ndone \"ok\"\n");
+                string[] boxes;
+                lock (_model) boxes = [.. _model.Requests.Select(q => System.Text.RegularExpressions.Regex.Match(q, @"Agree[^=]{0,60}= \\?[^a-z]{0,8}(not checked|checked)").Groups[1].Value)];
+                Check("the model is told that a box is ticked", boxes.Length >= 2 && boxes[0].Length > 0 && boxes[^1].Length > 0 && boxes[0] != boxes[^1], string.Join(" > ", boxes));
+            }
+
+            // A real model in Ollama on this PC. Models differ, so this one reports more than it proves.
+            void Real()
+            {
+                var name = a.Length > 3 ? a[3] : "qwen3.5:4b";
+                void Start(bool one) => StartApp(new { Onboarded = true, Mode = "Background", Provider = "Local", Models = new Dictionary<string, string> { ["Local"] = name }, Accepted = Array.Empty<string>(), Countdown = 5, PrivateMode = one, PrivateApp = one ? "Freefall-fixture" : "" });
+                void Try(string where, string request, Func<bool> landed)
+                {
+                    fx.Mark(); other.Mark();
+                    var t0 = clock.Elapsed.TotalSeconds;
+                    var t = Do(fx.Window, "", 60, request);
+                    if (t is null) { Press(0x1B); Press(0x1B); Until(() => Tasks().Count > 0 && Tasks()[0].Problem is not null, 3); _hung = 0; }
+                    Check($"{where}: “{request}” in {clock.Elapsed.TotalSeconds - t0:0} s", landed(), "");
+                    Console.WriteLine($"         reached the window: {string.Join(" / ", fx.New.Concat(other.New).Select(l => l.Replace("\t", " ")).TakeLast(6))}\n         {Say(t)}");
+                }
+                Start(false);
+                Do(fx.Window, "", 170, "Say hello, then you are done"); // the first answer after loading is much slower
+                Try("whole screen", "Click the Save button in the Freefall fixture window", () => fx.Saw("click save"));
+                Try("whole screen", "Open Other app and click its Save button", () => other.Saw("click save"));
+                Start(true);
+                Try("one app", "Click the Save button", () => fx.Saw("click save"));
+                Try("one app", "Type hello into the name field", () => fx.New.Any(l => l.Contains("name") && l.EndsWith("hello")));
+                Try("one app", "Tick the Agree checkbox", () => fx.Saw("agree True"));
+            }
+
+            void Guide()
+            {
+                StartApp(Settings("Guide"));
+                fx.Mark();
+                var had = Tasks().Count;
+                Ask(fx.Window, $"point {At("save")} \"Press this\"\nbox {At("canvas", 0.1, 0.1)} 200 120 \"Draw here\" red\narrow {At("name", 0.9)} {At("canvas", 0.4, 0.05)}\ncircle {At("list")} 40 \"Items\"\nclick {At("save")}\ndone \"shown\"\n", "show me how to save");
+                var drawn = Until(() => Win("Freefall drawings") is not null, 6);
+                Thread.Sleep(900);
+                Check("drawings appear on screen", drawn, LogTail());
+                Shot(Path.Combine(_work, "guide.png"), fx.Window);
+                Until(() => Tasks().Count > had, 6);
+                Check("Guide never clicks", !fx.Saw("click"), string.Join(" / ", fx.New));
+            }
+        }
+        catch (InUse) { Console.WriteLine("STOPPED: someone started using this PC"); Failed.Add("not finished"); }
+        catch (InvalidOperationException e) { Console.WriteLine("STOPPED: " + e.Message); Failed.Add("not finished"); }
+        catch (System.Net.HttpListenerException e) { Console.WriteLine("SKIPPED: port 11434 is taken (is Ollama running?) " + e.Message); return 3; }
+        finally { StopApp(); }
+        Console.WriteLine($"{_ok} passed, {Failed.Count} failed in {clock.Elapsed.TotalSeconds:0} s{(Failed.Count > 0 ? ": " + string.Join("; ", Failed) : "")}");
+        return Failed.Count == 0 ? 0 : 1;
+    }
+
+    /// The screen, but only where the test's own window is.
+    static void Shot(string file, nint window)
+    {
+        Win32.GetWindowRect(window, out var r);
+        using var c = new PixelCanvas(r.Width, r.Height);
+        var dc = Win32.GetDC(0);
+        Win32.BitBlt(c.Dc, 0, 0, r.Width, r.Height, dc, r.Left, r.Top, 0x40CC0020);
+        Win32.ReleaseDC(0, dc);
+        File.WriteAllBytes(file, c.Jpeg(92));
+    }
+}

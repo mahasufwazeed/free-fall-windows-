@@ -1,0 +1,597 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Windows.Threading;
+using Freefall.Core;
+using Freefall.Native;
+
+namespace Freefall.Agent;
+
+public enum Status { Idle, Listening, Thinking, Working, Waiting, Paused, Error, Done }
+public enum Link { Off, Connecting, Connected, Problem }
+
+public abstract class Observable : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+    protected void Set<T>(ref T field, T value, [CallerMemberName] string name = "")
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value)) return;
+        field = value;
+        Changed(name);
+    }
+    protected void Changed(params string[] names) { foreach (var n in names) PropertyChanged?.Invoke(this, new(n)); }
+}
+
+public sealed class StepView : Observable
+{
+    string _text = "", _state = "active", _time = "";
+    public string Text { get => _text; set => Set(ref _text, value); }
+    /// active, waiting, done, failed
+    public string State { get => _state; set => Set(ref _state, value); }
+    public string Time { get => _time; set => Set(ref _time, value); }
+    public StepRecord Record { get; init; } = new();
+}
+
+public sealed record Confirmation(string Id, string Summary, string Why, double Seconds, DateTime At);
+
+/// Everything the windows show, and everything they can ask for. Lives on the UI thread.
+public sealed class AppState : Observable, ISessionHost
+{
+    public Settings S { get; } = Settings.Load();
+    public History History { get; } = History.Load();
+    public Memory Memory { get; } = Memory.Load();
+    public Hooks? Hooks { get; private set; }
+    public SpeechHelper Speech { get; } = new();
+    readonly Dispatcher _ui = Dispatcher.CurrentDispatcher;
+    readonly BrainProcess _brain = new();
+    readonly Microphone _mic = new();
+    readonly VoicePlayer _player = new();
+    readonly Arbiter _arbiter = new();
+    readonly DispatcherTimer _tick;
+    IOverlay _overlay = null!;
+    Session? _session;
+    CancellationTokenSource? _connecting;
+    int _attempt;
+    BrainInfo? _info;
+
+    public ObservableCollection<StepView> Steps { get; } = [];
+    public event Action? FlyoutWanted, SettingsChanged, ConfirmChanged;
+    public event Action<string?>? SettingsWanted;
+    public event Action<string>? HeardUnsure;
+
+    // What the windows bind to
+
+    Status _status;
+    public Status Status { get => _status; private set { if (_status == value) return; Set(ref _status, value); Changed(nameof(StatusText), nameof(IsBusy), nameof(ShowPill)); } }
+    string? _pill;
+    /// The buddy's line: at most 40 characters.
+    public string? Pill { get => _pill; private set { Set(ref _pill, value); Changed(nameof(StatusText), nameof(ShowPill)); } }
+    public bool ShowPill => Status != Status.Idle || !string.IsNullOrEmpty(Pill);
+    public string StatusText => Status switch
+    {
+        Status.Listening => "Listening", Status.Thinking => "Thinking", Status.Working => "Working", Status.Waiting => "Waiting for you",
+        Status.Paused => "Paused", Status.Error => "Needs a look", Status.Done => "Done",
+        _ => Link switch { Link.Connecting => "Starting", Link.Problem => "Not connected", Link.Off => "Off", _ => LiveOn ? "Live" : "Ready" },
+    };
+    public bool IsBusy => Status is Status.Thinking or Status.Working or Status.Waiting;
+    Link _link;
+    public Link Link { get => _link; private set { Set(ref _link, value); Changed(nameof(StatusText)); } }
+    string? _problem;
+    public string? Problem { get => _problem; private set => Set(ref _problem, value); }
+    TaskRecord? _task;
+    public TaskRecord? Task { get => _task; private set { Set(ref _task, value); Changed(nameof(HasTask), nameof(TaskTitle)); } }
+    public bool HasTask => _task is not null;
+    public string TaskTitle => _task?.Title ?? "";
+    string _elapsed = "";
+    public string Elapsed { get => _elapsed; private set => Set(ref _elapsed, value); }
+    string? _answer;
+    public string? Answer { get => _answer; private set => Set(ref _answer, value); }
+    string? _trouble;
+    /// What went wrong with the last request, in full.
+    public string? Trouble { get => _trouble; private set => Set(ref _trouble, value); }
+    bool _live, _liveStarting, _talking, _consent;
+    public bool LiveOn { get => _live; private set { Set(ref _live, value); Changed(nameof(StatusText), nameof(Indicator)); } }
+    public bool LiveStarting { get => _liveStarting; private set => Set(ref _liveStarting, value); }
+    public bool Talking { get => _talking; private set => Set(ref _talking, value); }
+    double _level;
+    public double Level { get => _level; private set => Set(ref _level, value); }
+    string _caption = "";
+    public string Caption { get => _caption; private set => Set(ref _caption, value); }
+    /// Waiting for the user to agree to who receives the screen.
+    public bool NeedsConsent { get => _consent; private set => Set(ref _consent, value); }
+    Confirmation? _confirm;
+    public Confirmation? Confirming { get => _confirm; private set { _asking = value is not null; if (value is null) Volatile.Write(ref _graceUntil, Environment.TickCount64 + 900); Set(ref _confirm, value); ConfirmChanged?.Invoke(); } }
+    public Mode Mode => S.EffectiveMode;
+    public string ModeNote => Providers.Named(S.Provider).Scripted && S.Mode is Mode.Background or Mode.Drive ? "The Demo model only plans. Pick a real model to let it act." : Mode.Note();
+    public string? PrivateAppName => !S.PrivateMode ? null : S.PrivateApp.Length == 0 ? "" : WindowList.Shareable().FirstOrDefault(a => a.Exe.Equals(S.PrivateApp, StringComparison.OrdinalIgnoreCase)).Name ?? S.PrivateApp;
+    public List<string> Recipients => Disclosure.Recipients(S.Provider, S.Model, LiveOn || LiveStarting ? S.LiveSpec : null, S.VoiceLocal ? null : "openai:", _info?.Decider);
+    public string Indicator => Disclosure.Indicator(S.PrivateMode, PrivateAppName, Recipients, _session?.Sending == true, S.VoiceLocal && !LiveOn);
+    public List<TaskRecord> Recent => [.. History.Tasks.Take(4)];
+
+    public AppState()
+    {
+        _tick = new(DispatcherPriority.Background, _ui) { Interval = TimeSpan.FromMilliseconds(200) };
+        _tick.Tick += (_, _) => Tick();
+        _mic.Chunk += OnMic;
+        Speech.Finished += () => { };
+        _brain.Exited += why => On(() => { if (_session is null && Link != Link.Connecting) return; Log.Write("the brain stopped"); Lost($"The brain stopped. {why}"); });
+    }
+
+    void On(Action a) { if (_ui.CheckAccess()) a(); else _ui.BeginInvoke(a); }
+
+    public void Start(IOverlay overlay)
+    {
+        _overlay = overlay;
+        try
+        {
+            Hooks = new Hooks();
+            Hooks.Input += OnInput;
+        }
+        catch (InvalidOperationException e) { Log.Write(e.Message); }
+        ApplyTolerance();
+        _tick.Start();
+        if (S.Onboarded) Connect();
+    }
+
+    void ApplyTolerance() => _arbiter.MovesToTakeOver = S.Tolerance switch { Tolerance.Relaxed => 8, Tolerance.Strict => 1, _ => 3 };
+
+    // The user's own hands. Runs off the UI thread so Esc Esc never waits for a window.
+    void OnInput(UserEventKind kind, nint tag, double t, uint vk)
+    {
+        var s = _session;
+        // While a question is on screen the user's hands are answering it, not taking over.
+        var asking = _asking || Environment.TickCount64 < _graceUntil;
+        switch (_arbiter.Observe(kind, tag, t, !asking && (s?.TakesOver ?? false)))
+        {
+            case Decision.KillAll: StopAll("escape"); break;
+            case Decision.Interrupt: s?.Stop("user-input"); On(() => { Finish(false, "You took over"); Say(Status.Paused, "Paused. You took over"); }); break;
+        }
+        if (kind == UserEventKind.Escape) On(() => EscPressed?.Invoke());
+    }
+    public event Action? EscPressed;
+    volatile bool _asking;
+    long _graceUntil;
+
+    public void StopAll(string scope = "escape")
+    {
+        var s = _session;
+        s?.Stop(scope);
+        _player.Flush();
+        Speech.Stop();
+        On(() =>
+        {
+            var was = IsBusy || LiveOn || Talking || Confirming is not null;
+            if (Talking) CancelTalk();
+            if (Confirming is not null) Confirming = null;
+            if (LiveOn || LiveStarting) EndLive();
+            _overlay.ClearDrawings(true);
+            if (!was) return;
+            Finish(false, "Stopped by you");
+            Say(Status.Paused, "Stopped", 2.5);
+        });
+    }
+
+    // Connecting
+
+    public void Reconnect(bool restartBrain) { if (restartBrain) _brain.Stop(); _attempt = 0; Connect(); }
+
+    public async void Connect()
+    {
+        _connecting?.Cancel();
+        var cts = _connecting = new();
+        var old = _session;
+        _session = null;
+        old?.Dispose();
+        (LiveOn, LiveStarting) = (false, false);
+        if (!S.Covers(Recipients)) { Link = Link.Off; NeedsConsent = true; Refresh(); return; }
+        NeedsConsent = false;
+        (Link, Problem) = (Link.Connecting, null);
+        try
+        {
+            var url = new Uri(S.BrainUrl);
+            if (S.AutoStartBrain && url.IsLoopback)
+            {
+                if (!_brain.Running) await _brain.Start(S, url.Port, cts.Token);
+                url = new Uri($"ws://127.0.0.1:{_brain.Port}/v1/session");
+            }
+            var cfg = new SessionConfig(Mode)
+            {
+                Url = url, OwnerToken = _brain.Running ? _brain.Token : null, DriveAllowed = S.DriveAllowed, PrivateMode = S.PrivateMode, PrivateExe = S.PrivateApp,
+                HidePasswordManagers = S.HidePasswordManagers, DrawingOn = S.DrawingOn && !S.PrivateMode, DrawVisible = S.DrawingsVisible, Confirm = S.ConfirmRisky,
+                MaxEdge = S.Speed < 0.25 ? 1600 : S.Speed > 0.75 ? 1280 : 1366,
+            };
+            var session = await System.Threading.Tasks.Task.Run(() => new Session(cfg, this, _overlay), cts.Token);
+            try { _info = await session.Start(cts.Token); }
+            catch { session.Dispose(); throw; }
+            if (cts.IsCancellationRequested) { session.Dispose(); return; }
+            _session = session;
+            if (S.MemoryOn && !Memory.IsEmpty) session.Remember(Memory.Context());
+            if (_attempt > 0) Say(Status.Idle, "Back online", 2);
+            _attempt = 0;
+            Link = Link.Connected;
+            Refresh();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (!cts.IsCancellationRequested) { Lost(Notice.ForWindows(e is System.Net.WebSockets.WebSocketException ? "Nothing answers at the brain's address." : e.Message)); }
+        catch (Exception e) { Log.Write($"connect: {e.Message}"); }
+    }
+
+    static readonly double[] Delays = [0.5, 1, 2, 4, 8];
+
+    async void Lost(string why)
+    {
+        Log.Write($"connection: {why}");
+        var hadTask = Task is { Ended: null };
+        var s = _session;
+        _session = null;
+        s?.Dispose();
+        _connecting?.Cancel();
+        if (hadTask) Finish(false, "Lost the brain while working");
+        (LiveOn, LiveStarting, Confirming) = (false, false, null);
+        _mic.Close();
+        var final = why == Session.AnotherFreefall || why.StartsWith("Open the app you want") || why.StartsWith("The brain is missing");
+        if (final || _attempt >= Delays.Length) { (Link, Problem) = (Link.Problem, why.Length > 0 ? why : "Can't reach the brain"); Say(Status.Idle, null); return; }
+        (Link, Problem) = (Link.Connecting, _attempt == 0 ? "Lost the brain. Reconnecting" : why);
+        var wait = _connecting = new();
+        try { await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(Delays[_attempt++]), wait.Token); } catch (OperationCanceledException) { return; }
+        Connect();
+    }
+
+    // Asking
+
+    string? _queued;
+    long _replacedAt = -10_000;
+
+    public void Submit(string text, bool spoken = false, bool replay = false)
+    {
+        text = text.Trim();
+        if (text.Length == 0) return;
+        if (!S.Covers(Recipients)) { _queued = text; NeedsConsent = true; FlyoutWanted?.Invoke(); return; }
+        if (Providers.Named(S.Provider).KeyName is { } key && !KeyVault.Has(key) && S.AutoStartBrain)
+        {
+            Trouble = $"{S.Provider} needs a key before it can work. Add it in Settings > Models, or pick Demo or Local.";
+            Say(Status.Error, "Add a key in Settings > Models", 5);
+            FlyoutWanted?.Invoke();
+            return;
+        }
+        if (_session is not { Open: true } s) { _queued = text; if (Link is Link.Problem or Link.Off) Reconnect(false); Say(Status.Thinking, "Starting the brain"); return; }
+        if (S.PrivateMode && S.PrivateApp.Length == 0) { Say(Status.Error, "Pick an app in Settings > Privacy", 5); return; }
+        if (Task is { Ended: null } || Confirming is not null)
+        {
+            // One task at a time: a new request replaces the one that is running.
+            Confirming = null;
+            s.Stop("user-input");
+            _replacedAt = Environment.TickCount64;
+            Finish(false, "Replaced by a new request");
+        }
+        (Answer, Trouble, Caption) = (null, null, "");
+        Steps.Clear();
+        Task = null;
+        _overlay.ClearDrawings(false);
+        Say(Status.Thinking, null);
+        if (!replay) Remember(text);
+        s.Ask(text, spoken, replay);
+    }
+
+    void Remember(string text)
+    {
+        if (!S.MemoryOn) return;
+        Memory.Record(text);
+        _session?.Remember(Memory.Context());
+    }
+    public void ForgetAll() { Memory.Clear(); _session?.Remember(""); Changed(nameof(Memory)); }
+
+    public void Consent()
+    {
+        S.Accept(AskedRecipients);
+        S.Save();
+        NeedsConsent = false;
+        if (_session is null) Connect(); else Refresh();
+        if (_wantLive) { _wantLive = false; StartLive(); }
+        else if (_session is not null) RunQueued();
+    }
+    void RunQueued() { if (_queued is { } q) { _queued = null; Submit(q); } }
+
+    void Refresh()
+    {
+        Changed(nameof(Indicator), nameof(Mode), nameof(ModeNote), nameof(Recipients), nameof(StatusText), nameof(Recent));
+        if (Link == Link.Connected) RunQueued();
+    }
+
+    public void ShowAnswer(string text) { Answer = text; if (Task is { } t) t.Answer = text; }
+    public void InsertAnswer() { if (Answer is { } a) _session?.Insert(a); }
+    public void DismissAnswer() { Answer = null; Trouble = null; Steps.Clear(); Task = null; if (Status is Status.Error or Status.Paused or Status.Done) Say(Status.Idle, null); }
+    public void AnswerConfirm(bool yes)
+    {
+        if (Confirming is not { } c) return;
+        Confirming = null;
+        _session?.Reply(c.Id, yes);
+        if (Steps.LastOrDefault(s => s.State == "waiting") is { } w) { w.State = yes ? "active" : "failed"; if (!yes) w.Time = "Cancelled"; }
+        Say(yes ? Status.Working : Status.Thinking, yes ? null : "Cancelled");
+    }
+    public void Drawings(string kind, IEnumerable<string>? ids = null) => _session?.DrawEvent(kind, ids);
+
+    // Settings
+
+    /// Saves, then does only what the change needs.
+    public void Save(bool session = false, bool brain = false)
+    {
+        S.Save();
+        ApplyTolerance();
+        SettingsChanged?.Invoke();
+        if ((session || brain) && S.Onboarded) { if (IsBusy) StopAll(); Reconnect(brain); }
+        Refresh();
+    }
+    public void SetMode(Mode m)
+    {
+        if (m == Mode.Drive && !S.DriveAllowed) { SettingsWanted?.Invoke("Safety"); return; }
+        S.Mode = m;
+        Save(session: true);
+    }
+    public void OpenSettings(string? page = null) => SettingsWanted?.Invoke(page);
+    public void ShowFlyout() => FlyoutWanted?.Invoke();
+
+    // Talking
+
+    readonly MemoryStream _talk = new();
+    DateTime _talkStart;
+    byte[] _lastTalk = [];
+
+    /// The user is about to ask something.
+    public void GetReady() { if (S.Provider == "Local" && S.Onboarded) LocalModels.Preload(S.Model); }
+
+    public void TalkDown()
+    {
+        if (Talking || LiveOn || LiveStarting) return;
+        GetReady();
+        if (!S.Covers(Recipients)) { NeedsConsent = true; FlyoutWanted?.Invoke(); return; }
+        if (!S.VoiceLocal && _session is not { Open: true }) { Say(Status.Error, "The brain is not ready yet", 3); return; }
+        Speech.Stop();
+        lock (_talk) _talk.SetLength(0);
+        try { _mic.Open(S.Microphone); }
+        catch (InvalidOperationException e) { Trouble = e.Message; Say(Status.Error, "The microphone did not open", 5); FlyoutWanted?.Invoke(); return; }
+        _talkStart = DateTime.UtcNow;
+        Talking = true;
+        _session?.Hot(10);
+        Say(Status.Listening, null);
+    }
+
+    void OnMic(byte[] pcm, double level)
+    {
+        if (Talking)
+        {
+            lock (_talk) if (_talk.Length < 60 * Media.SampleRate * 2) _talk.Write(pcm);
+            if (!S.VoiceLocal) _session?.Audio(pcm);
+        }
+        else if (LiveOn && (S.Headphones || !_player.Speaking)) _session?.Audio(pcm); // half duplex, so it does not hear itself
+        On(() => Level = level);
+    }
+
+    void CancelTalk() { _mic.Close(); (Talking, Level) = (false, 0); lock (_talk) _talk.SetLength(0); }
+
+    public async void TalkUp()
+    {
+        if (!Talking) return;
+        _mic.Close();
+        (Talking, Level) = (false, 0);
+        byte[] pcm;
+        lock (_talk) pcm = _talk.ToArray();
+        if ((DateTime.UtcNow - _talkStart).TotalSeconds < 0.35) { Say(Status.Idle, $"Hold {S.TalkKeys} while you talk", 3); return; }
+        _lastTalk = pcm;
+        Say(Status.Thinking, null);
+        if (!S.VoiceLocal) { _session?.AudioEnd(); return; }
+        await Transcribe(pcm);
+    }
+
+    async System.Threading.Tasks.Task Transcribe(byte[] pcm)
+    {
+        try
+        {
+            var (text, sure) = await Speech.Listen(pcm, S.Language);
+            if (text.Length == 0) { Say(Status.Error, "I could not hear that. Try again", 3.5); return; }
+            if (sure < 0.45)
+            {
+                // Never act on a guess: the user checks the words first.
+                Say(Status.Waiting, "Is this right? Press Enter to send", 6);
+                HeardUnsure?.Invoke(text);
+                return;
+            }
+            Caption = $"“{text}”";
+            Submit(text, spoken: true);
+        }
+        catch (Exception e) when (e is InvalidOperationException or TimeoutException or IOException or System.ComponentModel.Win32Exception)
+        {
+            Trouble = e.Message;
+            Say(Status.Error, "I could not hear that", 4);
+        }
+    }
+
+    // Live
+
+    bool _wantLive;
+    public void ToggleLive() { if (LiveOn || LiveStarting) { _session?.StopLive(); EndLive(); } else StartLive(); }
+
+    void StartLive()
+    {
+        var live = Providers.Live.FirstOrDefault(l => l.Spec == S.LiveSpec);
+        if (live.Key is { } key && !KeyVault.Has(key)) { Trouble = $"{live.Label} needs a key. Add {key} in Settings > Models."; Say(Status.Error, "Live needs a key", 4); return; }
+        LiveStarting = true;
+        if (!S.Covers(Recipients)) { LiveStarting = false; _wantLive = true; NeedsConsent = true; S.Accepted ??= []; return; }
+        if (_session is not { Open: true } s) { LiveStarting = false; Say(Status.Error, "The brain is not ready yet", 3); return; }
+        s.StartLive(S.LiveSpec, S.LiveSpeaks);
+    }
+    /// Consent for Live names its company too.
+    public List<string> AskedRecipients => Disclosure.Recipients(S.Provider, S.Model, _wantLive ? S.LiveSpec : null, S.VoiceLocal ? null : "openai:");
+
+    void EndLive() { _mic.Close(); _player.Flush(); (LiveOn, LiveStarting, Level) = (false, false, 0); Changed(nameof(Indicator)); }
+
+    // From the session (background threads)
+
+    void ISessionHost.Label(string label, string? detail) => On(() =>
+    {
+        switch (label)
+        {
+            case "Thinking": Say(Status.Thinking, detail is null ? null : Notice.Fit(Notice.ForWindows(detail))); break;
+            case "Working": Say(Status.Working, detail is null ? null : Notice.Fit(Notice.ForWindows(detail))); break;
+            case "Waiting for you": Say(Status.Waiting, null); break;
+            case "Paused" when Environment.TickCount64 - _replacedAt < 1500: break; // about the task that was replaced
+            case "Paused": if (Status is Status.Thinking or Status.Working or Status.Waiting) Say(Status.Paused, null, 2.5); break;
+            case "Listening" or "Idle": if (Status is Status.Thinking or Status.Working or Status.Waiting && Task is null or { Ended: not null }) Say(Status.Idle, null); break;
+        }
+    });
+
+    void ISessionHost.Task(string id, string state, string title, string origin, string? notes) => On(() =>
+    {
+        switch (state)
+        {
+            case "active":
+                if (Task is { Ended: null } now && now.Id == id) return;
+                Steps.Clear();
+                Task = new() { Id = id, Title = title, ModeName = Mode.Title() };
+                Say(Status.Thinking, null);
+                break;
+            case "done" when Task?.Id == id: Finish(true, null); break;
+            case "stopped" when Task?.Id == id: Finish(false, Trouble ?? "Stopped"); break;
+        }
+    });
+
+    void Finish(bool landed, string? problem)
+    {
+        if (Task is not { Ended: null } t) return;
+        (t.Ended, t.Landed, t.Problem, t.Answer) = (DateTime.UtcNow, landed, landed ? null : problem, Answer);
+        foreach (var s in Steps.Where(s => s.State is "active" or "waiting")) { s.State = landed ? "done" : "failed"; s.Record.Status = s.State; }
+        t.Steps = [.. Steps.Select(s => s.Record)];
+        History.Add(t);
+        Confirming = null;
+        Elapsed = Clock(t.Seconds);
+        Changed(nameof(Recent), nameof(Task));
+        if (landed) Say(Status.Done, Mode == Mode.DryRun ? "Planned. Nothing was clicked" : Mode == Mode.Guide ? null : null, 2.5);
+        else if (Status != Status.Paused) Say(Status.Error, Notice.Fit(problem ?? "That did not work"), 5);
+    }
+
+    void ISessionHost.Say(string text) => On(() =>
+    {
+        Answer = Answer is { Length: > 0 } a && Task is { Ended: null } ? $"{a}\n\n{text}" : text;
+        if (Task is { } t) { t.Answer = Answer; if (t.Ended is not null) History.Save(); }
+        if (S.SpeakReplies && !LiveOn) try { Speech.Say(text, S.Voice, S.VoiceRate); } catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception) { Log.Write($"voice: {e.Message}"); }
+    });
+
+    void ISessionHost.Problem(string code, string message, bool fallback) => On(() =>
+    {
+        Log.Write($"brain error {code}: {message}");
+        if (fallback && _lastTalk.Length > 0) { var pcm = _lastTalk; _lastTalk = []; _ = Transcribe(pcm); return; }
+        var n = Notice.Error(code, message, S.Provider == "Local");
+        Trouble = n.Full;
+        if (Task is { Ended: null }) Finish(false, n.Short); else Say(Status.Error, n.Short, 5);
+        if (code == "missing_key") FlyoutWanted?.Invoke();
+    });
+
+    void ISessionHost.Withdraw(string id) => On(() => { if (Confirming?.Id == id) AnswerConfirm(false); });
+    void ISessionHost.Confirm(string id, string summary, double seconds, string? why) => On(() =>
+    {
+        var wait = Math.Clamp(Math.Min(seconds, S.Countdown), 1, 60);
+        var q = Describe.Question(summary);
+        if (Steps.LastOrDefault() is { State: "active" } s) s.State = "waiting";
+        else Steps.Add(new() { Text = q.Kept, State = "waiting", Record = new() { Text = q.Kept, CmdId = id } });
+        Say(Status.Waiting, null);
+        Confirming = new(id, q.Ask, why ?? q.Why, wait, DateTime.UtcNow);
+    });
+
+    void ISessionHost.StepStarted(string cmd, string line) => On(() =>
+    {
+        if (LineIsQuiet(line)) return;
+        var text = Describe.Line(line);
+        if (Steps.LastOrDefault() is { } w && w.Record.CmdId == cmd) { w.State = "active"; w.Text = text; w.Record.Text = text; return; }
+        Steps.Add(new() { Text = text, State = "active", Record = new() { Text = text, CmdId = cmd } });
+        if (Steps.Count > 60) Steps.RemoveAt(0);
+        Say(Status.Working, null);
+    });
+    /// Lines that only speak, wait or end the task are not steps.
+    static bool LineIsQuiet(string line) { try { return LineParser.Parse(line).Verb is Verb.None or Verb.Wait; } catch (LineException) { return true; } }
+
+    void ISessionHost.StepFinished(string cmd, bool ok, string? error) => On(() =>
+    {
+        if (Steps.LastOrDefault(s => s.Record.CmdId == cmd) is not { } s) return;
+        s.Record.Ms = (DateTime.UtcNow - s.Record.Started).TotalMilliseconds;
+        s.State = s.Record.Status = ok ? "done" : "failed";
+        s.Time = ok ? $"{s.Record.Ms / 1000:0.0} s" : Describe.Failure(error ?? "");
+        if (!ok) Log.Write($"step failed: {s.Text}: {error}");
+    });
+
+    void ISessionHost.Aim(double x, double y) => _overlay.FlyTo(x, y);
+    void ISessionHost.Live(bool on, string? error) => On(() =>
+    {
+        var asked = LiveStarting;
+        if (on)
+        {
+            try { _mic.Open(S.Microphone); } catch (InvalidOperationException e) { Trouble = e.Message; _session?.StopLive(); EndLive(); Say(Status.Error, "The microphone did not open", 5); return; }
+            (LiveStarting, LiveOn, Caption) = (false, true, "");
+            Say(Status.Idle, "Live. Just talk", 3);
+            return;
+        }
+        EndLive();
+        if (error is not null) { Trouble = Notice.ForWindows(error); Say(Status.Error, "Live did not start", 5); } else if (!asked) Say(Status.Idle, "Live is off", 2);
+    });
+    void ISessionHost.Transcript(string role, string text, bool final) => On(() => Caption = role == "user" ? $"“{text}”" : text);
+    void ISessionHost.LiveActivity(string who, bool active) { if (who == "user" && active) _player.Flush(); }
+    void ISessionHost.Voice(byte[] pcm) => _player.Play(pcm);
+    void ISessionHost.Capture(string? problem) => On(() => { if (problem is not null) { Trouble = problem; Say(Status.Error, Notice.Fit(problem), 4); } });
+    void ISessionHost.Closed(string why) => On(() => { _attempt = 0; Lost(why.Length > 0 ? Notice.ForWindows(why) : "Lost the brain. Reconnecting"); });
+    void ISessionHost.Tookover() { }
+
+    // The clock
+
+    DateTime? _until;
+    void Say(Status s, string? pill, double seconds = 0)
+    {
+        _until = seconds > 0 ? DateTime.UtcNow.AddSeconds(seconds) : null;
+        Status = s;
+        Pill = pill;
+    }
+
+    static string Clock(double s) => $"{(int)s / 60}:{(int)s % 60:00}";
+    bool _wasSending;
+
+    void Tick()
+    {
+        if (_until is { } u && DateTime.UtcNow > u) { _until = null; if (!IsBusy && !Talking) { Status = Status.Idle; Pill = null; } }
+        if (Task is { Ended: null } t) Elapsed = Clock(t.Seconds);
+        if (Confirming is { } c)
+        {
+            if (!ConfirmHeld) _confirmLeft -= 0.2;
+            if (Math.Abs((c.At - _confirmFor).TotalMilliseconds) > 0) (_confirmFor, _confirmLeft) = (c.At, c.Seconds);
+            Changed(nameof(ConfirmLeft));
+            if (_confirmLeft <= 0) AnswerConfirm(false); // no answer means no
+        }
+        var sending = _session?.Sending == true;
+        if (sending != _wasSending) { _wasSending = sending; Changed(nameof(Indicator)); }
+    }
+    DateTime _confirmFor;
+    double _confirmLeft;
+    /// Hovering the question pauses its countdown.
+    public bool ConfirmHeld { get; set; }
+    public int ConfirmLeft => (int)Math.Ceiling(Math.Max(0, _confirmLeft));
+
+    /// For a bug report: versions, choices and the redacted log. No keys, no typed text, no screenshots.
+    public string Report() => $"""
+        Freefall for Windows 0.3.1
+        Windows {Environment.OSVersion.Version}, .NET {Environment.Version}
+        Mode {Mode.Wire()}, provider {S.Provider}, model {S.Model}, private {S.PrivateMode}, speech {S.Speech}
+        Link {Link}, problem: {Log.Redact(Problem ?? "none")}
+        Last: {Log.Redact(Trouble ?? "nothing went wrong")}
+
+        {string.Join("\n", Log.Tail(60))}
+        """;
+
+    public void Shutdown()
+    {
+        _tick.Stop();
+        _session?.Dispose();
+        _mic.Dispose();
+        _player.Dispose();
+        Speech.Dispose();
+        _brain.Dispose();
+        Hooks?.Dispose();
+    }
+}

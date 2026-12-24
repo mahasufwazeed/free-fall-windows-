@@ -1,0 +1,507 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Freefall.Core;
+using Freefall.Native;
+
+namespace Freefall.Agent;
+
+public sealed record SessionConfig(Mode Mode)
+{
+    public bool DriveAllowed { get; init; }
+    public bool PrivateMode { get; init; }
+    public string PrivateExe { get; init; } = "";
+    public bool HidePasswordManagers { get; init; } = true;
+    public bool DrawingOn { get; init; }
+    public bool DrawVisible { get; init; }
+    public bool Confirm { get; init; } = true;
+    public bool AppNotes { get; init; } = true;
+    public int MaxEdge { get; init; } = 1366;
+    public string? OwnerToken { get; init; }
+    public Uri Url { get; init; } = new("ws://127.0.0.1:8765/v1/session");
+}
+
+public sealed record BrainInfo(string? Provider, string? Decider, string? Stt, bool VoiceLocal);
+
+/// What a session tells the rest of the app. Calls arrive on background threads.
+public interface ISessionHost
+{
+    void Label(string label, string? detail);
+    void Task(string id, string state, string title, string origin, string? notes);
+    void Say(string text);
+    void Problem(string code, string message, bool speechFallback);
+    void Confirm(string id, string summary, double seconds, string? why = null);
+    void Withdraw(string id);
+    void StepStarted(string cmdId, string line);
+    void StepFinished(string cmdId, bool ok, string? error);
+    void Aim(double x, double y);
+    void Live(bool on, string? error);
+    void Transcript(string role, string text, bool final);
+    void LiveActivity(string who, bool active);
+    void Voice(byte[] pcm);
+    void Capture(string? problem);
+    void Closed(string why);
+    void Tookover();
+}
+
+/// One conversation with the brain. Commands run one at a time on the session's own
+/// thread; a stop is seen by the running command at once, whatever that thread is doing.
+public sealed class Session : IDisposable
+{
+    public const string AnotherFreefall = "Another Freefall is running. Close it first (look for its window or tray icon), then try again.";
+    public SessionConfig Cfg { get; }
+    readonly ISessionHost _host;
+    readonly Connection _ws = new();
+    readonly BlockingCollection<Action> _jobs = new();
+    readonly CancellationTokenSource _end = new();
+    readonly Stopwatch _clock = Stopwatch.StartNew();
+    readonly TaskCompletionSource<BrainInfo> _created = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly AutoResetEvent _capture = new(false);
+    readonly Executor _exec;
+    readonly Uia _uia;
+    string? _id, _expect, _nonce;
+    int _generation, _pending;
+    bool _dropUntilPause;
+    uint _frameSeq, _audioSeq;
+    volatile bool _open, _planning;
+    long _hotUntil;
+    string? _afterCmd;
+    readonly object _frameSignal = new();
+    long _framesSent;
+
+    public double Now => _clock.Elapsed.TotalSeconds;
+    public bool Open => _open;
+    public Executor Executor => _exec;
+    /// The agent is doing or planning something right now.
+    public bool Busy => _planning || Volatile.Read(ref _pending) > 0 || !_exec.Poster.Held.IsEmpty;
+    /// Only in Drive do the user's own mouse and keys take over; Background works beside them.
+    public bool TakesOver => Cfg.Mode == Mode.Drive && Busy;
+    public bool LiveOn { get; private set; }
+
+    public Session(SessionConfig cfg, ISessionHost host, IOverlay overlay)
+    {
+        (Cfg, _host) = (cfg, host);
+        _uia = new Uia();
+        _exec = new Executor(cfg, _uia, overlay) { AskUser = AskUser };
+        _ws.Text += Received;
+        _ws.Binary += b => { if (Media.TryUnpack(b, out var k, out _, out var p) && k == MediaKind.VoicePcm) _host.Voice(p.ToArray()); };
+        _ws.Closed += why => End(why);
+        new Thread(() =>
+        {
+            try { foreach (var j in _jobs.GetConsumingEnumerable(_end.Token)) try { j(); } catch (Exception e) { Log.Write($"session: {e.GetType().Name}: {e.Message}"); } }
+            catch (OperationCanceledException) { }
+        }) { IsBackground = true, Name = "freefall-session" }.Start();
+    }
+
+    void Post(Action a) { if (!_jobs.IsAddingCompleted) try { _jobs.Add(a); } catch (InvalidOperationException) { } }
+
+    void Send(string type, JsonObject data) { if (_id is not null || type == "session.create") _ws.Send(Wire.Envelope(type, _id, Now, data)); }
+
+    static JsonObject DisplayJson(DisplayInfo d) => new()
+    {
+        ["id"] = d.Id, ["width_pt"] = d.Bounds.W, ["height_pt"] = d.Bounds.H, ["scale"] = 1.0,
+        ["origin"] = new JsonArray(d.Bounds.X, d.Bounds.Y),
+    };
+
+    public async Task<BrainInfo> Start(CancellationToken ct)
+    {
+        string? target = null;
+        if (Cfg.PrivateMode)
+        {
+            _exec.Target = WindowList.Find(Cfg.PrivateExe) ?? throw new InvalidOperationException("Open the app you want to share first, then choose it in Settings > Privacy.");
+            target = Processes.Name(_exec.Target.Value.Pid);
+        }
+        await _ws.Open(Cfg.Url, ct);
+        var caps = new JsonArray("ax.query", "live", "voice.out");
+        if (Cfg.PrivateMode) caps.Add("ax.elements");
+        else if (Cfg.DrawingOn) { caps.Add("draw"); if (Cfg.DrawVisible) caps.Add("draw.visible"); }
+        var here = Displays.UnderPointer().Id;
+        var d = new JsonObject
+        {
+            ["client"] = "freefall-windows-app/0.3.1",
+            ["displays"] = new JsonArray([.. Displays.All().OrderBy(x => x.Id != here).Select(DisplayJson)]),
+            ["modes"] = Cfg.Mode == Mode.DryRun ? new JsonArray("dry-run") : new JsonArray("dry-run", Cfg.Mode.Wire()),
+            ["mode"] = Cfg.Mode.Wire(),
+            ["input_backend"] = Cfg.Mode switch { Mode.Drive => "sendinput", Mode.Background => "postmessage", _ => "dry-run" },
+            ["capabilities"] = caps, ["platform"] = "windows", ["capture"] = Cfg.PrivateMode ? "app" : "screen",
+            ["confirmations"] = Cfg.Confirm, ["app_notes"] = Cfg.AppNotes,
+        };
+        if (target is not null) d["target_app"] = target;
+        if (Cfg.Mode == Mode.Drive) d["drive_consent"] = Cfg.DriveAllowed;
+        if (Cfg.OwnerToken is { } token)
+        {
+            _nonce = Owner.NewToken();
+            d["owner_nonce"] = _nonce;
+            d["owner_proof"] = Owner.Proof(token, false, _nonce);
+            _expect = Owner.Proof(token, true, _nonce);
+        }
+        Send("session.create", d);
+        BrainInfo info;
+        try { info = await _created.Task.WaitAsync(TimeSpan.FromSeconds(10), ct); }
+        catch (TimeoutException) { throw new TimeoutException("The brain did not answer. Nothing was sent."); }
+        _open = true;
+        new Thread(CaptureLoop) { IsBackground = true, Name = "freefall-capture" }.Start();
+        new Thread(StateLoop) { IsBackground = true, Name = "freefall-state" }.Start();
+        return info;
+    }
+
+    // From the brain
+
+    void Received(string text)
+    {
+        JsonElement e;
+        try { using var doc = JsonDocument.Parse(text); e = doc.RootElement.Clone(); } catch (JsonException) { return; }
+        var type = e.Str("type");
+        if (e.Obj("data") is not { } d) return;
+        if (_id is null)
+        {
+            // Nothing else is listened to until the brain has proved it is the one this app started.
+            if (type == "error") { _created.TrySetException(new InvalidOperationException(Notice.ForWindows(d.Str("message")))); return; }
+            if (type != "session.created") return;
+            if (_expect is not null && !Owner.Matches(d.StrOrNull("owner_proof"), _expect))
+            {
+                _created.TrySetException(new InvalidOperationException("Another program answered instead of Freefall's brain, so nothing was sent. Restart Freefall."));
+                return;
+            }
+            _id = d.Str("session");
+            _created.TrySetResult(new(d.StrOrNull("provider"), d.StrOrNull("decider"), d.StrOrNull("stt"), d.Flag("voice_local")));
+            return;
+        }
+        switch (type)
+        {
+            case "computer.label.updated":
+            {
+                var label = d.Str("label");
+                if (label is "Paused" or "Listening")
+                {
+                    Interlocked.Increment(ref _generation); // commands still waiting are dropped
+                    _planning = false;
+                    Post(() => { _dropUntilPause = false; _exec.Poster.Release(false); });
+                }
+                else if (label is not "Idle") { _planning = true; Hot(8); }
+                _host.Label(label, d.StrOrNull("detail"));
+                break;
+            }
+            case "computer.commands":
+            {
+                var gen = Volatile.Read(ref _generation);
+                foreach (var c in d.Items("cmds").Select(WireCommand.From).ToList())
+                {
+                    Interlocked.Increment(ref _pending);
+                    Post(() => { try { RunCommand(c, gen); } finally { Interlocked.Decrement(ref _pending); } });
+                }
+                break;
+            }
+            case "computer.safety.started":
+                if (d.Obj("target") is { } t && t.Num("x") is { } x && t.Num("y") is { } y && _exec.Frame((uint?)d.Num("frame_seq")) is { } m)
+                    try { var p = m.ToScreen((long)x, (long)y); _host.Aim(p.X, p.Y); } catch (LineException) { }
+                break;
+            case "confirm.request":
+            {
+                var (id, what, left) = (d.Str("confirm_id"), Notice.ForWindows(d.Str("summary")), d.Num("countdown_s") ?? 30);
+                _ = Task.Run(() => _host.Confirm(id, _exec.Named(what), left));
+                break;
+            }
+            case "say": _host.Say(Notice.ForWindows(d.Str("text"))); break;
+            case "task.updated":
+            {
+                var notes = d.Items("notes").Select(n => n.GetString()).Where(n => n is not null).ToList();
+                var state = d.Str("state");
+                if (state == "active") { _planning = true; Hot(8); } else if (state is "done" or "stopped") _planning = false;
+                _host.Task(d.TryGetProperty("task_id", out var id) ? id.ToString() : "", state, d.Str("title"), d.Str("origin", "user"), notes.Count > 0 ? string.Join("\n", notes) : d.StrOrNull("notes"));
+                break;
+            }
+            case "error": _host.Problem(d.Str("code"), d.Str("message"), d.Flag("speech_fallback")); break;
+            case "ax.query": { var q = d.Str("query_id"); Post(() => Answer(q)); break; }
+            case "live.state": LiveOn = d.Flag("on"); if (LiveOn) Hot(3600); else Volatile.Write(ref _hotUntil, 0); _host.Live(LiveOn, d.StrOrNull("error")); break;
+            case "live.transcript": _host.Transcript(d.Str("role"), d.Str("text"), d.Flag("final")); break;
+            case "live.activity": _host.LiveActivity(d.Str("who"), d.Flag("active")); break;
+        }
+    }
+
+    readonly HashSet<string> _seen = [];
+
+    void RunCommand(WireCommand c, int gen)
+    {
+        if (gen != Volatile.Read(ref _generation) && !_dropUntilPause) return; // cleared by the brain itself
+        if (!_seen.Add(c.Id)) return; // each command acts once, ever
+        CommandResult r;
+        if (_dropUntilPause || gen != Volatile.Read(ref _generation)) r = new(c.Id, false, Now, "bad_command: stopped by the user", null);
+        else
+        {
+            _host.StepStarted(c.Id, c.Raw);
+            Hot(5);
+            _exec.Poster.Cancelled = () => gen != Volatile.Read(ref _generation) || _end.IsCancellationRequested;
+            try { var o = _exec.Run(c); r = new(c.Id, true, Now, null, o); }
+            catch (LineException e) { r = new(c.Id, false, Now, e.Message, null); }
+            catch (Exception e) when (e is UiaException or System.Runtime.InteropServices.COMException or InvalidCastException or System.ComponentModel.Win32Exception)
+            {
+                Log.Write($"command: {e.GetType().Name}: {e.Message}");
+                r = new(c.Id, false, Now, "bad_command: that app did not answer", null);
+            }
+            if (!r.Ok) _exec.Poster.Release(true);
+            _host.StepFinished(c.Id, r.Ok, r.Error);
+        }
+        _afterCmd = c.Id;
+        Send("computer.command.results", new() { ["results"] = new JsonArray(r.ToJson()) });
+        _capture.Set(); // show the brain what changed
+    }
+
+    void Answer(string query)
+    {
+        var o = new JsonObject { ["query_id"] = query };
+        (string? App, List<ElementRow> Rows, List<long[]> Windows, Mapping Map)? e = null;
+        try { e = _exec.Elements(); } catch (Exception x) when (x is UiaException or System.Runtime.InteropServices.COMException) { Log.Write($"elements: {x.Message}"); }
+        o["elements"] = new JsonArray([.. (e?.Rows ?? []).Where(r => r.Role != Uia.SecureRole).Select(r => (JsonNode)r.ToJson(false))]);
+        if (e is { } v)
+        {
+            o["app"] = v.App;
+            o["windows"] = new JsonArray([.. v.Windows.Select(w => (JsonNode)new JsonArray([.. w.Select(n => (JsonNode)n)]))]);
+            o["frame"] = new JsonArray(v.Map.Width, v.Map.Height);
+        }
+        Send("ax.result", o);
+    }
+
+    // To the brain
+
+    static JsonObject Pointer() { Win32.GetCursorPos(out var p); return new() { ["x"] = p.X, ["y"] = p.Y }; }
+
+    /// Screenshots flow only while something is going on, and stop a few seconds after.
+    public void Hot(double seconds)
+    {
+        var until = Environment.TickCount64 + (long)(seconds * 1000);
+        if (until > Volatile.Read(ref _hotUntil)) Volatile.Write(ref _hotUntil, until);
+        _capture.Set();
+    }
+    public bool Sending => _open && Environment.TickCount64 < Volatile.Read(ref _hotUntil);
+
+    /// Waits until the brain has a screenshot taken after this call.
+    void FreshFrame(int ms)
+    {
+        var before = Interlocked.Read(ref _framesSent);
+        Hot(8);
+        var end = Environment.TickCount64 + ms;
+        lock (_frameSignal) while (Interlocked.Read(ref _framesSent) == before && Environment.TickCount64 < end && _open) Monitor.Wait(_frameSignal, 50);
+    }
+
+    public void Ask(string text, bool spoken = false, bool replay = false) => Post(() =>
+    {
+        _dropUntilPause = false;
+        _exec.NewTask();
+        FreshFrame(2000);
+        SendState(true);
+        var d = new JsonObject { ["text"] = text };
+        if (spoken) d["spoken"] = true;
+        if (replay) d["replay"] = true;
+        Send("input.text.append", d);
+    });
+
+    public void Audio(byte[] pcm) { if (_open) _ws.Send(Media.Pack(MediaKind.MicPcm, Now, ++_audioSeq, pcm)); }
+    public void AudioEnd() => Post(() => { _dropUntilPause = false; _exec.NewTask(); FreshFrame(1500); SendState(true); Send("input.audio.end", new()); });
+    // Questions this app asks itself. The brain never hears of them; it waits up to 30 seconds for a step.
+    const string Own = "own-";
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, TaskCompletionSource<bool>> _questions = new();
+    int _asked;
+    bool AskUser(string line, string? why)
+    {
+        var id = $"{Own}{++_asked}";
+        var answer = _questions[id] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            _host.Confirm(id, line, 22, why);
+            for (var end = Environment.TickCount64 + 26_000; !answer.Task.Wait(40);)
+                if (_exec.Poster.Cancelled() || Environment.TickCount64 > end) { _host.Withdraw(id); return false; }
+            return answer.Task.Result;
+        }
+        finally { _questions.TryRemove(id, out _); }
+    }
+
+    public void Reply(string confirmId, bool yes)
+    {
+        if (confirmId.StartsWith(Own)) { if (_questions.TryGetValue(confirmId, out var q)) q.TrySetResult(yes); }
+        else ReplyToBrain(confirmId, yes);
+    }
+    void ReplyToBrain(string confirmId, bool yes) => Send("confirm.reply", new() { ["confirm_id"] = confirmId, ["approved"] = yes });
+    public void Remember(string text) => Send("memory.set", new() { ["text"] = text });
+    public void Insert(string text) => Post(() => { _dropUntilPause = false; FreshFrame(1500); Send("answer.insert", new() { ["text"] = text.Length > 2000 ? text[..2000] : text }); });
+    public void DrawEvent(string kind, IEnumerable<string>? ids = null)
+    {
+        if (Cfg.PrivateMode || !Cfg.DrawingOn) return;
+        var d = new JsonObject { ["kind"] = kind, ["by"] = kind == "moved" ? "client" : "user" };
+        if (ids?.ToList() is { Count: > 0 } l) d["ids"] = new JsonArray([.. l.Select(i => (JsonNode)i)]);
+        Send("draw.event", d);
+    }
+    public void StartLive(string spec, bool speak) => Post(() => { FreshFrame(1500); Send("live.start", new() { ["provider"] = spec, ["speak"] = speak }); });
+    public void StopLive() => Send("live.stop", new());
+
+    /// Stops at once: the running line ends, held keys and buttons go up, the brain is told.
+    public void Stop(string scope)
+    {
+        Interlocked.Increment(ref _generation);
+        _planning = false;
+        Send("computer.input.nack", new() { ["scope"] = scope, ["cmd_ids"] = new JsonArray(), ["released"] = new JsonArray() });
+        Post(() =>
+        {
+            _dropUntilPause = true;
+            var up = _exec.Poster.Release(true);
+            if (up.Count > 0) Log.Write($"released {string.Join(", ", up)}");
+        });
+    }
+
+    // Screenshots
+
+    ulong _lastHash;
+    double _lastSent = -10;
+    string? _problem;
+    List<ElementRow>? _table;
+    string _tableId = "";
+    int _tables;
+    (int, int) _tableFrame;
+
+    void CaptureLoop()
+    {
+        var uia = new Uia();
+        var secrets = new SecretFields(uia);
+        var cap = new Capturer(() => Now)
+        {
+            MaxEdge = Cfg.MaxEdge, HidePasswordManagers = Cfg.HidePasswordManagers,
+            Secrets = () => secrets.Look(Cfg.PrivateMode ? _exec.Target?.Pid : null),
+        };
+        while (!_end.IsCancellationRequested)
+        {
+            if (!Sending) { _lastHash = 0; _capture.WaitOne(250); if (!Sending) continue; }
+            var began = Now;
+            try
+            {
+                var f = Cfg.PrivateMode ? cap.App(_exec.Target!.Value) : cap.Screen(Displays.UnderPointer());
+                if (_problem is not null) { _problem = null; _host.Capture(null); }
+                // Changed pixels go at once; an unchanged screen is confirmed every half second.
+                if (f.Hash != _lastHash || Now - _lastSent > 0.45) SendFrame(f, uia);
+            }
+            catch (CaptureException e)
+            {
+                if (_problem != e.Message) { _problem = e.Message; _host.Capture(e.Message); }
+                if (e.Fatal) { End(e.Message); return; }
+            }
+            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or System.ComponentModel.Win32Exception or UiaException) { Log.Write($"capture: {e.Message}"); }
+            var gap = (Busy || LiveOn ? 0.12 : 0.35) - (Now - began);
+            _capture.WaitOne(TimeSpan.FromSeconds(Math.Max(0.03, gap)));
+        }
+    }
+
+    void SendFrame(CapturedFrame f, Uia uia)
+    {
+        if (_end.IsCancellationRequested) return;
+        var seq = ++_frameSeq;
+        var map = new Mapping(f.Region, f.Width, f.Height);
+        _exec.AddFrame(seq, map);
+        _ws.Send(Media.Pack(MediaKind.Screen, Now, seq, f.Jpeg));
+        var meta = new JsonObject
+        {
+            ["seq"] = seq, ["width"] = f.Width, ["height"] = f.Height, ["display"] = f.Display, ["scale"] = f.Width / f.Region.W, ["captured"] = f.CapturedAt,
+            ["region"] = new JsonArray(f.Region.X, f.Region.Y, f.Region.W, f.Region.H),
+        };
+        if (f.Windows is { } n) meta["windows"] = n;
+        Send("media.frame.meta", meta);
+        (_lastHash, _lastSent) = (f.Hash, Now);
+        _latest = new(seq, map);
+        if (Cfg.PrivateMode && _exec.Target is { } t)
+        {
+            // The controls normally follow their picture at once. An app that is slow to list them does not hold up the next one.
+            if (_listing is null or { IsCompleted: true }) _listing = Task.Run(() => SendTable(t, uia));
+            _listing.Wait(350);
+        }
+        Interlocked.Increment(ref _framesSent);
+        lock (_frameSignal) Monitor.PulseAll(_frameSignal);
+    }
+
+    sealed record Shot(uint Seq, Mapping Map);
+    volatile Shot? _latest;
+    Task? _listing;
+
+    void SendTable(Binding t, Uia uia)
+    {
+        List<UiNode> tree;
+        try { tree = uia.Tree(WindowList.All().Where(w => w.Pid == t.Pid && w.OnScreen && !WindowList.IsShell(w.Class))); }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UiaException) { Log.Write($"controls: {e.Message}"); return; }
+        if (_end.IsCancellationRequested || _latest is not { } shot) return;
+        var (seq, map) = (shot.Seq, shot.Map);
+        var (rows, cut) = Uia.Table(tree, t.Pid, map);
+        var o = new JsonObject { ["frame_seq"] = seq, ["frame"] = new JsonArray(map.Width, map.Height) };
+        var same = _table is not null && _tableFrame == (map.Width, map.Height) && _table.Count == rows.Count
+            && _table.Zip(rows).All(p => p.First.Same(p.Second) && p.First.Value == p.Second.Value && p.First.Enabled == p.Second.Enabled && p.First.Dialog == p.Second.Dialog);
+        if (same) o["unchanged"] = true;
+        else
+        {
+            _tableId = $"t{++_tables}";
+            o["elements"] = new JsonArray([.. rows.Select(r => (JsonNode)r.ToJson())]);
+            if (cut) o["truncated"] = true;
+            (_table, _tableFrame) = (rows, (map.Width, map.Height));
+            _exec.AddTable(_tableId, rows, map);
+        }
+        o["table"] = _tableId;
+        Send("ax.elements", o);
+    }
+
+    // What is in front, held and focused
+
+    string _stateSent = "";
+    readonly Lock _stateGate = new();
+
+    void StateLoop()
+    {
+        while (!_end.IsCancellationRequested)
+        {
+            // Sent even when nothing changed: the brain trusts what has the keyboard only from a report
+            // that is clearly newer than the last click.
+            if (Sending) try { SendState(true); } catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UiaException or InvalidCastException) { Log.Write($"state: {e.Message}"); }
+            _end.Token.WaitHandle.WaitOne(500);
+        }
+    }
+
+    void SendState(bool force)
+    {
+        var after = _afterCmd;
+        var held = new JsonArray([.. _exec.Poster.Held.Names().Select(n => (JsonNode)n)]);
+        var d = new JsonObject { ["held"] = held, ["pointer"] = Pointer() };
+        var front = WindowList.Front();
+        if (front is { } f0 && f0.Pid != Processes.Self) _exec.LastFront = f0;
+        var app = front is { } f && f.Pid != Processes.Self ? f : _exec.LastFront;
+        var mine = Cfg.PrivateMode ? app is { } a && a.Pid == _exec.Target?.Pid : app is not null;
+        d["frontmost_app"] = mine ? Processes.Name(app!.Value.Pid) : null;
+        if (mine && front?.Pid == app!.Value.Pid && _uia.Focused() is { } n && n.Pid == app.Value.Pid)
+        {
+            var o = new JsonObject { ["role"] = n.Role, ["title"] = n.Name.Length > 200 ? n.Name[..200] : n.Name };
+            if (after is not null) o["after_cmd"] = after;
+            d["ax_focus"] = o;
+        }
+        if (Cfg.Mode == Mode.Drive) d["drive_consent"] = Cfg.DriveAllowed;
+        lock (_stateGate)
+        {
+            var s = d.ToJsonString();
+            if (s == _stateSent && !force) return;
+            _stateSent = s;
+            Send("client.state", d);
+        }
+    }
+
+    int _ended;
+    void End(string why)
+    {
+        if (Interlocked.Exchange(ref _ended, 1) != 0) return;
+        var wasOpen = _open;
+        _open = false;
+        Interlocked.Increment(ref _generation);
+        try { _exec.Poster.Release(true); } catch (LineException) { }
+        if (why.Contains("serves only the app that started it")) why = AnotherFreefall;
+        if (!_created.Task.IsCompleted) _created.TrySetException(new InvalidOperationException(why.Length > 0 ? Notice.ForWindows(why) : "The brain closed the connection."));
+        else if (wasOpen) _host.Closed(why);
+        _end.Cancel();
+        _capture.Set();
+        _jobs.CompleteAdding();
+        _ws.Dispose();
+    }
+
+    public void Dispose() { _open = false; End(""); }
+}

@@ -1,0 +1,405 @@
+using System.IO;
+using System.Text.Json.Nodes;
+using Freefall.Core;
+using Freefall.Native;
+
+namespace Freefall.Agent;
+
+/// Where drawings and the buddy's flights go. The UI implements it.
+public interface IOverlay
+{
+    /// Returns an error code, or null when it was drawn.
+    string? Draw(DrawSpec spec, Mapping map, RectD? element);
+    void Point(double x, double y, string label);
+    void ClearDrawings(bool byUser);
+    void FlyTo(double x, double y);
+    void Copied(byte[] png);
+}
+
+/// Carries out one command line. Everything here runs on the session's own thread.
+public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
+{
+    public readonly InputPoster Poster = new();
+    public Binding? Target;
+    /// Frames and element tables the brain can refer to, newest last.
+    readonly FrameBook _frames = new();
+    readonly LinkedList<(string Id, List<ElementRow> Rows, Mapping Map)> _tables = new();
+    readonly Lock _gate = new();
+    (uint Pid, nint Top)? _acted;
+    UiNode? _field, _clicked;
+    /// The app in front before the user opened Freefall's own panel.
+    public (uint Pid, nint Hwnd)? LastFront;
+
+    const string Bad = "bad_command: ";
+    const string SecureField = "secure_field";
+    const string BackgroundFocus = "background_focus: that app is not in front, and focusing it would take the keyboard from you; click it with coordinates, or use Drive mode";
+
+    public void AddFrame(uint seq, Mapping m) => _frames.Add(seq, m);
+    public Mapping? Frame(uint? seq) => _frames.Find(seq);
+    public Mapping? Latest => _frames.Latest;
+    /// A new list comes only when the controls changed. A window that changes all the time makes several a second.
+    public void AddTable(string id, List<ElementRow> rows, Mapping m) { lock (_gate) { _tables.AddLast((id, rows, m)); while (_tables.Count > 60) _tables.RemoveFirst(); } }
+    ElementRow? Row(string? table, int n) { lock (_gate) return _tables.Where(t => t.Id == table).SelectMany(t => t.Rows).FirstOrDefault(r => r.N == n); }
+
+    public void NewTask() { _acted = null; _field = null; _clicked = null; }
+
+    /// The brain's question with the name of what a click would land on, and the buddy sent there to show it.
+    public string Named(string summary)
+    {
+        var cut = summary.IndexOf(" (", StringComparison.Ordinal);
+        Line l;
+        try { l = LineParser.Parse(cut > 0 ? summary[..cut] : summary); } catch (LineException) { return summary; }
+        if (l.At is not { } at || Latest is not { } map) return summary;
+        double x, y;
+        try { (x, y) = map.ToScreen(at.X, at.Y); } catch (LineException) { return summary; }
+        overlay.FlyTo(x, y);
+        if (cut > 0) return summary;
+        var look = Task.Run(() =>
+        {
+            var n = uia.At(x, y);
+            for (var up = 0; n is not null && up < 3; up++, n = uia.Parent(n))
+                if (n.Role is "window" or "document") return null;
+                else if (!string.IsNullOrWhiteSpace(n.Name)) return n;
+            return null;
+        });
+        try { if (look.Wait(700) && look.Result is { } hit) return $"{summary} ({hit.Role} \"{hit.Name.Trim().Replace('"', '\'')}\")"; }
+        catch (AggregateException) { }
+        return summary;
+    }
+
+    static JsonObject Via(string via) => new() { ["via"] = via };
+
+    public JsonObject Run(WireCommand c)
+    {
+        Line l;
+        try { l = LineParser.Parse(c.Raw); } catch (LineException e) { throw new LineException(Bad + e.Message); }
+        try { return Act(c, l); }
+        catch (LineException e) when (!IsCode(e.Message)) { throw new LineException(Bad + e.Message); }
+    }
+
+    static readonly string[] Codes = ["stale_target", "no_frame_mapping", "no_target_app", "off_target", "element_disabled", "background_focus", "bad_command", "draw_", "secure_field", "ax_focus_failed", "open_", "interrupted"];
+    static bool IsCode(string m) => Codes.Any(m.StartsWith);
+
+    JsonObject Act(WireCommand c, Line l)
+    {
+        if (l.Verb is Verb.None) return Via("noop");
+        if (l.Verb is Verb.Wait) { for (var t = 0; t < l.Ms && !Poster.Cancelled(); t += 20) Thread.Sleep(Math.Min(20, l.Ms - t)); return Via("noop"); }
+        if (l.IsOverlay) return Overlay(c, l);
+
+        var dry = cfg.Mode == Mode.DryRun || c.Mode == Mode.DryRun;
+        if (!dry)
+        {
+            if (c.Mode is { } m && m != cfg.Mode) throw new LineException($"{Bad}mode {m.Wire()} in a {cfg.Mode.Wire()} session");
+            if (cfg.Mode == Mode.Guide) throw new LineException(Bad + "guide mode never acts");
+            if (cfg.Mode == Mode.Drive && !cfg.DriveAllowed) throw new LineException(Bad + "drive needs consent");
+        }
+        if (cfg.PrivateMode && (Target is not { } b || !Processes.Alive(b))) throw new LineException("no_target_app");
+        if (l.IsElement) return Element(c, l, dry);
+        if (l.Verb == Verb.Release && l.Keys[0] == "all")
+        {
+            if (dry) return Planned(["release all"]);
+            var names = Poster.Release(false);
+            return new() { ["via"] = "hid-events", ["released"] = Strings(names) };
+        }
+        if (l.Verb == Verb.Open) return Open(l.Text, dry);
+        if (l.Verb == Verb.Copy) return Copy(c, dry);
+
+        List<InputEvent> events;
+        if (l.Verb is Verb.Type or Verb.Press or Verb.Hold or Verb.Release) events = Planner.Plan(l, default);
+        else
+        {
+            var map = Frame(c.FrameSeq) ?? throw new LineException("no_frame_mapping");
+            events = Planner.Plan(l, map);
+            overlay.FlyTo(events[0].X, events[0].Y);
+        }
+        if (dry) return Planned(events.Where(e => e.Kind != EventKind.Sleep).Select(e => e.ToString()));
+        if (l.Verb is Verb.Press or Verb.Hold && Keys.IsSessionChord(l.Keys)) throw new LineException("that shortcut locks or signs out of Windows; Freefall never presses it");
+        return cfg.Mode == Mode.Drive ? Drive(c, l, events) : Background(c, l, events);
+    }
+
+    static JsonArray Strings(IEnumerable<string> s) => new([.. s.Select(x => (JsonNode?)JsonValue.Create(x))]);
+    static JsonObject Planned(IEnumerable<string> p) => new() { ["via"] = "dry-run", ["planned"] = Strings(p) };
+
+    JsonObject Overlay(WireCommand c, Line l)
+    {
+        if (l.Verb == Verb.Clear) { overlay.ClearDrawings(false); return Via("overlay"); }
+        var map = Frame(c.FrameSeq) ?? Latest ?? throw new LineException("no_frame_mapping");
+        if (l.Verb == Verb.Point)
+        {
+            var (x, y) = map.ToScreen(Math.Clamp(l.X, 0, map.Width - 1), Math.Clamp(l.Y, 0, map.Height - 1));
+            overlay.Point(x, y, l.Text);
+            return Via("overlay");
+        }
+        if (!cfg.DrawingOn) throw new LineException("draw_paused");
+        RectD? el = null;
+        if (l.Draw!.Element is { } n)
+        {
+            var row = Row(c.Table, n) ?? throw new LineException("stale_target");
+            if (row.Role == Uia.SecureRole) throw new LineException("draw_secure_field");
+            el = row.Node.Rect;
+        }
+        return overlay.Draw(l.Draw, map, el) is { } err ? throw new LineException(err) : Via("overlay");
+    }
+
+    JsonObject Open(string name, bool dry)
+    {
+        if (cfg.PrivateMode && dry) return Planned([$"open {name}"]);
+        if (dry) return new() { ["via"] = "dry-run", ["planned"] = Strings([$"open {Opener.Kind(name)}"]) };
+        var before = Win32.GetForegroundWindow();
+        var (kind, what) = Opener.Open(name, cfg.PrivateMode ? Target : null);
+        for (var i = 0; i < 60 && !Poster.Cancelled(); i++)
+        {
+            Thread.Sleep(50);
+            var f = Win32.GetForegroundWindow();
+            if (f == 0 || (f == before && i < 20)) continue;
+            var pid = WindowList.OwnerOf(f).Pid;
+            if (pid == Processes.Self) continue;
+            (_acted, _field, _clicked) = ((pid, f), null, null);
+            LastFront = (pid, f);
+            break;
+        }
+        return new() { ["via"] = "hid-events", ["open"] = kind, ["opened_app"] = what };
+    }
+
+    JsonObject Copy(WireCommand c, bool dry)
+    {
+        if (dry) return Planned(["copy picture"]);
+        if (c.ImagePng is null) throw new LineException("copy needs the picture from the brain");
+        byte[] png;
+        try { png = Convert.FromBase64String(c.ImagePng); } catch (FormatException) { throw new LineException("the picture could not be read"); }
+        overlay.Copied(png);
+        return Via("noop");
+    }
+
+    // Password fields
+
+    static bool Submits(string k) => k is "return" or "enter" or "ret" or "↩";
+    static bool IntoField(Line l) => l.Verb switch
+    {
+        Verb.Type => true,
+        Verb.Press => l.Keys.Any(Submits) || (l.Keys.Any(k => k is "space" or "spacebar") && l.Keys.All(k => k is "space" or "spacebar" or "shift")),
+        Verb.Hold => Submits(l.Keys[0]) || l.Keys[0] is "space" or "spacebar",
+        _ => false,
+    };
+    /// Text such as "name TAB secret" leaves the checked field and types on.
+    static bool LeavesFieldThenTypes(Line l)
+    {
+        if (l.Verb != Verb.Type) return false;
+        for (var i = 0; i < l.Text.Length; i++)
+            if (char.IsControl(l.Text[i]) && l.Text[i] is not ('\n' or '\r'))
+                return l.Text.AsSpan(i + 1).IndexOfAnyExcept('\t', '\b') >= 0;
+        return false;
+    }
+
+    void GuardSecure(WireCommand c, Line l, Func<bool> secure)
+    {
+        if (c.Confirmed) return;
+        if (LeavesFieldThenTypes(l) || (IntoField(l) && secure())) throw new LineException(SecureField);
+    }
+
+    /// Asks the user here on the PC: the line, what it lands on, and why. Set by the session.
+    public Func<string, string?, bool>? AskUser;
+
+    /// The brain asks about risky requests, but with the whole screen shared it cannot see which button a click lands
+    /// on. This looks right before the click and asks when the brain has not.
+    void GuardPress(WireCommand c, Func<UiNode?> under)
+    {
+        if (!cfg.Confirm || c.Confirmed) return;
+        (string Role, string Name, string? Dialog)? Look()
+        {
+            var look = Task.Run(() => { try { return uia.Meaning(under()); } catch (Exception e) when (e is UiaException or System.Runtime.InteropServices.COMException or InvalidCastException) { return null; } });
+            return look.Wait(2500) ? look.Result : null;
+        }
+        if (Look() is not { } on || !Risk.Press(on.Name, on.Dialog)) return;
+        var why = Risk.Press(on.Name) ? null : on.Dialog;
+        if (AskUser?.Invoke($"{c.Raw} ({on.Role} \"{on.Name.Replace('"', '\'')}\")", why) != true) throw new LineException(Bad + NotAllowed);
+        // The screen may have changed while the question was open: the yes was for this control only.
+        if (Look() is not { } now || now.Name != on.Name) throw new LineException("stale_target");
+    }
+    public const string NotAllowed = "not allowed by the user";
+    static bool Presses(Line l) => l is { Verb: Verb.Click or Verb.Double, Button: not MouseButton.Right };
+    static bool PressesFocus(Line l) => l.Verb == Verb.Press && l.Keys.Count(k => Keys.TryVk(k, out var v) && v is 0x0D or 0x20) == 1;
+
+    // Drive: the real mouse and keyboard
+
+    bool Mine(nint h) => WindowList.OwnerOf(Win32.GetAncestor(h, 2)).Pid == Processes.Self;
+    bool Allowed(nint h)
+    {
+        if (h == 0) return false;
+        var pid = WindowList.OwnerOf(Win32.GetAncestor(h, 2) is var r and not 0 ? r : h).Pid;
+        return pid != Processes.Self && (!cfg.PrivateMode || (Target is { } t && pid == t.Pid && Processes.Alive(t)));
+    }
+
+    JsonObject Drive(WireCommand c, Line l, List<InputEvent> events)
+    {
+        GuardSecure(c, l, uia.FocusIsSecure);
+        if (Presses(l)) GuardPress(c, () => uia.At(events[0].X, events[0].Y));
+        else if (PressesFocus(l)) GuardPress(c, uia.Focused);
+        else if (l.Verb == Verb.Hold && events.Any(e => e is { Kind: EventKind.ButtonDown, Button: MouseButton.Left })) GuardPress(c, () => Win32.GetCursorPos(out var p) ? uia.At(p.X, p.Y) : null);
+        Poster.Drive(events, (x, y) => Allowed(Win32.WindowFromPoint(new POINT { X = (int)Math.Floor(x), Y = (int)Math.Floor(y) })), Allowed);
+        return Via("hid-events");
+    }
+
+    // Background: inside the app, without moving the pointer or taking the keyboard
+
+    static readonly HashSet<string> Pressable = ["button", "link", "tab", "menuitem", "row", "cell", "checkbox", "radio", "slider", "image", "text", "group"];
+
+    JsonObject Background(WireCommand c, Line l, List<InputEvent> events)
+    {
+        if (l.Verb is Verb.Hold or Verb.Release) throw new LineException("holding keys needs Drive mode");
+        if (l.At is not null) return BackgroundPointer(c, l, events);
+
+        var (pid, top) = KeyTarget();
+        var front = InFront(pid);
+        GuardSecure(c, l, () => front ? uia.FocusIsSecure() : SecureIn(top));
+        if (front)
+        {
+            if (l.Verb == Verb.Press && l.Keys.Any(k => Keys.TryVk(k, out var v) && v is 0x5B or 0x5C)) throw new LineException("Windows-key shortcuts need Drive mode");
+            if (PressesFocus(l)) GuardPress(c, uia.Focused);
+            Poster.Drive(events, (_, _) => false, h => h != 0 && WindowList.OwnerOf(h).Pid == pid);
+            return Via("pid-events");
+        }
+        if (l.Verb == Verb.Type && _field is { } f && !f.Password && f.Pid == pid && Uia.Append(f, l.Text)) return Via("ax-value");
+        InputPoster.BackgroundKeys(events, _field is { Hwnd: not 0 } w && Win32.IsWindow(w.Hwnd) ? w.Hwnd : InputPoster.FocusIn(top));
+        return Via("pid-events");
+    }
+
+    (uint Pid, nint Top) KeyTarget()
+    {
+        if (cfg.PrivateMode)
+        {
+            var t = Target!.Value;
+            var w = WindowList.All().FirstOrDefault(w => w.Pid == t.Pid && w.OnScreen && !WindowList.IsShell(w.Class)) ?? throw new LineException("off_target_window");
+            return (t.Pid, w.Hwnd);
+        }
+        if (_acted is { } a && Win32.IsWindow(a.Top)) return a;
+        if (WindowList.Front() is { } f && f.Pid != Processes.Self) return f;
+        return LastFront is { } l && Win32.IsWindow(l.Hwnd) ? l : throw new LineException("no_target_app");
+    }
+    static bool InFront(uint pid) => WindowList.Front() is { } f && f.Pid == pid;
+
+    bool SecureIn(nint top)
+    {
+        if (_field is { } f) return f.Password || Uia.IsPassword(f);
+        if (_clicked is { Password: true }) return true;
+        if (uia.Window(top) is not { } root) return true;
+        static bool Any(UiNode n) => n.Password ? n.Focused : n.Children.Any(Any);
+        return Any(root);
+    }
+
+    JsonObject BackgroundPointer(WireCommand c, Line l, List<InputEvent> events)
+    {
+        double x = events[0].X, y = events[0].Y;
+        var h = Win32.WindowFromPoint(new POINT { X = (int)Math.Floor(x), Y = (int)Math.Floor(y) });
+        if (h == 0) throw new LineException("off_target_window");
+        if (Mine(h)) throw new LineException("off_target_window: that is Freefall itself");
+        if (!Allowed(h)) throw new LineException("off_target_window: blocked by another app's window");
+        var top = Win32.GetAncestor(h, 2);
+        var pid = WindowList.OwnerOf(top).Pid;
+        _acted = (pid, top);
+        if (l.Verb == Verb.Move) return Via("noop");
+        if (Presses(l)) GuardPress(c, () => uia.At(x, y));
+        if (l is { Verb: Verb.Click, Button: MouseButton.Left, Count: 1 } && Click(x, y, pid) is { } via) return via;
+        if (l.Verb is Verb.Click or Verb.Double) { _clicked = uia.At(x, y); _field = _clicked is { IsField: true } or { Password: true } ? _clicked : null; }
+        InputPoster.BackgroundPointer(events, w => WindowList.OwnerOf(Win32.GetAncestor(w, 2)).Pid == pid);
+        return Via("pid-events");
+    }
+
+    JsonObject? Click(double x, double y, uint pid)
+    {
+        var hit = uia.At(x, y);
+        (_clicked, _field) = (hit, null);
+        if (hit is null) return null;
+        var n = hit;
+        for (var up = 0; n is not null && up < 4; up++, n = uia.Parent(n))
+        {
+            if (n.Role == "window" || (n.Role == "document" && up > 0)) break;
+            if (n.Password || n.IsField)
+            {
+                _field = n;
+                if (InFront(pid) && Uia.Focus(n)) return Via("ax-focus");
+                // Behind another window: remember it. Typing goes to it without taking the focus.
+                if (n.Hwnd != 0 || n.Password || !n.Can.HasFlag(Can.Value)) return null;
+                return Via("ax-focus");
+            }
+            // Only something about as big as what was hit: a click on a card's text may press
+            // the card, but never the whole list around it.
+            if (up > 0 && n.Rect.W * n.Rect.H > Math.Max(hit.Rect.W * hit.Rect.H * 40, 60_000)) break;
+            if (!n.Enabled) throw new LineException("element_disabled");
+            if (Pressable.Contains(n.Role) && (n.Can & (Can.Invoke | Can.Toggle | Can.Select | Can.Expand)) != 0 && Uia.Press(n) is { } via)
+                return new() { ["via"] = via, ["element"] = new JsonObject { ["role"] = n.Role, ["title"] = n.Name } };
+        }
+        return null;
+    }
+
+    // Element lines: `press #4`, `type #7 "text"` (Private mode)
+
+    JsonObject Element(WireCommand c, Line l, bool dry)
+    {
+        if (Target is not { } t || !cfg.PrivateMode) throw new LineException("no_target_app");
+        if (c.ElementN is not { } n || c.Table is null) throw new LineException("element line without a table");
+        if (n != l.N) throw new LineException("element id differs from the table reference");
+        var old = Row(c.Table, n) ?? throw new LineException("stale_target");
+        var map = Latest ?? throw new LineException("no_frame_mapping");
+        var windows = WindowList.All().Where(w => w.Pid == t.Pid && w.OnScreen && !WindowList.IsShell(w.Class)).ToList();
+        // Read again right before acting: it must still be the element the brain chose.
+        var now = Uia.Table(uia.Tree(windows), t.Pid, map).Rows.FirstOrDefault(old.Same) ?? throw new LineException("stale_target");
+        var secure = now.Role == Uia.SecureRole;
+        if (!now.Enabled && l.Verb != Verb.FocusElement) throw new LineException("element_disabled");
+        var info = new JsonObject { ["role"] = now.Role, ["title"] = now.Title, ["label"] = now.Label };
+        overlay.FlyTo(now.Node.Rect.X + now.Node.Rect.W / 2, now.Node.Rect.Y + now.Node.Rect.H / 2);
+        if (dry) return new() { ["via"] = "dry-run", ["planned"] = Strings([$"ax {l.Verb switch { Verb.PressElement => "press", Verb.FocusElement => "focus", _ => "insert" }} #{n}"]), ["element"] = info };
+
+        if (l.Verb == Verb.PressElement) GuardPress(c, () => now.Node);
+        var front = InFront(t.Pid);
+        if (cfg.Mode == Mode.Drive && !front && windows.Count > 0) front = Win32.Activate(windows[0].Hwnd) && InFront(t.Pid);
+        var top = windows.Count > 0 ? windows[0].Hwnd : 0;
+        _acted = (t.Pid, top);
+        _clicked = null;
+        JsonObject Done(string via) => new() { ["via"] = via, ["element"] = info };
+
+        if (l.Verb == Verb.TypeElement)
+        {
+            if (secure && !c.Confirmed) throw new LineException(SecureField);
+            if (!secure && now.Role != "document" && Uia.Append(now.Node, l.Text)) { _field = now.Node; return Done("ax-value"); }
+            if (!front)
+            {
+                if (secure || now.Node.Hwnd == 0) throw new LineException(BackgroundFocus);
+                InputPoster.BackgroundKeys(Planner.Plan(l with { Verb = Verb.Type }, map), now.Node.Hwnd);
+                return Done("pid-events");
+            }
+            if (!Uia.Focus(now.Node)) throw new LineException(c.AxOnly ? "ax_focus_failed" : "off_target_element");
+            _field = now.Node;
+            Poster.Drive(Planner.Plan(l with { Verb = Verb.Type }, map), (_, _) => false, h => h != 0 && WindowList.OwnerOf(h).Pid == t.Pid);
+            return Done(cfg.Mode == Mode.Drive ? "hid-events" : "pid-events");
+        }
+        if (l.Verb == Verb.FocusElement || secure || now.Node.IsField)
+        {
+            _field = now.Node;
+            if (!front)
+            {
+                if (secure || !now.Node.Can.HasFlag(Can.Value)) throw new LineException(BackgroundFocus);
+                return Done("ax-focus");
+            }
+            return Uia.Focus(now.Node) ? Done("ax-focus") : throw new LineException("ax_focus_failed");
+        }
+        return Uia.Press(now.Node) is { } via ? Done(via) : throw new LineException("element has no press action");
+    }
+
+    /// The front app's controls, for the model to read. Password managers answer nothing.
+    public (string? App, List<ElementRow> Rows, List<long[]> Windows, Mapping Map)? Elements()
+    {
+        if (Latest is not { } map) return null;
+        List<AppWindow> windows;
+        var all = WindowList.All();
+        if (cfg.PrivateMode) windows = Target is { } t ? [.. all.Where(w => w.Pid == t.Pid && w.OnScreen && !WindowList.IsShell(w.Class))] : [];
+        else
+        {
+            var f = _acted is { } a && Win32.IsWindow(a.Top) ? a.Top : WindowList.Front() is { } fr && fr.Pid != Processes.Self ? fr.Hwnd : LastFront?.Hwnd ?? 0;
+            windows = [.. all.Where(w => w.Hwnd == f && w.OnScreen)];
+        }
+        if (windows.Count == 0 || (cfg.HidePasswordManagers && windows.Any(w => PasswordManagers.Is(Processes.Exe(w.Pid), w.Title)))) return null;
+        var rows = Uia.Table(uia.Tree(windows), cfg.PrivateMode ? Target?.Pid : null, map).Rows;
+        return (Processes.Name(windows[0].Pid), rows, [.. windows.Select(w => map.ToFrame(w.Rect))], map);
+    }
+}
