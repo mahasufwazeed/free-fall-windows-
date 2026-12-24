@@ -6,7 +6,7 @@ This is a Windows desktop app for the open-source [Freefall](https://github.com/
 
 ## Install
 
-Run `FreefallSetup.exe`. It installs for you only, needs no administrator rights, and brings everything it needs (about 270 MB). Windows may say it does not know the publisher, because the file is not signed: choose **More info**, then **Run anyway**.
+[**Download FreefallSetup.exe**](https://github.com/mahasufwazeed/free-fall-windows-/releases/latest/download/FreefallSetup.exe) (115 MB) and run it. It installs for you only, needs no administrator rights, and brings everything it needs (about 270 MB). Windows may say it does not know the publisher, because the file is not signed: choose **More info**, then **Run anyway**.
 
 To remove it: Windows Settings > Apps > Installed apps > Freefall for Windows.
 
