@@ -58,9 +58,19 @@ public sealed class Microphone : IDisposable
         return o;
     }
 
+    /// `FREEFALL_MICROPHONE=silent`: silence in place of the real microphone, so that tests never record anyone.
+    static readonly bool Silent = Environment.GetEnvironmentVariable("FREEFALL_MICROPHONE") == "silent";
+
     public void Open(string device)
     {
         if (_run) return;
+        if (Silent)
+        {
+            _run = true;
+            _thread = new(() => { while (_run) { Thread.Sleep(40); Chunk?.Invoke(new byte[ChunkBytes], 0); } }) { IsBackground = true, Name = "freefall-mic" };
+            _thread.Start();
+            return;
+        }
         var i = device.Length == 0 ? -1 : Devices().IndexOf(device);
         var f = WinMm.Pcm(Media.SampleRate);
         var err = WinMm.waveInOpen(out _h, i < 0 ? uint.MaxValue : (uint)i, ref f, _signal.SafeWaitHandle.DangerousGetHandle(), 0, 0x50000);
@@ -110,7 +120,7 @@ public sealed class Microphone : IDisposable
 
     public void Close()
     {
-        if (_h == 0) return;
+        if (_h == 0) { _run = false; return; }
         _run = false;
         _signal.Set();
         if (Thread.CurrentThread != _thread) _thread?.Join(500);

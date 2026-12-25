@@ -52,7 +52,7 @@ static class Pictures
             string how;
             try
             {
-                if (way == 0) how = $"accessibility: {(n is null ? "-" : Uia.Press(n))}";
+                if (way == 0) how = $"accessibility: {(n is null ? "-" : uia.Press(n))}";
                 else { how = "posted messages"; InputPoster.BackgroundPointer(Planner.Plan(LineParser.Parse($"click {(int)x} {(int)y}"), new Mapping(new RectD(0, 0, 4000, 4000), 4000, 4000)), _ => true); }
             }
             catch (Exception e) { how = e.GetType().Name + " " + e.Message; }

@@ -21,7 +21,7 @@ sealed class FixtureApp : IDisposable
     public uint Pid => (uint)_p.Id;
     public nint Window { get; }
 
-    public FixtureApp(string folder, string title, int x, int y)
+    public FixtureApp(string folder, string title, int x, int y, string kind = "")
     {
         var id = title.Replace(' ', '-');
         (_log, _layout) = (Path.Combine(folder, id + ".log"), Path.Combine(folder, id + ".layout"));
@@ -29,7 +29,7 @@ sealed class FixtureApp : IDisposable
         // A copy of this program's starter under the target's own name, so it counts as a separate app.
         var exe = Path.Combine(AppContext.BaseDirectory, id + ".exe");
         File.Copy(Environment.ProcessPath!, exe, true);
-        _p = Process.Start(new ProcessStartInfo(exe) { ArgumentList = { "fixture", title, $"{x}", $"{y}", _log, _layout }, UseShellExecute = false })!;
+        _p = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false }.With(kind.Length > 0 ? ["lists", kind, title, $"{x}", $"{y}", _log, _layout] : ["fixture", title, $"{x}", $"{y}", _log, _layout]))!;
         for (var i = 0; i < 100 && !File.Exists(_layout); i++) Thread.Sleep(50);
         Thread.Sleep(80);
         _at = File.ReadAllLines(_layout).Select(l => l.Split(' ')).ToDictionary(l => l[0], l => l.Skip(1).Select(double.Parse).ToArray());
@@ -106,35 +106,99 @@ sealed class ModelServer : IDisposable
     public void Dispose() => _http.Close();
 }
 
-/// Stands in for Gemini Live on this PC: notes what the brain asks for, then refuses the key. So the microphone never opens.
+/// Stands in for Gemini on this PC. By default it notes what the brain asks for and refuses the key, so the microphone
+/// never opens. With `Accept` it holds a Live conversation: the test says which tools the "model" uses.
 sealed class LiveServer : IDisposable
 {
     public const int Port = 11998;
     readonly System.Net.HttpListener _http = new();
     readonly List<string> _seen = [];
     public List<string> Seen { get { lock (_seen) return [.. _seen]; } }
+    public bool Accept;
+    /// What a request about a picture gets as its answer, by the text of the request.
+    public Func<string, string?>? Picture;
+    public int Pictures, Sounds;
+    public string Setup = "";
+    System.Net.WebSockets.WebSocket? _live;
+    readonly SemaphoreSlim _send = new(1, 1);
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> _calls = new();
+    int _n;
     public LiveServer()
     {
         _http.Prefixes.Add($"http://localhost:{Port}/");
         _http.Start();
         _ = Task.Run(async () => { while (_http.IsListening) { try { var c = await _http.GetContextAsync(); _ = Task.Run(() => Answer(c)); } catch (Exception e) when (e is System.Net.HttpListenerException or ObjectDisposedException) { return; } } });
     }
+    public bool Connected => _live is { State: System.Net.WebSockets.WebSocketState.Open };
+
+    /// The model uses one tool. Null when no answer came in time.
+    public (JsonElement? Result, double Ms) Use(string tool, object args, double seconds = 25)
+    {
+        var id = $"call-{++_n}";
+        var wait = _calls[id] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var t = Stopwatch.StartNew();
+        Send(new { toolCall = new { functionCalls = new[] { new { id, name = tool, args } } } });
+        return wait.Task.Wait(TimeSpan.FromSeconds(seconds)) ? (wait.Task.Result, t.Elapsed.TotalMilliseconds) : (null, t.Elapsed.TotalMilliseconds);
+    }
+    public void Send(object message)
+    {
+        if (_live is not { } ws) return;
+        _send.Wait();
+        try { ws.SendAsync(JsonSerializer.SerializeToUtf8Bytes(message), System.Net.WebSockets.WebSocketMessageType.Text, true, default).Wait(3000); } finally { _send.Release(); }
+    }
+
+    static async Task<string?> Read(System.Net.WebSockets.WebSocket ws, byte[] b)
+    {
+        var n = 0;
+        for (var end = false; !end;)
+        {
+            var got = await ws.ReceiveAsync(new ArraySegment<byte>(b, n, b.Length - n), default);
+            if (got.MessageType == System.Net.WebSockets.WebSocketMessageType.Close) return null;
+            (n, end) = (n + got.Count, got.EndOfMessage);
+        }
+        return System.Text.Encoding.UTF8.GetString(b, 0, n);
+    }
+
     async Task Answer(System.Net.HttpListenerContext c)
     {
         try
         {
-            if (!c.Request.IsWebSocketRequest) { lock (_seen) _seen.Add("http"); c.Response.StatusCode = 401; c.Response.Close(); return; }
+            if (!c.Request.IsWebSocketRequest)
+            {
+                var body = new StreamReader(c.Request.InputStream).ReadToEnd();
+                lock (_seen) _seen.Add("http");
+                Interlocked.Increment(ref Pictures);
+                if (Picture?.Invoke(body) is not { } said) { c.Response.StatusCode = 401; c.Response.Close(); return; }
+                c.Response.ContentType = "text/event-stream";
+                using var w = new StreamWriter(c.Response.OutputStream);
+                w.Write($"data: {JsonSerializer.Serialize(new { candidates = new[] { new { content = new { role = "model", parts = new[] { new { text = said } } }, finishReason = "STOP" } } })}\n\n");
+                return;
+            }
             var ws = (await c.AcceptWebSocketAsync(null)).WebSocket;
-            var b = new byte[1 << 20];
-            var n = 0;
-            for (var end = false; !end;) { var got = await ws.ReceiveAsync(new ArraySegment<byte>(b, n, b.Length - n), default); n += got.Count; end = got.EndOfMessage; }
-            using var d = JsonDocument.Parse(b.AsMemory(0, n));
+            var b = new byte[4 << 20];
+            Setup = await Read(ws, b) ?? "{}";
+            using var d = JsonDocument.Parse(Setup);
             lock (_seen) _seen.Add($"{d.RootElement.GetProperty("setup").GetProperty("model").GetString()} with {c.Request.Headers["x-goog-api-key"]}");
-            await ws.CloseAsync(System.Net.WebSockets.WebSocketCloseStatus.PolicyViolation, "API key not valid. Please pass a valid API key.", default);
+            if (!Accept) { await ws.CloseAsync(System.Net.WebSockets.WebSocketCloseStatus.PolicyViolation, "API key not valid. Please pass a valid API key.", default); return; }
+            _live = ws;
+            Send(new { setupComplete = new { } });
+            while (await Read(ws, b) is { } text)
+            {
+                if (!text.Contains("\"toolResponse\"")) { if (text.Contains("\"audio")) Interlocked.Increment(ref Sounds); continue; }
+                using var r = JsonDocument.Parse(text);
+                foreach (var f in r.RootElement.GetProperty("toolResponse").GetProperty("functionResponses").EnumerateArray())
+                    if (_calls.TryRemove(f.GetProperty("id").GetString()!, out var w)) w.TrySetResult(f.GetProperty("response").Clone());
+            }
+            await ws.CloseOutputAsync(System.Net.WebSockets.WebSocketCloseStatus.NormalClosure, null, default);
         }
-        catch (Exception e) when (e is IOException or JsonException or KeyNotFoundException or System.Net.WebSockets.WebSocketException or System.Net.HttpListenerException) { }
+        catch (Exception e) when (e is IOException or JsonException or KeyNotFoundException or System.Net.WebSockets.WebSocketException or System.Net.HttpListenerException or ObjectDisposedException) { }
     }
     public void Dispose() => _http.Close();
+}
+
+static class Starting
+{
+    public static ProcessStartInfo With(this ProcessStartInfo i, string[] args) { foreach (var x in args) i.ArgumentList.Add(x); return i; }
 }
 
 sealed class InUse() : Exception("this PC is in use");
@@ -189,20 +253,29 @@ static class EndToEnd
     static List<TaskRecord> Tasks() { try { return JsonSerializer.Deserialize<List<TaskRecord>>(File.ReadAllText(Path.Combine(Data, "history.json"))) ?? []; } catch (Exception e) when (e is IOException or JsonException) { return []; } }
     static string LogTail(int n = 6) { try { using var f = new FileStream(Path.Combine(Data, "freefall.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite); return string.Join("\n", new StreamReader(f).ReadToEnd().Split('\n').TakeLast(n)); } catch (IOException) { return ""; } }
 
-    static void StartApp(object settings)
+    [DllImport("user32.dll")] static extern nint SendMessageTimeoutW(nint h, uint msg, nint w, nint l, uint how, uint ms, out nint result);
+    [DllImport("user32.dll")] static extern bool PostMessageW(nint h, uint msg, nint w, nint l);
+    delegate bool Each(nint h, nint l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Each f, nint l);
+    /// Every window of the app that is being tested, hidden ones too.
+    static List<nint> Windows() { var o = new List<nint>(); var id = (uint)_app!.Id; EnumWindows((h, _) => { if (Win32.PidOf(h) == id) o.Add(h); return true; }, 0); return o; }
+
+    static void StartApp(object settings, bool fresh = true)
     {
         StopApp();
-        if (Directory.Exists(Data)) Directory.Delete(Data, true);
+        if (fresh && Directory.Exists(Data)) Directory.Delete(Data, true);
         Directory.CreateDirectory(Data);
         File.WriteAllText(Path.Combine(Data, "settings.json"), JsonSerializer.Serialize(settings));
         var i = new ProcessStartInfo(_exe) { ArgumentList = { "--tray" }, UseShellExecute = false };
         i.Environment["FREEFALL_DATA"] = Data;
         i.Environment["FREEFALL_VAULT"] = Vault; // never the user's own keys
+        i.Environment["FREEFALL_MICROPHONE"] = "silent"; // nobody is recorded
         i.Environment["FREEFALL_GEMINI_BASE_URL"] = $"http://localhost:{LiveServer.Port}/v1beta";
         if (_model is not null) i.Environment["FREEFALL_OLLAMA_BASE_URL"] = $"http://localhost:{ModelServer.Port}/v1";
         _app = Process.Start(i)!;
         _mine = GetTickCount();
-        Until(() => LogTail().Contains("brain listening"), 15);
+        var from = fresh ? 0 : LogTail(4000).Split("brain listening").Length - 1;
+        Until(() => LogTail(4000).Split("brain listening").Length - 1 > from, 15);
         Thread.Sleep(700);
     }
     static void StopApp() { if (_app is null) return; try { _app.Kill(true); _app.WaitForExit(3000); } catch (InvalidOperationException) { } _app = null; }
@@ -253,7 +326,7 @@ static class EndToEnd
             var k = 1366 / d.Bounds.W;
             string At(string name, double dx = 0.5, double dy = 0.5) { var r = fx.Rect(name); return $"{Math.Round((r.X + r.W * dx - d.Bounds.X) * k)} {Math.Round((r.Y + r.H * dy - d.Bounds.Y) * k)}"; }
             object Settings(string mode, bool drive = false, bool priv = false, bool seen = true) => new { Onboarded = true, OpenKeys = "Ctrl+Alt+Shift+F11", TalkKeys = "Ctrl+Alt+Shift+F12", Mode = mode, DriveAllowed = drive, Provider = "Local", Models = new Dictionary<string, string> { ["Local"] = "scripted" }, ModelSeesFreefall = seen, Accepted = Array.Empty<string>(), PrivateMode = priv, PrivateApp = priv ? "Freefall-fixture" : "", Countdown = 6, ShowBuddy = true };
-            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("real", Real) };
+            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("flows", Flows), ("real", Real) };
             foreach (var (name, go) in suites) if (only.Length == 0 ? name != "real" : only.Split(',').Contains(name)) { Console.WriteLine($"{name}  ({clock.Elapsed.TotalSeconds:0} s)"); go(); }
 
             void Background()
@@ -357,7 +430,7 @@ static class EndToEnd
                 // Answers and opening apps.
                 t = Do(fx.Window, "answer \"Forty two\"\ndone \"ok\"\n");
                 Press(OpenPanel);
-                Check("an answer is shown in the panel", Until(() => Part("Freefall", "Answer")?.TryGetCurrentPattern(ValuePattern.Pattern, out var v) == true && ((ValuePattern)v).Current.Value == "Forty two", 3), Say(t));
+                Check("an answer is shown in the panel", Until(() => Part("Freefall", "Answer")?.TryGetCurrentPattern(ValuePattern.Pattern, out var v) == true && ((ValuePattern)v).Current.Value == "Forty two", 3), $"{Win("Freefall") is not null} {string.Join(" | ", Texts("Freefall"))} {Say(t)}");
                 Press(0x1B);
                 fx.Mark();
                 t = Do(other.Window, $"open \"Freefall fixture\"\nclick {At("save")}\ndone \"ok\"\n");
@@ -504,6 +577,41 @@ static class EndToEnd
                     Check("and the task goes on when it is gone", fx.New.LastOrDefault(l => l.Contains("\tname"))?.EndsWith("name covered") == true && Tasks().FirstOrDefault() is { Landed: true }, string.Join(" / ", fx.New.TakeLast(4)) + " " + Say(Tasks().FirstOrDefault()));
                 }
             }
+            // Quitting ends everything, and the log says why the app went away.
+            void Closing()
+            {
+                StartApp(Settings("Background"));
+                Press(OpenPanel);
+                Until(() => Part("Freefall", "Ask") is not null, 4);
+                var t = Stopwatch.StartNew();
+                Push("Freefall", "Quit");
+                var ended = _app!.WaitForExit(10_000);
+                Check("Quit ends the app", ended && _app.ExitCode == 0, ended ? $"code {_app.ExitCode} after {t.ElapsedMilliseconds} ms" : "still running");
+                Check("and the log says who did it", LogTail().Contains("closing: Quit in the panel"), LogTail());
+                _app = null;
+
+                // Windows asks every program before it shuts down. When another one says no, Windows stays on, and so
+                // must Freefall.
+                void Tell(uint msg, nint w, nint l) { foreach (var h in Windows()) SendMessageTimeoutW(h, msg, w, l, 2, 3000, out _); }
+                StartApp(Settings("Background"));
+                Tell(0x11, 0, 0);
+                Tell(0x16, 0, 0);
+                Check("a shutdown that is called off leaves it open", !_app!.WaitForExit(2500) && Until(() => LogTail().Contains("stays open"), 2), LogTail());
+                Press(OpenPanel);
+                Check("and working", Until(() => Part("Freefall", "Ask") is not null, 4), LogTail());
+                if (_app.HasExited) return;
+                Tell(0x11, 0, 0);
+                foreach (var h in Windows()) PostMessageW(h, 0x16, 1, 0);
+                Check("a real one ends it", _app.WaitForExit(8000), LogTail());
+                Check("and the log says why", LogTail(12).Contains("closing: Windows is shutting down"), LogTail(12));
+
+                // Ended from outside: the next start says that something was wrong.
+                StartApp(Settings("Background"));
+                _app.Kill(true); _app.WaitForExit(3000);
+                StartApp(Settings("Background"), fresh: false);
+                Check("an end without a reason is noted at the next start", LogTail(40).Contains("last time: ended without a reason"), LogTail(12));
+            }
+
             // Live and the first-run pages. Nothing here leaves this PC, and the microphone stays closed.
             void Live()
             {
@@ -550,6 +658,154 @@ static class EndToEnd
                 }
                 finally { KeyVault.Delete(LiveKey); }
             }
+            // A whole Live conversation in which the "model" uses its tools on a test window.
+            bool Talk(LiveServer gemini, string mode, nint window)
+            {
+                StartApp(new { Onboarded = true, OpenKeys = "Ctrl+Alt+Shift+F11", TalkKeys = "Ctrl+Alt+Shift+F12", Mode = mode, DriveAllowed = true, Provider = "Gemini", LiveSpec = "gemini-live:gemini-live-1", ModelSeesFreefall = true, Accepted = new[] { "Google" }, Countdown = 6 });
+                Polite();
+                Press(OpenPanel);
+                Until(() => Part("Freefall", "Live conversation") is not null, 4);
+                Polite();
+                var had = gemini.Sounds;
+                Part("Freefall", "Live conversation")!.SetFocus(); Thread.Sleep(80); Press(0x20);
+                if (!Until(() => gemini.Connected && gemini.Sounds > had + 2, 10)) { Check($"{mode}: Live starts", false, LogTail()); return false; }
+                _realInput = mode == "Drive";
+                Front(window);
+                Thread.Sleep(900);
+                return true;
+            }
+            // One tool call. `Asked` is what Freefall asked the user meanwhile; it is answered with `yes`.
+            (JsonElement R, string Text, string Asked, double Ms) Tool(LiveServer gemini, FixtureApp on, string tool, object args, bool yes = false)
+            {
+                on.Mark();
+                var asked = "";
+                using var stop = new CancellationTokenSource();
+                var w = Task.Run(() =>
+                {
+                    while (!stop.IsCancellationRequested)
+                    {
+                        if (asked.Length == 0 && Part("Freefall asks", yes ? "Do it now" : "Cancel") is not null)
+                        {
+                            asked = string.Join(" | ", Texts("Freefall asks"));
+                            Thread.Sleep(700);
+                            Push("Freefall asks", yes ? "Do it now" : "Cancel");
+                        }
+                        Thread.Sleep(120);
+                    }
+                });
+                var (o, ms) = gemini.Use(tool, args, 40);
+                stop.Cancel(); w.Wait(3000);
+                Thread.Sleep(80);
+                var text = o is { } x ? x.ToString() : "NO ANSWER";
+                Console.WriteLine($"     {ms,6:0} ms  {tool} {JsonSerializer.Serialize(args)}\n                -> {text}{(asked.Length > 0 ? "\n                ASKED: " + asked : "")}{(on.New.Length > 0 ? "\n                reached: " + string.Join(" / ", on.New.TakeLast(5)).Replace("\t", " ") : "")}");
+                return (o ?? JsonDocument.Parse("{}").RootElement, text, asked, ms);
+            }
+            void HangUp()
+            {
+                (_realInput, _mine) = (false, GetTickCount());
+                Polite();
+                Press(OpenPanel);
+                Until(() => Part("Freefall", "Live conversation") is not null, 4);
+                Part("Freefall", "Live conversation")?.SetFocus(); Thread.Sleep(80); Press(0x20);
+                Until(() => LogTail(8).Contains("live: ended"), 6);
+            }
+            static bool Good(JsonElement r) => r.ValueKind == JsonValueKind.Object && r.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True;
+
+            void Tools()
+            {
+                if (KeyVault.Vault != Vault) throw new InvalidOperationException("the tests would touch the user's own keys, so nothing was tried");
+                using var gemini = new LiveServer { Accept = true };
+                try
+                {
+                    if (!KeyVault.Save(LiveKey, TestKey)) throw new InvalidOperationException("the test key was not saved");
+                    foreach (var mode in (string[])["Background", "Drive"])
+                    {
+                        if (!Talk(gemini, mode, fx.Window)) continue;
+                        var pictures = gemini.Pictures;
+                        foreach (var (what, label) in new[] { ("Save button", "Save"), ("Name field", "Name"), ("Agree checkbox", "Agree"), ("Item 3", "Item 3"), ("second item in the list", "Item 2"), ("the Delete account button", "Delete account") })
+                        {
+                            var f = Tool(gemini, fx, "find", new { target = what });
+                            Check($"{mode}: finds “{what}” by itself", f.Text.Contains($"'{label}'") && f.Ms < 1000, f.Text);
+                        }
+                        Check($"{mode}: without asking about the picture", gemini.Pictures == pictures, gemini.Pictures - pictures);
+                        gemini.Picture = _ => null;
+                        var none = Tool(gemini, fx, "find", new { target = "a purple elephant" });
+                        Check($"{mode}: what is not there is not found", none.Text.Contains("\"found\": false") || none.Text.Contains("\"found\":false"), none.Text);
+
+                        var t = Tool(gemini, fx, "act", new { lines = new[] { "click @\"Save\"" } });
+                        Check($"{mode}: a click by name", Good(t.R) && fx.Saw("click save"), t.Text);
+                        t = Tool(gemini, fx, "act", new { lines = new[] { "click @\"Name field\"", "press ctrl+a", "type \"please send the order to Anna today\"" } });
+                        Check($"{mode}: a sentence goes into a field", Good(t.R) && fx.New.LastOrDefault(l => l.Contains("\tname"))?.EndsWith("order to Anna today") == true, t.Text);
+                        Check($"{mode}: and nobody is asked about it", t.Asked.Length == 0, t.Asked);
+                        t = Tool(gemini, fx, "act", new { lines = new[] { "click @\"Agree checkbox\"" } });
+                        Check($"{mode}: the answer tells the new state of a box", t.Text.Contains("is now checked") || t.Text.Contains("is now not checked"), t.Text);
+                        t = Tool(gemini, fx, "act", new { lines = new[] { "click @\"Delete account\"" } });
+                        Check($"{mode}: deleting still asks, and no means no", t.Asked.Contains("Delete account") && !fx.Saw("click delete") && !Good(t.R), t.Asked + " " + t.Text);
+                        t = Tool(gemini, fx, "act", new { lines = new[] { "click @\"Password\"", "type \"hunter2 hunter2\"" } });
+                        Check($"{mode}: a password field is never typed into unasked", !fx.Saw("password changed"), t.Text);
+                        t = Tool(gemini, fx, "check", new { question = "Is the moon on this screen?" });
+                        Check($"{mode}: no made-up yes when it cannot check", !t.Text.Contains("\"yes\""), t.Text);
+                        gemini.Picture = _ => "{\"answers\":[{\"name\":\"check\",\"type\":\"predicate\",\"probability\":0.04}]}";
+                        t = Tool(gemini, fx, "check", new { question = "Is the moon on this screen?" });
+                        Check($"{mode}: the user's own model answers the check", t.Text.Contains("\"no\""), t.Text);
+                        gemini.Picture = null;
+                        HangUp();
+                        var log = LogTail(400);
+                        Check($"{mode}: the log has the searches, the steps and the end", log.Contains("live: search “Save button”: found button 'Save'") && log.Contains("live: act: ") && log.Contains("live: ended after"), LogTail(30));
+                        Check($"{mode}: and no typed words", !log.Contains("Anna") && !log.Contains("hunter2"), string.Join("\n", log.Split('\n').Where(l => l.Contains("Anna") || l.Contains("hunter2"))));
+                        Check($"{mode}: the history keeps the conversation with its steps", Tasks().FirstOrDefault() is { Live: true, Steps.Count: > 8 } kept && !JsonSerializer.Serialize(kept).Contains("Anna"), JsonSerializer.Serialize(Tasks().FirstOrDefault()));
+                    }
+                }
+                finally { KeyVault.Delete(LiveKey); }
+            }
+
+            // Several list items, tick boxes and the button after them, in windows of two kinds.
+            void Flows()
+            {
+                if (KeyVault.Vault != Vault) throw new InvalidOperationException("the tests would touch the user's own keys, so nothing was tried");
+                using var gemini = new LiveServer { Accept = true };
+                try
+                {
+                    if (!KeyVault.Save(LiveKey, TestKey)) throw new InvalidOperationException("the test key was not saved");
+                    foreach (var mode in (string[])["Background", "Drive"])
+                        foreach (var kind in (string[])["forms", "wpf"])
+                        {
+                            if (Environment.GetEnvironmentVariable("E2E_ONLY") is { Length: > 0 } one && one != $"{mode}-{kind}") continue;
+                            using var on = new FixtureApp(_work, $"Lists {kind} {mode}", 160, 140, kind);
+                            var at = $"{mode}, {kind}";
+                            if (!Talk(gemini, mode, on.Window)) continue;
+                            var pictures = gemini.Pictures;
+                            var t = Tool(gemini, on, "controls", new { });
+                            Check($"{at}: the controls with their state", t.Text.Contains("'News' (not checked)") && t.Text.Contains("'notes.txt' (checked)") && t.Text.Contains("'Continue' (greyed out)") && t.Text.Contains("'Report 3'"), t.Text);
+                            t = Tool(gemini, on, "flow", new { steps = new[] { "select \"Report 2\" \"Report 5\" \"Report 9\"", "press \"Archive selected\"" } });
+                            Check($"{at}: several list items, then the button", Good(t.R) && on.Saw("archive Report 2, Report 5, Report 9"), t.Text);
+                            Check($"{at}: without a question", t.Asked.Length == 0, t.Asked);
+                            t = Tool(gemini, on, "flow", new { steps = new[] { "also select \"Report 3\"", "unselect \"Report 5\"", "press \"Archive selected\"" } });
+                            Check($"{at}: one more, one less", Good(t.R) && on.Saw("archive Report 2, Report 3, Report 9"), t.Text);
+                            var boxes = new { steps = new[] { "tick \"News\" \"Music\"", "untick \"notes.txt\"", "tick \"plan.pdf\"", "tick \"Weekly\"", "press \"Apply choices\"" } };
+                            t = Tool(gemini, on, "flow", boxes);
+                            Check($"{at}: ticks and unticks what must change", Good(t.R) && on.Saw("apply News, Music | plan.pdf | weekly"), t.Text);
+                            t = Tool(gemini, on, "flow", boxes);
+                            Check($"{at}: leaves alone what is right already", Good(t.R) && on.Saw("apply News, Music | plan.pdf | weekly") && t.Text.Contains("News: was already ticked"), t.Text);
+                            t = Tool(gemini, on, "flow", new { steps = new[] { "press \"Continue\"" } });
+                            Check($"{at}: a grey button is said, not pressed", !Good(t.R) && t.Text.Contains("greyed out") && !on.Saw("continue"), t.Text);
+                            t = Tool(gemini, on, "flow", new { steps = new[] { "tick \"I have read it\"", "press \"Continue\"" } });
+                            Check($"{at}: the button that a tick wakes up", Good(t.R) && on.Saw("continue"), t.Text);
+                            t = Tool(gemini, on, "flow", new { steps = new[] { "select \"Report 4\" \"Report 88\"", "press \"Archive selected\"" } });
+                            Check($"{at}: an item far down the list", Good(t.R) && on.Saw("archive Report 4, Report 88"), t.Text);
+                            t = Tool(gemini, on, "flow", new { steps = new[] { "select \"Report 500\"", "press \"Archive selected\"" } });
+                            Check($"{at}: no button after a step that failed", !Good(t.R) && !on.Saw("archive"), t.Text);
+                            t = Tool(gemini, on, "flow", new { steps = new[] { "select \"Report 7\"", "press \"Delete selected\"" } });
+                            Check($"{at}: deleting asks first, and no means no", t.Asked.Contains("Delete selected") && !on.Saw("delete") && !Good(t.R), t.Asked + " " + t.Text);
+                            t = Tool(gemini, on, "flow", new { steps = new[] { "select \"Report 7\"", "press \"Delete selected\"" } }, yes: true);
+                            Check($"{at}: and yes means yes, once", on.New.Count(l => l.EndsWith("delete Report 7")) == 1, t.Asked + " " + t.Text);
+                            Check($"{at}: no picture was needed", gemini.Pictures == pictures, gemini.Pictures - pictures);
+                            HangUp();
+                        }
+                }
+                finally { KeyVault.Delete(LiveKey); }
+            }
+
             static bool Beige(byte[] jpeg, string at)
             {
                 var f = new System.Windows.Media.Imaging.FormatConvertedBitmap(System.Windows.Media.Imaging.BitmapFrame.Create(new MemoryStream(jpeg)), System.Windows.Media.PixelFormats.Bgr24, null, 0);
@@ -572,6 +828,11 @@ static class EndToEnd
                 t = Do(fx.Window, $"drag {At("canvas", 0.2, 0.2)} {At("canvas", 0.8, 0.8)}\nscroll {At("list")} 0 600\ndone \"ok\"\n");
                 Check("real drag", fx.New.Count(l => l.Contains("\tdrag")) > 5 && fx.Saw("up Left"), string.Join(" / ", fx.New.TakeLast(4)) + Say(t));
                 Check("real scroll", Until(() => fx.Saw("list at"), 1), Say(t));
+
+                // Windows' search is more than one window: the second takes over while the text is being typed.
+                t = Do(fx.Window, "press win\nwait 900\ntype \"zz freefall test\"\nwait 500\npress escape\nwait 300\npress escape\ndone \"ok\"\n", 14);
+                Check("typing in the Start menu is not interrupted", t is { Landed: true } && t.Steps.Count == 4 && t.Steps.All(s => s.Status == "done"), Say(t));
+                Front(fx.Window);
 
                 fx.Mark();
                 var had = Tasks().Count;

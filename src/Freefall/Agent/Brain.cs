@@ -20,6 +20,8 @@ public sealed class BrainProcess : IDisposable
     public bool Running => _p is { HasExited: false };
     public string LastLine { get; private set; } = "";
     public event Action<string>? Exited;
+    /// Something Live did (see LiveLog).
+    public event Action<LiveLog.Entry>? Happened;
 
     public static string? Python()
     {
@@ -79,10 +81,13 @@ public sealed class BrainProcess : IDisposable
             if (KeyVault.Read(name) is { Length: > 0 } key) { info.Environment[name] = key; given.Add(name); lock (Log.Secrets) Log.Secrets.Add(key); }
         info.Environment["FREEFALL_APP_KEYS"] = string.Join(',', given.Order());
         info.Environment["FREEFALL_EXIT_WITH_APP"] = "1";
+        // When Windows does not list a control, Live looks for it in the picture. The brain's own choice for that is a
+        // Gemini model. Without a Gemini key the model picked for tasks does it; it gets the pictures anyway.
+        if (!given.Contains("GEMINI_API_KEY") && given.Count > 0 && Providers.Named(s.Provider) is { Scripted: false, KeyName: not null }) info.Environment["FREEFALL_GROUNDER"] = Providers.Spec(s.Provider, s.Model);
         info.Environment[Owner.TokenEnv] = Token;
         var p = _p = Process.Start(info) ?? throw new InvalidOperationException("The brain did not start.");
         ChildJob.Add(p);
-        void Line(string? l) { if (string.IsNullOrWhiteSpace(l)) return; LastLine = Notice.ForWindows(Log.Redact(l)); Log.Write($"brain: {l}"); }
+        void Line(string? l) { if (string.IsNullOrWhiteSpace(l)) return; if (LiveLog.Read(l) is { } entry) { Log.Write(entry.Log); Happened?.Invoke(entry); return; } LastLine = Notice.ForWindows(Log.Redact(l)); Log.Write($"brain: {l}"); }
         p.OutputDataReceived += (_, e) => Line(e.Data);
         p.ErrorDataReceived += (_, e) => Line(e.Data);
         p.BeginOutputReadLine();

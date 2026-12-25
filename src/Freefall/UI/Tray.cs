@@ -37,7 +37,7 @@ public sealed class Tray : IDisposable
     public static readonly uint ShowMessage = Win32.RegisterWindowMessageW("Freefall.Windows.Show");
     nint _icon;
     readonly Dictionary<string, nint> _icons = [];
-    public event Action? Clicked;
+    public event Action? Clicked, Keyed;
     public event Action? MenuWanted;
 
     public Tray(AppState app)
@@ -164,7 +164,7 @@ public sealed class Tray : IDisposable
         switch (id)
         {
             case Talk: _app.TalkDown(); if (_app.Talking) _release.Start(); break;
-            case OpenPanel: Clicked?.Invoke(); break;
+            case OpenPanel: Keyed?.Invoke(); break;
             case StopAll: _app.StopAll(); break;
         }
     }

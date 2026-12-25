@@ -75,7 +75,7 @@ public sealed class Uia
     IUIAutomationCacheRequest Request(int scope, object filter)
     {
         Check(_uia.CreateCacheRequest(out var c), "cache request");
-        foreach (var p in (int[])[30001, 30002, 30003, 30005, 30008, 30010, 30011, 30012, 30013, 30019, 30020, 30022, 30077, 30174, 30028, 30031, 30036, 30041, 30043, 30090, 30086, 30079, 30033, 30047]) c.AddProperty(p);
+        foreach (var p in (int[])[30001, 30002, 30003, 30005, 30008, 30010, 30011, 30012, 30013, 30019, 30020, 30022, 30077, 30174, 30028, 30031, 30036, 30041, 30043, 30090, 30086, 30079, 30033, 30047, 30024]) c.AddProperty(p);
         c.put_TreeScope(scope);
         c.put_TreeFilter(filter);
         return c;
@@ -124,6 +124,86 @@ public sealed class Uia
         return null;
     }
 
+    static bool Selected(UiNode n) => Bool(n.Com, 30079);
+
+    /// Ticked, selected or not, as it is right now: read again. Null when it has no such state.
+    public string? StateNow(UiNode n)
+    {
+        if (n.Password || (n.Can & (Can.Toggle | Can.Select)) == 0 || n.Com.BuildUpdatedCache(_one, out var e) < 0 || e is null) return null;
+        var now = One(e);
+        return StateOf(now);
+    }
+    public static string? StateOf(UiNode n)
+    {
+        if (n.Can.HasFlag(Can.Toggle) && n.Com.GetCachedPropertyValue(30086, out var t) >= 0 && t is int on)
+            return n.Role is "checkbox" or "row" or "cell" ? on switch { 0 => "not checked", 1 => "checked", _ => "partly checked" } : on switch { 0 => "off", 1 => "on", _ => null };
+        return n.Role is "radio" or "tab" or "row" or "cell" && n.Can.HasFlag(Can.Select) ? Selected(n) ? "selected" : "not selected" : null;
+    }
+    /// The control around this place that can be ticked or selected.
+    public UiNode? Stateful(UiNode? n)
+    {
+        for (var up = 0; n is not null && up < 4; up++, n = Parent(n))
+            if (n.Password || n.IsField || n.Role is "window" or "document") return null;
+            else if ((n.Can & (Can.Toggle | Can.Select)) != 0) return n;
+        return null;
+    }
+
+    /// Ctrl+click on a list item: adds it to what is selected, or takes it out.
+    public static string? SwitchSelected(UiNode n)
+    {
+        if (!n.Can.HasFlag(Can.Select) || Pattern<IUIAutomationSelectionItemPattern>(n.Com, 10010) is not { } s) return null;
+        if (s.get_CurrentIsSelected(out var on) < 0) return null;
+        var hr = on != 0 ? s.RemoveFromSelection() : s.AddToSelection();
+        if (hr == unchecked((int)0x80040201)) throw new LineException("stale_target");
+        if (hr < 0) throw new LineException("this list takes one item at a time");
+        return "ax-press";
+    }
+
+    /// Selects this item and nothing else, as a plain click does. Lists of Windows Forms that take several items only add
+    /// it when asked this way, and then the next button would work on more than was picked.
+    int SelectOnly(IUIAutomationSelectionItemPattern s)
+    {
+        var hr = s.Select();
+        if (hr < 0 || s.get_CurrentSelectionContainer(out var list) < 0 || list is null || list.BuildUpdatedCache(_tree, out var whole) < 0 || whole is null) return hr;
+        int n = 0, v = 0;
+        // Item by item: asked for what is selected, these lists name only the first one, and say they take only one.
+        var on = Read(whole, ref n, ref v, 0).Children.Where(c => c.Can.HasFlag(Can.Select) && Selected(c)).ToList();
+        if (on.Count < 2) return hr;
+        foreach (var c in on) Pattern<IUIAutomationSelectionItemPattern>(c.Com, 10010)?.RemoveFromSelection();
+        return s.AddToSelection();
+    }
+
+    /// Brings a list item into view by its name, also one that does not exist yet because it is far away. False: the
+    /// lists here know all their items and it is not one of them. Null: cannot tell.
+    public static bool? Reveal(UiNode root, string name)
+    {
+        var known = false;
+        return Walk(root, false) ? true : known ? false : null;
+
+        bool Walk(UiNode n, bool inList)
+        {
+            if (n.Password) return false;
+            if (inList && n.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase) && Pattern<IUIAutomationScrollItemPattern>(n.Com, 10017) is { } here && here.ScrollIntoView() >= 0) return true;
+            if (Lists.Contains(n.ControlType))
+            {
+                inList = true;
+                if (Pattern<IUIAutomationItemContainerPattern>(n.Com, 10019) is { } box)
+                {
+                    if (box.FindItemByProperty(null, 30005, name, out var item) >= 0) known = true;
+                    if (item is not null)
+                    {
+                        var made = Pattern<IUIAutomationVirtualizedItemPattern>(item, 10020) is { } v && v.Realize() >= 0;
+                        if (Pattern<IUIAutomationScrollItemPattern>(item, 10017) is { } s && s.ScrollIntoView() >= 0 || made) return true;
+                    }
+                }
+                // These always list every item they have.
+                else if (n.Class.Contains("listbox", StringComparison.OrdinalIgnoreCase) || n.Class.Contains("SysListView32") || n.Class.Contains("SysTreeView32")) known = true;
+            }
+            foreach (var c in n.Children) if (Walk(c, inList)) return true;
+            return false;
+        }
+    }
+
     static T? Pattern<T>(IUIAutomationElement e, int id) where T : class => e.GetCurrentPattern(id, out var p) >= 0 ? p as T : null;
 
     static UiNode Read(IUIAutomationElement e, ref int count, ref int values, int depth)
@@ -145,9 +225,20 @@ public sealed class Uia
 
     public UiNode? Window(nint hwnd)
     {
-        if (_uia.ElementFromHandleBuildCache(hwnd, _tree, out var e) < 0 || e is null) return null;
         int n = 0, v = 0;
-        return Read(e, ref n, ref v, 0);
+        if (_uia.ElementFromHandleBuildCache(hwnd, _tree, out var e) >= 0 && e is not null) return Read(e, ref n, ref v, 0);
+        // Some apps cannot give everything at once. Then part by part, leaving out only the part that fails.
+        return _uia.ElementFromHandleBuildCache(hwnd, _one, out e) >= 0 && e is not null ? Parts(e, ref n, ref v, 0, Environment.TickCount64 + 1500) : null;
+    }
+
+    UiNode Parts(IUIAutomationElement e, ref int count, ref int values, int depth, long end)
+    {
+        var o = One(e);
+        count++;
+        if (o.Password || depth >= 12) return o;
+        for (var hr = _walker.GetFirstChildElementBuildCache(e, _one, out var c); hr >= 0 && c is not null && count < MaxNodes && Environment.TickCount64 < end; hr = _walker.GetNextSiblingElementBuildCache(c, _one, out c))
+            o.Children.Add(c.BuildUpdatedCache(_tree, out var whole) >= 0 && whole is not null ? Read(whole, ref count, ref values, depth + 1) : Parts(c, ref count, ref values, depth + 1, end));
+        return o;
     }
 
     public UiNode? Focused() => _uia.GetFocusedElementBuildCache(_one, out var e) >= 0 && e is not null ? One(e) : null;
@@ -264,17 +355,71 @@ public sealed class Uia
         return (rows, found.Count > MaxElements);
     }
 
-    /// Presses an element the way a screen reader would. Null when it has no press.
-    public static string? Press(UiNode n)
+    const int MaxListed = 500, MaxAway = 400;
+    static readonly HashSet<int> Lists = [50008, 50023, 50028, 50036]; // list, tree, data grid, table
+
+    /// The same controls for Live's search, with more said about each: its state, which list it is in, and which list
+    /// items lie further up or down (`away`: how many items). `Reachable`: would a click there land in this window?
+    public static JsonArray Listing(IEnumerable<(UiNode Root, int Layer, Func<double, double, bool> Reachable)> windows, Mapping m)
+    {
+        var found = new List<(int G, JsonObject Row)>();
+        var far = new List<JsonObject>();
+        var seen = new HashSet<string>();
+        var lists = 0;
+        foreach (var (root, layer, reachable) in windows)
+        {
+            Walk(root, null, null, 0);
+
+            void Walk(UiNode n, string? dialog, int? list, int away)
+            {
+                if (n.Password) return; // never named, never found
+                var r = m.ToFrame(n.Rect);
+                int g = Controls.Contains(n.Role) ? (n.Enabled ? 0 : 1) : n.Role is "text" or "image" && n.Name.Length > 0 ? 2 : -1;
+                long cx = r[0] + r[2] / 2, cy = r[1] + r[3] / 2;
+                var shown = cx >= 0 && cy >= 0 && cx < m.Width && cy < m.Height && r[2] > 1 && r[3] > 1 && !n.Offscreen && away == 0;
+                if (g >= 0 && (shown ? reachable(n.Rect.X + n.Rect.W / 2, n.Rect.Y + n.Rect.H / 2) : away != 0 && n.Name.Length > 0 && far.Count < MaxAway) && seen.Add($"{n.Role}|{n.Name}|{string.Join(',', r)}|{(shown ? 0 : away)}|{(shown ? 0 : list)}"))
+                {
+                    var row = new ElementRow(0, n, n.Role, Text(n.Name), Text(n.Help), Text(n.Id), n.Value, n.Enabled, dialog, r).ToJson(false);
+                    if (StateOf(n) is { } state) row["state"] = state;
+                    if (n.Can.HasFlag(Can.Select)) row["selected"] = Selected(n);
+                    if (list is { } l) row["list"] = l;
+                    if (layer > 0) row["layer"] = layer;
+                    if (shown) found.Add((g, row)); else { row["away"] = away; far.Add(row); }
+                }
+                var inner = n.Dialog && DialogText(n) is { Length: > 0 } t ? t : dialog;
+                var items = n.Children.Where(c => c.Role is "row" || (c.Role is "checkbox" or "radio" && Lists.Contains(n.ControlType))).ToList();
+                if (items.Count < 2 && !Lists.Contains(n.ControlType)) { foreach (var c in n.Children) Walk(c, inner, list, away); return; }
+                // One list: which of its items can be seen, and how far away are the others?
+                var id = ++lists;
+                bool Seen(UiNode c) => !c.Offscreen && c.Rect.H > 1 && c.Rect.Y + c.Rect.H / 2 is var y && y >= n.Rect.Y && y <= n.Rect.Bottom;
+                int first = items.FindIndex(Seen), last = items.FindLastIndex(Seen);
+                foreach (var c in n.Children)
+                {
+                    var i = items.IndexOf(c);
+                    Walk(c, inner, i < 0 ? list : id, i < 0 || first < 0 ? away : i < first ? i - first : i > last ? i - last : 0);
+                }
+            }
+        }
+        return new([.. found.OrderBy(f => f.G).ThenBy(f => (long)f.Row["y"]!).ThenBy(f => (long)f.Row["x"]!).Take(MaxListed).Select(f => (JsonNode)f.Row), .. far]);
+
+        static string? Text(string s) => string.IsNullOrWhiteSpace(s) ? null : s;
+    }
+
+    /// Presses an element the way a screen reader would. Null when it has no press. A list row with a tick box is ticked at
+    /// the box (`x`) and selected everywhere else, as with the mouse.
+    public string? Press(UiNode n, double? x = null)
     {
         var e = n.Com;
         int hr;
-        if (n.Can.HasFlag(Can.Invoke) && Pattern<IUIAutomationInvokePattern>(e, 10000) is { } i) hr = i.Invoke();
-        else if (n.Can.HasFlag(Can.Toggle) && Pattern<IUIAutomationTogglePattern>(e, 10015) is { } t) hr = t.Toggle();
-        else if (n.Can.HasFlag(Can.Select) && Pattern<IUIAutomationSelectionItemPattern>(e, 10010) is { } s) hr = s.Select();
-        else if (n.Can.HasFlag(Can.Expand) && Pattern<IUIAutomationExpandCollapsePattern>(e, 10005) is { } x)
+        // One click on a list row selects it. Its "invoke" is often the double click (open), or adds it to the selection.
+        // On web pages it is the click itself.
+        var row = n.Role is "row" or "cell" && n.Can.HasFlag(Can.Select) && !(e.GetCachedPropertyValue(30024, out var made) >= 0 && made is "Chrome" or "Gecko");
+        if (!row && n.Can.HasFlag(Can.Invoke) && Pattern<IUIAutomationInvokePattern>(e, 10000) is { } i) hr = i.Invoke();
+        else if (n.Can.HasFlag(Can.Toggle) && !(x is { } at && n.Role is "row" or "cell" && n.Can.HasFlag(Can.Select) && at > n.Rect.X + n.Rect.H * 1.2) && Pattern<IUIAutomationTogglePattern>(e, 10015) is { } t) hr = t.Toggle();
+        else if (n.Can.HasFlag(Can.Select) && Pattern<IUIAutomationSelectionItemPattern>(e, 10010) is { } s) hr = SelectOnly(s);
+        else if (n.Can.HasFlag(Can.Expand) && Pattern<IUIAutomationExpandCollapsePattern>(e, 10005) is { } open)
         {
-            hr = x.get_CurrentExpandCollapseState(out var st) >= 0 && st == 1 ? x.Collapse() : x.Expand();
+            hr = open.get_CurrentExpandCollapseState(out var st) >= 0 && st == 1 ? open.Collapse() : open.Expand();
         }
         else if (!n.IsField && n.Can.HasFlag(Can.Legacy) && Pattern<IUIAutomationLegacyIAccessiblePattern>(e, 10018) is { } l
                  && l.get_CurrentDefaultAction(out var a) >= 0 && !string.IsNullOrEmpty(a)) hr = l.DoDefaultAction();

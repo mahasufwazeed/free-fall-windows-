@@ -65,6 +65,9 @@ interface IUIAutomationTreeWalker
 {
     void _VtblGap1_6();
     [PreserveSig] int GetParentElementBuildCache(IUIAutomationElement e, IUIAutomationCacheRequest c, out IUIAutomationElement? p); // 9
+    [PreserveSig] int GetFirstChildElementBuildCache(IUIAutomationElement e, IUIAutomationCacheRequest c, out IUIAutomationElement? n); // 10
+    void _VtblGap2_1();
+    [PreserveSig] int GetNextSiblingElementBuildCache(IUIAutomationElement e, IUIAutomationCacheRequest c, out IUIAutomationElement? n); // 12
 }
 
 [ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -110,7 +113,13 @@ interface IUIAutomationInvokePattern { [PreserveSig] int Invoke(); }
 [ComImport, Guid("94cf8058-9b8d-4ab9-8bfd-4cd0a33c8c70"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IUIAutomationTogglePattern { [PreserveSig] int Toggle(); }
 [ComImport, Guid("a8efa66a-0fda-421a-9194-38021f3578ea"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IUIAutomationSelectionItemPattern { [PreserveSig] int Select(); }
+interface IUIAutomationSelectionItemPattern { [PreserveSig] int Select(); [PreserveSig] int AddToSelection(); [PreserveSig] int RemoveFromSelection(); [PreserveSig] int get_CurrentIsSelected(out int v); [PreserveSig] int get_CurrentSelectionContainer(out IUIAutomationElement? e); }
+[ComImport, Guid("b488300f-d015-4f19-9c29-bb595e3645ef"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IUIAutomationScrollItemPattern { [PreserveSig] int ScrollIntoView(); }
+[ComImport, Guid("6ba3d7a6-04cf-4f11-8793-a8d1cde9969f"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IUIAutomationVirtualizedItemPattern { [PreserveSig] int Realize(); }
+[ComImport, Guid("c690fdb2-27a8-423c-812d-429773c9084e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IUIAutomationItemContainerPattern { [PreserveSig] int FindItemByProperty(IUIAutomationElement? after, int property, [MarshalAs(UnmanagedType.Struct)] object value, out IUIAutomationElement? found); }
 [ComImport, Guid("619be086-1f4e-4ee4-bafa-210128738730"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IUIAutomationExpandCollapsePattern { [PreserveSig] int Expand(); [PreserveSig] int Collapse(); [PreserveSig] int get_CurrentExpandCollapseState(out int s); }
 [ComImport, Guid("a94cd8b1-0844-4cd6-9d2d-640537ab39e9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

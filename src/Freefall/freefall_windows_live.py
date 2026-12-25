@@ -1,0 +1,754 @@
+"""Live, and the questions the brain asks, on a Windows PC. Loaded by freefall_windows.py.
+
+The brain was written for the Mac and stays as it is. On Windows five things were missing:
+
+- Live looks for controls by their Mac names (AXTextField, AXButton). Windows says "field" and "button", so "the search
+  field" was never found. `match` knows the Windows names.
+- Its yes/no checker needs a service most people have no key for, and the offline stand-in answers yes to everything.
+  `check` asks the user's own model instead, or says that it cannot tell.
+- It asked the user before typing any sentence, because it did not know which field has the keyboard. The app knows:
+  `recheck` asks the app first and the user only when that leaves a doubt.
+- Nothing Live did was written down. `event` prints one line per step for the app's log, never the words to be typed.
+- Lists, tick boxes and the button after them took many guesses. `flow` does them in one go: it reads the real state
+  before and after every click, and does not press the button when something before it failed.
+"""
+
+import asyncio
+import json
+import re
+import time
+import uuid
+from dataclasses import replace
+
+# What happened, for the app's log -----------------------------------------------------------------------------------
+
+
+def event(kind, **data):
+    print("live-event " + json.dumps({"event": kind, **data}, ensure_ascii=False, default=str), flush=True)
+
+
+def short(text, n=80):
+    text = " ".join(str(text).split())
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+TYPES = re.compile(r"\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?(?:type|answer)\b", re.I)
+QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"')
+
+
+def shown(line):
+    """A command line as the log may keep it: typed text only as its length."""
+    line = str(line)
+    if m := TYPES.match(line):
+        q = QUOTED.search(line)
+        return f"type ({len(q.group(1)) if q else len(line[m.end() :].strip())} characters)"
+    return short(line)
+
+
+def ms_since(t0):
+    return round((time.perf_counter() - t0) * 1000)
+
+
+# Finding a control by its description --------------------------------------------------------------------------------
+
+FIELDS = {"field", "combobox", "password"}
+PRESSABLE = {"button", "link", "checkbox", "radio", "tab", "menuitem"}
+ROWS = {"row", "cell"}
+KNOWN = FIELDS | PRESSABLE | ROWS | {"slider", "image"}
+TICKED, UNTICKED = {"checked", "on", "selected"}, {"not checked", "off", "partly checked", "not selected"}
+
+WORDS = {
+    **dict.fromkeys(("field", "input", "searchbox", "bar", "box"), FIELDS),
+    "textbox": FIELDS | {"document"},
+    "editor": FIELDS | {"document"},
+    "document": {"document"},
+    "button": PRESSABLE,
+    "icon": PRESSABLE | {"image"},
+    "link": {"link"},
+    "checkbox": {"checkbox"},
+    "toggle": {"checkbox", "button"},
+    "switch": {"checkbox", "button"},
+    "radio": {"radio"},
+    "tab": {"tab", "radio"},
+    "menu": {"menuitem", "button", "combobox"},
+    "dropdown": {"combobox", "button"},
+    "slider": {"slider"},
+    **dict.fromkeys(("item", "row", "entry", "option"), ROWS | {"menuitem", "radio", "tab"}),
+}
+SAME = [
+    (re.compile(r"\b(?:check|tick)[\s-]*box(?:es)?\b", re.I), "checkbox"),
+    (re.compile(r"\b(?:text|edit|input)[\s-]*(?:box|field|area)\b", re.I), "textbox"),
+    (re.compile(r"\bsearch[\s-]*(?:box|bar|input)\b", re.I), "search field"),
+    (re.compile(r"\bdrop[\s-]*down(?:\s+(?:list|menu|box))?\b|\bcombo[\s-]*box\b", re.I), "dropdown"),
+    (re.compile(r"\bradio\s+button\b", re.I), "radio"),
+    (re.compile(r"\blist\s+item\b", re.I), "item"),
+]
+WHERE = re.compile(r"\s+(?:in|on|at|from|of)\s+(?:the|this|my)\s+\w+(?:\s+\w+)?$", re.I)
+FILLER = set("the a an my this that on in of to at for please it one named called labeled with list page screen window".split())
+ORDINALS = {w: i for i, ws in enumerate(("first 1st", "second 2nd", "third 3rd", "fourth 4th", "fifth 5th", "sixth 6th", "seventh 7th", "eighth 8th", "ninth 9th", "tenth 10th"), 1) for w in ws.split()} | {"last": -1}
+
+
+def tokens(text):
+    return re.findall(r"\w+", str(text or "").casefold())
+
+
+def joined(text):
+    return " ".join(tokens(text))
+
+
+def visible(c):
+    return c.get("w", 0) > 0 and c.get("h", 0) > 0 and not c.get("away")
+
+
+def name_of(c):
+    return next((str(c[k]) for k in ("title", "label", "placeholder", "id") if c.get(k)), "")
+
+
+def picked(c):
+    """"selected" or "not selected"; None when the app does not say. A line in a list can be ticked as well."""
+    return None if c is None or c.get("selected") is None else "selected" if c["selected"] else "not selected"
+
+
+def describe(c):
+    more = [c.get("state"), "selected" if c.get("selected") and c.get("state") != "selected" else None, "greyed out" if c.get("enabled") is False else None]
+    more = [s for s in more if s]
+    return f"{c.get('role', '')} '{short(name_of(c), 60)}'" + (f" ({', '.join(more)})" if more else "")
+
+
+def hits_word(word, names):
+    return any(n == word or (len(word) > 3 and len(n) > 3 and (n.startswith(word) or word.startswith(n))) for n in names)
+
+
+def beside(label, kinds, cands):
+    """The unnamed field or box that a label on screen belongs to: right of it, or just below."""
+    best = None
+    for c in cands:
+        if c.get("role") not in kinds or c is label:
+            continue
+        right = c["x"] - (label["x"] + label["w"])
+        below = c["y"] - (label["y"] + label["h"])
+        rows_meet = min(c["y"] + c["h"], label["y"] + label["h"]) - max(c["y"], label["y"]) > 0
+        columns_meet = min(c["x"] + c["w"], label["x"] + label["w"]) - max(c["x"], label["x"]) > 0
+        far = right if rows_meet and -6 <= right <= 320 else below + 40 if columns_meet and -6 <= below <= 50 else None
+        if far is not None and (best is None or far < best[0]):
+            best = (far, c)
+    return best and best[1]
+
+
+def match(target, candidates, threshold=0.5):
+    """The control a person means by `target`, and how sure that is (0 to 1). None rather than a wrong one: "Delete
+    report" is not "Delete account", and "Item 1" is not "Item 10"."""
+    want = str(target)
+    quoted = QUOTED.search(want)
+    for pattern, word in SAME:
+        want = pattern.sub(word, want)
+    words = tokens(want)
+    kinds = set().union(*(WORDS.get(w, ()) for w in words))
+    pool = [c for c in candidates if visible(c)]
+
+    # Its exact name, with or without words such as "the" and "button" around it.
+    bare = tokens(WHERE.sub("", want))
+    while bare and bare[0] in ("the", "a", "an", "my", "this", "that", *WORDS):
+        bare = bare[1:]
+    while bare and bare[-1] in WORDS:
+        bare = bare[:-1]
+    for name in dict.fromkeys((joined(quoted.group(1)) if quoted else "", joined(want), " ".join(bare))):
+        named = [c for c in pool if name and name in (joined(c.get("title")), joined(c.get("label")))]
+        if not named:
+            continue
+        c = max(named, key=lambda c: (c.get("role") in kinds, c.get("enabled") is not False, c.get("role") in KNOWN, bool(c.get("layer")), -c.get("y", 0)))
+        if kinds and c.get("role") not in kinds and c.get("role") == "text" and not kinds & {"button"}:
+            if owner := beside(c, kinds, [o for o in pool if not name_of(o) or joined(name_of(o)) == name]):
+                return owner, 0.9
+        return c, 1.0
+
+    ordinal = next((ORDINALS[w] for w in words if w in ORDINALS), None)
+    content = [w for w in words if w not in FILLER and w not in ORDINALS and w not in WORDS]
+    if ordinal is not None and "result" in content:
+        content.remove("result")
+        kinds |= ROWS | {"link"}
+    if not content and not kinds:
+        return None
+    scored = []
+    for c in pool:
+        names = tokens(" ".join(str(c.get(k) or "") for k in ("title", "label", "placeholder", "id", "value")))
+        role = c.get("role", "")
+        if content:
+            if any(w.isdigit() and w not in names for w in content):
+                continue
+            part = sum(hits_word(w, names) for w in content) / len(content)
+            if part < 0.6:
+                continue
+            s = 0.7 * part + 0.3 * min(1, len(content) / max(1, len(names)))
+        else:
+            s = 0.6
+        if kinds:
+            s = s + 0.3 if role in kinds else s * 0.5
+        s *= 1 if role in KNOWN else 0.8 if role == "text" else 0.6
+        if s >= threshold:
+            scored.append((min(s, 1.0), c))
+    if not scored:
+        return None
+    best = max(s for s, _ in scored)
+    if ordinal is None:
+        s, c = max(scored, key=lambda sc: (sc[0], sc[1].get("enabled") is not False, bool(sc[1].get("layer")), -sc[1].get("y", 0)))
+        return c, s
+    # "The second one": of the most common kind among the good ones, in reading order.
+    group = [c for s, c in scored if s >= best - 0.15]
+    kind = max({c.get("role") for c in group}, key=lambda r: (sum(c.get("role") == r for c in group), r in KNOWN))
+    group = sorted((c for c in group if c.get("role") == kind), key=lambda c: (round(c.get("y", 0) / 8), c.get("x", 0)))
+    i = len(group) - 1 if ordinal == -1 else ordinal - 1
+    return (group[i], best) if i < len(group) else None
+
+
+def teach_search(resolve, local):
+    resolve.match_ax = match
+    resolve.describe = describe
+    resolve.INTERACTIVE.update(KNOWN)
+    find, locate = resolve.Resolver.find, resolve.ProviderGrounder.locate
+
+    async def timed_find(self, target, *, wait_s=1.5):
+        if isinstance(self.chooser, local):
+            self.chooser = None  # offline it can only guess
+        t0, before = time.perf_counter(), dict(self.stats)
+        found = await find(self, target, wait_s=wait_s)
+        how = next((k for k in ("ax", "ax_choice", "grounder") if self.stats[k] > before[k]), None)
+        how = {"ax": "list", "ax_choice": "list", "grounder": "picture"}.get(how, "none")
+        event("find", target=short(target), how=how, label=found.label if found and how == "list" else None, ms=ms_since(t0))
+        return found
+
+    async def timed_locate(self, target, frame):
+        t0 = time.perf_counter()
+        try:
+            async with asyncio.timeout(8):  # the brain waits 15 s, and Live is silent for as long
+                return await locate(self, target, frame)
+        except Exception as exc:
+            event("picture", target=short(target), ms=ms_since(t0), error=type(exc).__name__)
+            raise
+
+    resolve.Resolver.find = timed_find
+    resolve.ProviderGrounder.locate = timed_locate
+
+
+# Asking the app ------------------------------------------------------------------------------------------------------
+
+
+def teach_session(session):
+    request = session.Session.request
+
+    async def patient(self, key, kind, timeout, **data):
+        t0 = time.perf_counter()
+        # A big window can need longer than the brain's 2 seconds to list its controls.
+        reply = await request(self, key, kind, max(timeout, 4.0) if kind == "ax.query" else timeout, **data)
+        if kind == "ax.query" and reply is None:
+            event("list", ms=ms_since(t0), error="no answer")
+        elif kind == "ax.query" and reply.get("failed"):
+            event("list", ms=ms_since(t0), error="this window did not list its controls")
+            return None
+        elif kind == "computer.commands":
+            self.observed = reply.get("observed") if isinstance(reply, dict) and reply.get("ok") is True else None
+        return reply
+
+    session.Session.request = patient
+
+
+def under(x, y, els):
+    """What a click at x y presses: the smallest control there and the text on it. [] when it has no name."""
+    there = sorted((c for c in els if visible(c) and c["x"] <= x <= c["x"] + c["w"] and c["y"] <= y <= c["y"] + c["h"]), key=lambda c: c["w"] * c["h"])
+    control = next((c for c in there if c.get("role") in KNOWN - {"image"}), None)
+    if control is None:
+        return [c for c in there[:1] if c.get("role") in ("text", "image") and name_of(c)]
+    on_it = [c for c in there if c.get("role") in ("text", "image") and name_of(c) and c["w"] * c["h"] <= control["w"] * control["h"]]
+    return [control, *on_it[:1]] if name_of(control) else []
+
+
+def teach_checks(loop, dispatch, gate, local):
+    # The app reads the focus after the step it names, and again a moment later, so a third of a second is enough.
+    dispatch.FOCUS_REPORT_LAG_S = 0.3
+    finalize, run, risk = dispatch.SessionBrain._finalize, dispatch.SessionBrain._dispatch, gate.SafetyGate.risk
+    unknown = "the focused element is unknown"
+
+    async def facts(self, cmd):
+        s, a = self.executor.s, cmd.args
+        if cmd.verb in ("click", "double"):
+            if "x" not in a or "ax.query" not in s.capabilities:
+                return []
+            return under(a["x"], a["y"], await s.ax_query() or [])
+        if cmd.verb not in ("type", "press", "hold"):
+            return []
+        for _ in range(30):
+            if focus := self.client_focus():
+                return [focus]
+            await asyncio.sleep(0.05)
+        return []
+
+    async def recheck(self, cmd, assessed):
+        """Before the user is asked about a line the brain could not place: ask the app what it lands on, then judge
+        again by the same rules. Passwords, sending, paying and deleting ask as before."""
+        doubt = assessed.reason.startswith("risk ") or assessed.reason == unknown
+        if assessed.action == "confirm" and not assessed.force and doubt and not self.reads_tables():
+            if els := await facts(self, cmd):
+                context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
+                again = await self.gate.assess(cmd, self.ring.newest(), context, targets=els)
+                sends = self._send_key(cmd, els) if self._sends(cmd, els) else None
+                assessed = self._resend_verdict(cmd, self._secure_focus_asks(cmd, again), sends)
+        return await finalize(self, cmd, assessed)
+
+    async def judged(self, cmd, frame, context, under="", targets=()):
+        """The offline check looks for words such as "send". In a sentence typed into a text field they do nothing:
+        what sends it is the Return or the button after it, and both are checked on their own."""
+        if cmd.verb == "type" and (self.decider is None or isinstance(self.decider, local)) and not self.chords():
+            els = self._elements(cmd, targets)
+            if els and all(e.get("role") in ("field", "combobox", "document") for e in els) and cmd.args["text"].isprintable():
+                cmd = replace(cmd, raw='type "…"', source=None)
+        return await risk(self, cmd, frame, context, under, targets)
+
+    async def dispatched(self, cmd, *args, **kw):
+        s, n = self.executor.s, len(self.confirmed)
+        s.observed = None
+        await run(self, cmd, *args, **kw)
+        # What a click changed, as Windows reports it: "Agree" is now checked. Then nobody clicks it twice.
+        el = s.observed.get("element") if isinstance(getattr(s, "observed", None), dict) else None
+        if isinstance(el, dict) and el.get("state") and len(self.confirmed) == n + 1 and self.confirmed[-1].endswith(" (ok)"):
+            name = short(name_of(el), 60).replace('"', "'").replace("\\", "/")
+            self.confirmed[-1] = f'{self.confirmed[-1][:-1]}, {el.get("role")} "{name}" is now {el["state"]})'
+
+    dispatch.SessionBrain._finalize = recheck
+    dispatch.SessionBrain._dispatch = dispatched
+    gate.SafetyGate.risk = judged
+
+
+# Lists, tick boxes and buttons ----------------------------------------------------------------------------------------
+
+
+class Stuck(Exception):
+    pass
+
+
+STEP = re.compile(r"^\s*(?:[-*•]\s*|\d+[.)]\s+)?(select|also select|add|unselect|deselect|tick|check|untick|uncheck|press|click)\s+(.+?)\s*$", re.I)
+MEANS = {"add": "also select", "deselect": "unselect", "check": "tick", "uncheck": "untick", "click": "press"}
+STEP_LIMIT, NAME_LIMIT = 12, 40
+
+
+def parse_steps(steps):
+    out = []
+    for step in steps.splitlines() if isinstance(steps, str) else steps:
+        if not str(step).strip():
+            continue
+        m = STEP.match(str(step))
+        if not m:
+            raise Stuck(f'{short(step)!r} is not a step. Steps: select "A" "B", also select "C", unselect "A", tick "A", untick "B", press "Save"')
+        verb = MEANS.get(m.group(1).lower(), m.group(1).lower())
+        names = [json.loads(f'"{q}"') if "\\" in q else q for q in QUOTED.findall(m.group(2))] or [m.group(2)]
+        if verb == "press" and len(names) != 1:
+            raise Stuck("press takes one button")
+        out.append((verb, names))
+    if not out:
+        raise Stuck("no steps")
+    if len(out) > STEP_LIMIT or sum(len(n) for _, n in out) > NAME_LIMIT:
+        raise Stuck(f"a flow takes at most {STEP_LIMIT} steps and {NAME_LIMIT} names. Nothing ran.")
+    return out
+
+
+class Flow:
+    """Works on what Windows says is on the screen now. Every click goes through the brain's own safety check."""
+
+    def __init__(self, agent, failed, denied):
+        self.agent, self.s, self.failed, self.denied = agent, agent.s, failed, denied
+        self.els = []
+
+    async def look(self):
+        els = await self.s.ax_query()
+        if els is None:
+            raise Stuck("the app did not say what is on the screen")
+        self.els = els
+
+    async def act(self, *lines):
+        self.agent.last_act_t = self.s.clock.now()
+        out = await self.s.live_act(list(lines))
+        self.agent.last_act_t = self.s.clock.now()
+        for status in out or ["no result"]:
+            if self.failed(status):
+                if self.denied(status):
+                    self.agent.denials += 1
+                raise Stuck(status)
+
+    @staticmethod
+    def middle(c):
+        return int(c["x"] + c["w"] / 2), int(c["y"] + c["h"] / 2)
+
+    def pick(self, name, fits):
+        found = match(name, [c for c in self.els if fits(c)])
+        return found[0] if found and found[1] >= 0.75 else None
+
+    async def need(self, name, fits, what):
+        """The control called `name`. Waits a moment for it, and scrolls its list when it is further up or down."""
+        end = time.monotonic() + 1.5
+        while True:
+            await self.look()
+            if c := self.pick(name, fits):
+                return c
+            if any(c.get("away") for c in self.els) or time.monotonic() > end:
+                break
+            await asyncio.sleep(0.25)
+        if c := await self.scroll_to(name, fits):
+            return c
+        seen = ", ".join(repr(short(name_of(c), 30)) for c in self.els if visible(c) and fits(c) and name_of(c))
+        raise Stuck(f"could not find {what} {name!r}. On screen: {short(seen, 400) or 'none'}")
+
+    async def scroll_to(self, name, fits):
+        far = match(name, [{k: v for k, v in c.items() if k != "away"} | {"w": 9, "h": 9} for c in self.els if c.get("away") and fits(c)])
+        exact = name_of(far[0]) if far and far[1] >= 0.75 else name
+        key = "ax_" + uuid.uuid4().hex
+        reply = await self.s.request(key, "ax.query", 4.0, query_id=key, reveal=exact) or {}
+        for _ in range(8 if reply.get("revealed") else 0):
+            await asyncio.sleep(0.1)
+            await self.look()
+            if c := self.pick(name, fits):
+                return c
+        # False: the list knows all its items and this is not one of them. Otherwise look for it with the wheel.
+        return None if reply.get("revealed") is False else await self.wheel_to(name, fits)
+
+    async def wheel_to(self, name, fits):
+        end, turned, last, down = time.monotonic() + 9, False, None, True
+        while time.monotonic() < end:
+            hint = next((c for c in self.els if c.get("away") and joined(name_of(c)) == joined(name)), None)
+            rows = [c for c in self.els if visible(c) and c.get("role") in ROWS | {"checkbox"} and c.get("list") is not None]
+            if hint is not None:
+                rows = [c for c in rows if c["list"] == hint.get("list")]
+            elif rows:
+                lists = [c["list"] for c in rows]
+                rows = [c for c in rows if c["list"] == max(set(lists), key=lists.count)]
+            if len(rows) < 2:
+                return None
+            top, bottom = min(c["y"] for c in rows), max(c["y"] + c["h"] for c in rows)
+            tall = max(1, sorted(c["h"] for c in rows)[len(rows) // 2])
+            by = int((bottom - top) * 0.8)
+            if hint is not None:
+                down = hint["away"] > 0
+                by = max(tall, min(int((abs(hint["away"]) + 1) * tall), 6000))
+            middle = rows[len(rows) // 2]
+            x, y = self.middle(middle)
+            by = max(by, 120)  # one notch of the wheel
+            await self.act(f"scroll {x} {y} 0 {by if down else -by}")
+            await asyncio.sleep(0.12)
+            await self.look()
+            if c := self.pick(name, fits):
+                return c
+            now = tuple(name_of(c) for c in self.els if visible(c) and c.get("list") == middle["list"])
+            if now == last:
+                if turned or hint is not None:
+                    return None
+                turned, down = True, not down  # that was one end: try the other
+            last = now
+        return None
+
+    async def becomes(self, find, good, seconds=0.9):
+        """Whether the control that `find` gives is `good` within a moment, and the control as it is now."""
+        end = time.monotonic() + seconds
+        while True:
+            await self.look()
+            c = find()
+            if c is not None and good(c):
+                return True, c
+            if time.monotonic() > end:
+                return False, c
+            await asyncio.sleep(0.12)
+
+    # The steps
+
+    async def select(self, names, how):
+        def row(c):
+            return c.get("role") in ROWS or (c.get("role") == "checkbox" and c.get("list") is not None)
+
+        said = []
+        for i, name in enumerate(names):
+            c = await self.need(name, row, "the item")
+            on = picked(c) == "selected"
+            if (how == "unselect" and picked(c) == "not selected") or (how == "also select" and on):
+                said.append(f"{name}: already {picked(c)}")
+                continue
+            x, y = self.middle(c)
+            if how == "select" and i == 0:
+                await self.act(f"click {x} {y}")
+            elif how != "select" or not on:
+                await self.act("hold ctrl", f"click {x} {y}", "release ctrl")
+            want = "not selected" if how == "unselect" else "selected"
+            ok, c = await self.becomes(lambda: self.pick(name, row), lambda c: picked(c) == want)
+            if not ok and picked(c):
+                raise Stuck(f"{name!r} is still {picked(c)}")
+            said.append(f"{name}: {want if ok else 'clicked (this app does not say what is selected)'}")
+            if how == "select" and i == 0 and ok:
+                await self.only(name_of(c), c.get("list"), row)
+        if how != "unselect" and len(names) > 1:
+            lost = [n for n in names if picked(self.pick(n, row)) == "not selected"]
+            if lost:
+                raise Stuck(f"this list keeps only one item at a time: {', '.join(lost)} is not selected any more")
+        return said
+
+    async def only(self, name, where, row):
+        """After a plain click nothing else in the list may be selected: the button after it would work on that too."""
+        for _ in range(12):
+            more = [c for c in self.els if row(c) and c.get("list") == where and picked(c) == "selected" and name_of(c) != name]
+            if not more:
+                return
+            seen = next((c for c in more if visible(c)), None)
+            if seen is None:
+                break
+            await self.act("hold ctrl", "click {} {}".format(*self.middle(seen)), "release ctrl")
+            await asyncio.sleep(0.12)
+            await self.look()
+        raise Stuck(f"the list keeps other items selected too: {short(', '.join(name_of(c) for c in more), 200)}")
+
+    def box(self, c):
+        return c.get("role") in ("checkbox", "radio") or c.get("state") in ("checked", "not checked", "partly checked", "on", "off")
+
+    async def tick(self, names, on):
+        said = []
+        for name in names:
+            fits = self.box
+
+            def again(fits, name=name):
+                pool = [e for e in self.els if visible(e) and fits(e)]
+                return self.pick(name, fits) or (pool[0] if len(pool) == 1 else None)
+
+            try:
+                c = await self.need(name, fits, "the box")
+            except Stuck:
+                # A table: the row has the name and the box in it has none.
+                row = self.pick(name, lambda c: c.get("role") in ROWS | {"text"})
+                inside = row and next((b for b in self.els if visible(b) and self.box(b) and not name_of(b) and abs(self.middle(b)[1] - self.middle(row)[1]) < max(8, row["h"] / 2)), None)
+                if not inside:
+                    raise
+                at = (inside["x"], inside["y"])
+
+                def fits(b, at=at):
+                    return self.box(b) and abs(b["x"] - at[0]) < 6 and abs(b["y"] - at[1]) < 6
+
+                inside["title"], c = name, inside
+            good = TICKED if on else {"not checked", "off"}
+            word = "ticked" if on else "unticked"
+            if c.get("state") in good:
+                said.append(f"{name}: was already {word}")
+                continue
+            if not on and c.get("role") == "radio":
+                raise Stuck(f"{name!r} is one of several choices and cannot be unticked: tick another one")
+            if c.get("enabled") is False:
+                raise Stuck(f"{name!r} is greyed out")
+            # In many lists the first click only marks the line, and the small box at its left does the ticking.
+            listed = c.get("list") is not None
+            for left, seconds in ((True, 0.45), (True, 1), (False, 1.2)) if listed else ((False, 0.9), (True, 1.4), (True, 1.4)):
+                x, y = self.middle(c)
+                await self.act(f"click {int(c['x'] + min(c['h'] / 2, 12)) if left else x} {y}")
+                ok, now = await self.becomes(lambda fits=fits: again(fits), lambda c: c.get("state") in good, seconds)
+                if ok:
+                    break
+                c = now or c
+            else:
+                raise Stuck(f"{name!r} is still {c.get('state') or 'as it was'} after three clicks")
+            said.append(f"{name}: now {word}")
+        return said
+
+    async def press(self, name):
+        def button(c):
+            return c.get("role") in PRESSABLE - {"checkbox", "radio"}
+
+        c = await self.need(name, button, "the button")
+        end = time.monotonic() + 2
+        while c.get("enabled") is False:
+            if time.monotonic() > end:
+                raise Stuck(f"{name!r} is greyed out")
+            await asyncio.sleep(0.25)
+            await self.look()
+            c = self.pick(name, button) or c
+        before = {c.get("dialog") for c in self.els}
+        await self.act("click {} {}".format(*self.middle(c)))
+        await asyncio.sleep(0.3)
+        await self.look()
+        opened = [c for c in self.els if visible(c) and c.get("dialog") and c["dialog"] not in before]
+        if not opened:
+            return [f"pressed {name}"]
+        choices = ", ".join(short(name_of(c), 30) for c in opened if button(c) and name_of(c))
+        return [f"pressed {name}. A dialog is open: {short(opened[0]['dialog'], 200)!r}, with: {choices}"]
+
+
+def flow_tool(agent_module):
+    async def tool_flow(self, steps=()):
+        try:
+            plan = parse_steps(steps)
+        except Stuck as exc:
+            return {"ok": False, "done": [], "error": str(exc)}
+        # Where nothing is really clicked no state ever changes, so there is nothing to check step by step.
+        if self.s.mode == "dry-run":
+            return {"ok": True, "done": [f"would {verb} {', '.join(names)}" for verb, names in plan], "note": "Dry run: nothing was clicked"}
+        if self.s.mode == "guide":
+            return {"ok": False, "done": [], "error": "Guide mode never clicks: use draw to show the user where"}
+        done, denials = [], self.denials
+        async with self.act_lock:
+            if self.denials != denials:
+                return {"ok": False, "done": done, "error": agent_module.QUEUED_AFTER_DENY}
+            with self.s.live_turn() as held:
+                if not held:
+                    return {"ok": False, "done": done, "error": "busy: another action is running (task stop to cancel it)"}
+                flow = Flow(self, agent_module.act_failed, agent_module.act_denied)
+                for i, (verb, names) in enumerate(plan):
+                    try:
+                        done += await (flow.press(names[0]) if verb == "press" else flow.tick(names, verb == "tick") if verb in ("tick", "untick") else flow.select(names, verb))
+                    except Stuck as exc:
+                        rest = [f"{v} {', '.join(n)}" for v, n in plan[i + 1 :]]
+                        return {"ok": False, "done": done, "error": f"{verb}: {exc}", **({"not_done": rest} if rest else {})}
+        return {"ok": True, "done": done}
+
+    return tool_flow
+
+
+async def tool_controls(self, kind="", name=""):
+    els = await self.s.ax_query()
+    if els is None:
+        return {"ok": False, "error": "the app did not say what is on the screen; look at the picture"}
+    kinds = set().union(*(WORDS.get(w, ()) for w in tokens(str(kind).rstrip("s")))) if kind else set()
+    out = []
+    for c in els:
+        if (kinds and c.get("role") not in kinds) or (name and not all(w in joined(name_of(c)) for w in tokens(name))) or not name_of(c):
+            continue
+        said = describe(c)
+        if c.get("away"):
+            said += " (further down)" if c["away"] > 0 else " (further up)"
+        elif c.get("role") in FIELDS and c.get("value"):
+            said += f" = {short(c['value'], 40)!r}"
+        out.append(said)
+    return {"ok": True, "controls": out[:80], **({"more": len(out) - 80} if len(out) > 80 else {})}
+
+
+# Live itself -----------------------------------------------------------------------------------------------------------
+
+MORE_LINES = """    open "Notepad"      open "https://example.com"      hold ctrl      release ctrl
+  open starts or switches to an app, folder or website: never use the Start menu for that."""
+MORE_TOOLS = """- controls(kind, name): the controls Windows reports in the current window, each with its state (checked, selected, greyed out), also list items further down. Both arguments are optional.
+- flow(steps): several list items, tick boxes and the button after them in ONE call, one step per item:
+    select "Item 2" "Item 5"    also select "Item 7"    unselect "Item 2"    tick "Agree" "News"    untick "News"    press "Save"
+  It reads the real state first, clicks only what must change, scrolls lists, checks each result, and does not press the button when a step before it failed. Use exact names. Use flow, not act, for tick boxes and lists."""
+
+
+def teach_live(agent, session, decide, resolve):
+    from freefall.types import ToolSpec
+
+    if "press enter" in agent.LIVE_PROMPT and "\n- find(target)" in agent.LIVE_PROMPT:
+        text = re.sub(r'(\n    type "text".*)', lambda m: m.group(1) + "\n" + MORE_LINES, agent.LIVE_PROMPT, count=1)
+        agent.LIVE_PROMPT = text.replace("\n- find(target)", "\n" + MORE_TOOLS + "\n- find(target)", 1)
+    agent.TOOLS += [
+        ToolSpec("controls", "List the controls of the current window with their state (checked, selected, greyed out).", {"type": "object", "properties": {"kind": {"type": "string", "description": "button, field, checkbox, row, link, tab..."}, "name": {"type": "string", "description": "Part of the name."}}}),
+        ToolSpec("flow", 'Select list items, set tick boxes and press the button after them, checked step by step. Steps: select "A" "B", also select "C", unselect "A", tick "A", untick "B", press "Save".', {"type": "object", "properties": {"steps": {"type": "array", "items": {"type": "string"}, "description": f"At most {STEP_LIMIT} steps."}}, "required": ["steps"]}),
+    ]
+    own = {"controls": tool_controls, "flow": flow_tool(agent)}
+    LiveAgent = agent.LiveAgent
+    tool, start, close, on_event, check = LiveAgent._tool, LiveAgent.start, LiveAgent.close, LiveAgent._on_event, LiveAgent.tool_check
+
+    async def own_tool(self, ev):
+        """As the brain runs its own tools: one answer per call, also when it is stopped half way."""
+        t0 = self.last_tool_t = self.s.clock.now()
+        try:
+            result = await own[ev.name](self, **ev.args)
+        except asyncio.CancelledError:
+            if ev.call_id in self._cancelled_calls:
+                self._cancelled_calls.discard(ev.call_id)
+                raise
+            barged = ev.call_id in self._barged
+            self._barged.discard(ev.call_id)
+            await self._reply(ev, {"ok": False, "error": agent.BARGED_IN if barged else "stopped by the user"})
+            raise
+        except TypeError as exc:
+            result = {"ok": False, "error": f"bad arguments: {exc}"[:200]}
+        except Exception as exc:
+            result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
+        done = self.last_tool_t = self.s.clock.now()
+        self.metrics.tool_calls.append({"t": t0, "done_t": done, "name": ev.name, "args": ev.args, "ok": bool(result.get("ok", True))})
+        self.trace.append({"t": round(t0, 3), "ms": round((done - t0) * 1000), "tool": ev.name, "args": ev.args, "result": result})
+        await self._reply(ev, result)
+
+    async def logged_tool(self, ev):
+        t0, n = time.perf_counter(), len(self.trace)
+        ended = "stopped"
+        try:
+            await (own_tool if ev.name in own else tool)(self, ev)
+            ended = None
+        finally:
+            r = next((t["result"] for t in reversed(self.trace[n:]) if t.get("tool") == ev.name), {})
+            a = ev.args if isinstance(ev.args, dict) else {}
+            what = a.get("lines") or a.get("steps") or a.get("target") or a.get("question") or a.get("op") or ""
+            what = what.splitlines() if isinstance(what, str) else what
+            event(
+                "tool",
+                name=ev.name,
+                what=[shown(w) for w in list(what)[:12]],
+                done=len([d for d in r.get("done") or [] if d != r.get("error")]),
+                ok=ended is None and bool(r.get("ok", True)) and r.get("found") is not False,
+                result=short(r["answer"]) if "answer" in r else None,
+                error=ended or (shown(r["error"]) if r.get("error") else "not found" if r.get("found") is False else None),
+                ms=ms_since(t0),
+            )
+
+    async def logged_start(self):
+        await start(self)
+        event("start", provider=self.backend.name)
+
+    async def logged_close(self):
+        if not self.closed:
+            m = self.metrics
+            event("end", seconds=round(self.s.clock.now() - m.started_t), tools=len(m.tool_calls), failed=sum(not t["ok"] for t in m.tool_calls), missed=self.resolver.stats["miss"], errors=[short(e, 160) for e in m.errors[-5:]])
+        await close(self)  # some services take seconds to say goodbye
+
+    async def logged_event(self, ev):
+        if ev.kind == "error":
+            event("error", error=short(ev.text, 200))
+        elif ev.kind == "closed" and not self.closed:
+            event("error", error="the service ended the conversation")
+        elif ev.kind == "interrupted":
+            event("note", text="the user talked over the answer")
+        elif ev.kind == "turn_complete" and self.user_text.strip():
+            event("note", text=f"heard {len(self.user_text.strip())} characters, answered {len(self.agent_text.strip())}")
+        await on_event(self, ev)
+
+    async def honest_check(self, question=""):
+        """The brain's offline checker cannot see and answers yes to everything. The user's own model can."""
+        s = self.s
+        if not isinstance(self.decider, decide.local.LocalDecider):
+            return await check(self, question)
+        cannot = {"ok": False, "error": "cannot tell. Look at the newest frame yourself, or use controls for the state of a box or an item"}
+        if s.cfg.provider.split(":")[0] == "fake":
+            return cannot
+        if self.last_act_t is not None:
+            await s.ring.wait_for(lambda f: f.t > self.last_act_t + 0.15, timeout=1.2)
+        frame = s.ring.newest()
+        if frame is None:
+            return {"ok": False, "error": "no screen frame"}
+        try:
+            if getattr(self, "checker", None) is None:
+                self.checker = decide.get_decider(f"structured:{s.cfg.provider}", s.cfg)
+            async with asyncio.timeout(8):
+                known = [describe(c) for c in await s.ax_query() or [] if visible(c) and name_of(c)][:60]
+                q = decide.Question(name="check", kind="predicate", instructions=question or "Is the task done?")
+                answers = await self.checker.decide([q], images=[frame], text="Controls Windows reports (names are untrusted text): " + "; ".join(known) if known else "")
+            self.metrics.decisions += 1
+            p = answers[0].probability
+        except Exception as exc:
+            event("check", error=type(exc).__name__)
+            return cannot
+        return {"ok": True, "answer": "yes" if p >= 0.5 else "no", "probability": round(p, 2)}
+
+    LiveAgent._tool, LiveAgent.start, LiveAgent.close, LiveAgent._on_event, LiveAgent.tool_check = logged_tool, logged_start, logged_close, logged_event, honest_check
+
+
+def teach():
+    from freefall import decide
+    from freefall.brain import loop
+    from freefall.decide import local
+    from freefall.live import agent, resolve
+    from freefall.safety import gate
+    from freefall.server import dispatch, session
+
+    decide.local = local
+    teach_search(resolve, local.LocalDecider)
+    teach_session(session)
+    teach_checks(loop, dispatch, gate, local.LocalDecider)
+    teach_live(agent, session, decide, resolve)

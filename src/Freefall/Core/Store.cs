@@ -135,6 +135,8 @@ public sealed class TaskRecord
     public string? Answer { get; set; }
     public string? Problem { get; set; }
     public string ModeName { get; set; } = "";
+    /// A Live conversation: it has steps, but nothing that could be run again.
+    public bool Live { get; set; }
     public List<StepRecord> Steps { get; set; } = [];
     [JsonIgnore] public double Seconds => ((Ended ?? DateTime.UtcNow) - Started).TotalSeconds;
 }
@@ -226,8 +228,48 @@ public sealed partial class Memory
 }
 
 /// A small local log. No typed text, no keys, no screen content.
+/// Why Freefall ended, so that an end nobody asked for does not go unnoticed. While it runs there is a small note; an
+/// end with a known reason takes the note away and writes the reason to the log.
+public static class LastEnd
+{
+    static string Note => Paths.File("running.txt");
+    static int _said;
+    /// How it ended the time before, when that was not simply Quit.
+    public static string? Before { get; private set; }
+
+    public static void Begin(string version, DateTime? filesInstalled)
+    {
+        try
+        {
+            if (File.Exists(Note))
+            {
+                var was = File.ReadAllText(Note).Trim();
+                var last = File.Exists(Log.FilePath) ? File.GetLastWriteTime(Log.FilePath) : File.GetLastWriteTime(Note);
+                Before = was != version ? $"closed by the update from {was} to {version}"
+                    : filesInstalled > File.GetLastWriteTimeUtc(Note) ? "closed by the setup program"
+                    : DateTime.Now - TimeSpan.FromMilliseconds(Environment.TickCount64) > last ? $"the PC was restarted or lost power (last sign of life {last:yyyy-MM-dd HH:mm:ss})"
+                    : $"ended without a reason: it crashed or another program ended it (last sign of life {last:yyyy-MM-dd HH:mm:ss})";
+                Log.Write($"last time: {Before}");
+            }
+            File.WriteAllText(Note, version);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// The first reason counts.
+    public static void Say(string why)
+    {
+        if (Interlocked.Exchange(ref _said, 1) != 0) return;
+        Log.Write($"closing: {why}");
+        try { File.Delete(Note); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+}
+
 public static partial class Log
 {
+    /// The version of this program, as in the project file.
+    public static readonly string AppVersion = typeof(Log).Assembly.GetName().Version?.ToString(3) ?? "?";
+
     static readonly Lock Gate = new();
     static readonly Queue<string> Recent = new();
     public static string FilePath => Paths.File("freefall.log");

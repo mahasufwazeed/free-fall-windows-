@@ -424,7 +424,7 @@ public sealed class SettingsWindow : Window
     void About()
     {
         var a = Section("Freefall for Windows");
-        Add(a, Row("Version 0.3.3", "Talk. It clicks. The Windows desktop app for the open-source Freefall agent.", null));
+        Add(a, Row($"Version {Log.AppVersion}", "Talk. It clicks. The Windows desktop app for the open-source Freefall agent.", null));
         Button copy = null!;
         copy = Ui.Button("Copy a report", () => Flyout.Copied(copy, _app.Report()));
         Add(a, Row("Something wrong?", "Copies versions, your choices and the log. Keys and typed text are removed.", copy));

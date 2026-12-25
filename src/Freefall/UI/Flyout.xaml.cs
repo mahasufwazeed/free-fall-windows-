@@ -53,7 +53,8 @@ public partial class Flyout : Window
     /// Keeps it open while the user is guided to it.
     public void Pin(bool on) => _pinned = on;
 
-    public void Toggle() { if (IsVisible || (DateTime.UtcNow - _hidden).TotalMilliseconds < 250) Conceal(); else Reveal(); }
+    /// A click on the icon takes the focus from an open panel, which closes it: that click must not open it again.
+    public void Toggle(bool keys = false) { if (IsVisible || (!keys && (DateTime.UtcNow - _hidden).TotalMilliseconds < 250)) Conceal(); else Reveal(); }
 
     public void Reveal()
     {
@@ -122,7 +123,7 @@ public partial class Flyout : Window
     void OnSettings(object s, RoutedEventArgs e) { Conceal(); _app.OpenSettings(); }
     void OnModels(object s, RoutedEventArgs e) { Conceal(); _app.OpenSettings("Models"); }
     void OnHistory(object s, RoutedEventArgs e) { Conceal(); HistoryWindow.Open(_app); }
-    void OnQuit(object s, RoutedEventArgs e) => Application.Current.Shutdown();
+    void OnQuit(object s, RoutedEventArgs e) { LastEnd.Say("Quit in the panel"); Application.Current.Shutdown(); }
     void OnRetry(object s, RoutedEventArgs e) => _app.Reconnect(false);
     void OnConsent(object s, RoutedEventArgs e) => _app.Consent();
     void OnLive(object s, RoutedEventArgs e) { _app.ToggleLive(); Sync(); }

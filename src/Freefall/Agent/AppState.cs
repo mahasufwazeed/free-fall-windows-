@@ -119,6 +119,7 @@ public sealed class AppState : Observable, ISessionHost
         _tick.Tick += (_, _) => Tick();
         _mic.Chunk += OnMic;
         Speech.Finished += () => { };
+        _brain.Happened += e => On(() => Happened(e));
         _brain.Exited += why => On(() => { if (_session is null && Link != Link.Connecting) return; Log.Write("the brain stopped"); Lost($"The brain stopped. {why}"); });
     }
 
@@ -149,7 +150,7 @@ public sealed class AppState : Observable, ISessionHost
         switch (_arbiter.Observe(kind, tag, t, !asking && (s?.TakesOver ?? false)))
         {
             case Decision.KillAll: StopAll("escape"); break;
-            case Decision.Interrupt: s?.Stop("user-input"); On(() => { Finish(false, "You took over"); Say(Status.Paused, "Paused. You took over"); }); break;
+            case Decision.Interrupt: Log.Write("stopped: you used the mouse or keyboard while it was working"); s?.Stop("user-input"); On(() => { Finish(false, "You took over"); Say(Status.Paused, "Paused. You took over"); }); break;
         }
         if (kind == UserEventKind.Escape) On(() => EscPressed?.Invoke());
     }
@@ -160,6 +161,7 @@ public sealed class AppState : Observable, ISessionHost
     public void StopAll(string scope = "escape")
     {
         var s = _session;
+        if (IsBusy || LiveOn || s?.Busy == true) Log.Write(scope == "escape" ? "stopped: Esc Esc or Stop" : $"stopped: {scope}");
         s?.Stop(scope);
         _player.Flush();
         Speech.Stop();
@@ -199,7 +201,7 @@ public sealed class AppState : Observable, ISessionHost
         var old = _session;
         _session = null;
         old?.Dispose();
-        (LiveOn, LiveStarting) = (false, false);
+        if (LiveOn || LiveStarting) EndLive("the connection to the brain was renewed");
         if (!S.Covers(Recipients)) { Link = Link.Off; NeedsConsent = true; Refresh(); return; }
         NeedsConsent = false;
         (Link, Problem) = (Link.Connecting, null);
@@ -244,7 +246,8 @@ public sealed class AppState : Observable, ISessionHost
         s?.Dispose();
         _connecting?.Cancel();
         if (hadTask) Finish(false, "Lost the brain while working");
-        (LiveOn, LiveStarting, Confirming) = (false, false, null);
+        Confirming = null;
+        if (LiveOn || LiveStarting) EndLive("the brain was lost");
         _mic.Close();
         var final = why == Session.AnotherFreefall || why.StartsWith("Open the app you want") || why.StartsWith("The brain is missing");
         if (final || _attempt >= Delays.Length) { (Link, Problem) = (Link.Problem, why.Length > 0 ? why : "Can't reach the brain"); Say(Status.Idle, null); return; }
@@ -318,9 +321,10 @@ public sealed class AppState : Observable, ISessionHost
     public void ShowAnswer(string text) { Answer = text; if (Task is { } t) t.Answer = text; }
     public void InsertAnswer() { if (Answer is { } a) _session?.Insert(a); }
     public void DismissAnswer() { Answer = null; Trouble = null; Steps.Clear(); Task = null; if (Status is Status.Error or Status.Paused or Status.Done) Say(Status.Idle, null); }
-    public void AnswerConfirm(bool yes)
+    public void AnswerConfirm(bool yes, string by = "you")
     {
         if (Confirming is not { } c) return;
+        Log.Write($"answer: {(yes ? "yes" : "no")} ({by}, after {(DateTime.UtcNow - c.At).TotalSeconds:0.0} s)");
         Confirming = null;
         _session?.Reply(c.Id, yes);
         if (Steps.LastOrDefault(s => s.State == "waiting") is { } w) { w.State = yes ? "active" : "failed"; if (!yes) w.Time = "Cancelled"; }
@@ -430,7 +434,7 @@ public sealed class AppState : Observable, ISessionHost
     (string Label, string Spec, string Key) _liveNow = Providers.Live[0];
     public string LiveName => (LiveOn || LiveStarting ? _liveNow : NextLive).Label;
     (string Label, string Spec, string Key) NextLive => Providers.LiveFor(S.LiveSpec, KeyVault.Has);
-    public void ToggleLive() { if (LiveOn || LiveStarting) { _session?.StopLive(); EndLive(); } else StartLive(); }
+    public void ToggleLive() { if (LiveOn || LiveStarting) { Log.Write("live: you switched it off"); _session?.StopLive(); EndLive(); } else StartLive(); }
 
     void StartLive()
     {
@@ -439,12 +443,20 @@ public sealed class AppState : Observable, ISessionHost
         LiveStarting = true;
         if (!S.Covers(Recipients)) { LiveStarting = false; _wantLive = true; NeedsConsent = true; S.Accepted ??= []; return; }
         if (_session is not { Open: true } s) { LiveStarting = false; Say(Status.Error, "The brain is not ready yet", 3); return; }
+        Log.Write($"live: starting with {_liveNow.Label}, mode {Mode.Wire()}");
         s.StartLive(_liveNow.Spec, S.LiveSpeaks);
     }
     /// Consent for Live names its company too.
     public List<string> AskedRecipients => Disclosure.Recipients(S.Provider, S.Model, _wantLive ? _liveNow.Spec : null, S.VoiceLocal ? null : "openai:");
 
-    void EndLive() { _mic.Close(); _player.Flush(); (LiveOn, LiveStarting, Level) = (false, false, 0); Changed(nameof(Indicator)); }
+    void EndLive(string? problem = null)
+    {
+        _mic.Close();
+        _player.Flush();
+        (LiveOn, LiveStarting, Level) = (false, false, 0);
+        Changed(nameof(Indicator));
+        KeepLive(problem);
+    }
 
     // From the session (background threads)
 
@@ -507,13 +519,14 @@ public sealed class AppState : Observable, ISessionHost
         if (code == "missing_key") FlyoutWanted?.Invoke();
     });
 
-    void ISessionHost.Withdraw(string id) => On(() => { if (Confirming?.Id == id) AnswerConfirm(false); });
+    void ISessionHost.Withdraw(string id) => On(() => { if (Confirming?.Id == id) AnswerConfirm(false, "no longer needed"); });
     void ISessionHost.Confirm(string id, string summary, double seconds, string? why) => On(() =>
     {
         var wait = Math.Clamp(Math.Min(seconds, S.Countdown), 1, 60);
         var q = Describe.Question(summary);
         if (Steps.LastOrDefault() is { State: "active" } s) s.State = "waiting";
         else Steps.Add(new() { Text = q.Kept, State = "waiting", Record = new() { Text = q.Kept, CmdId = id } });
+        Log.Write($"question: {(q.Ask.StartsWith("Type ") ? q.Kept : q.Ask.TrimEnd('?'))}{((why ?? q.Why) is { Length: > 0 } w ? $" ({w})" : "")}");
         Say(Status.Waiting, null);
         Confirming = new(id, q.Ask, why ?? q.Why, wait, DateTime.UtcNow);
     });
@@ -545,14 +558,34 @@ public sealed class AppState : Observable, ISessionHost
         var asked = LiveStarting;
         if (on)
         {
+            _talkedLive = new() { Id = "live", Title = "Live conversation", ModeName = Mode.Title(), Live = true };
             try { _mic.Open(S.Microphone); } catch (InvalidOperationException e) { _session?.StopLive(); EndLive(); LiveTrouble(e.Message, "The microphone did not open", 5); return; }
             (LiveStarting, LiveOn, Caption) = (false, true, "");
             Say(Status.Idle, "Live. Just talk", 3);
             return;
         }
-        EndLive();
+        if (error is not null) Log.Write($"live: {(asked ? "did not start" : "ended")}: {error}");
+        EndLive(error);
         if (error is not null) { var n = Notice.Live(_liveNow.Label, error, asked); LiveTrouble(n.Full, n.Short, 5); } else if (!asked) Say(Status.Idle, "Live is off", 2);
     });
+    TaskRecord? _talkedLive;
+    /// One thing Live did. It is in the log already; the steps are kept with the conversation in the history.
+    void Happened(LiveLog.Entry e)
+    {
+        if (e.Step is null || _talkedLive is not { Ended: null } t) return;
+        if (t.Steps.Count < 200) t.Steps.Add(new() { Text = e.Step, Status = e.Ok ? "done" : "failed", Ms = e.Ms });
+    }
+    void KeepLive(string? problem)
+    {
+        if (_talkedLive is not { } t) return;
+        _talkedLive = null;
+        var failed = t.Steps.Count(s => s.Status != "done");
+        (t.Ended, t.Landed, t.Problem) = (DateTime.UtcNow, problem is null, problem is null ? null : Notice.Live(_liveNow.Label, problem, false).Short);
+        if (t.Steps.Count > 0) t.Answer = $"{(t.Steps.Count == 1 ? "1 step" : $"{t.Steps.Count} steps")}, {(failed == 0 ? "all worked" : $"{failed} did not work")}";
+        History.Add(t);
+        Changed(nameof(Recent));
+    }
+
     void ISessionHost.Transcript(string role, string text, bool final) => On(() => Caption = role == "user" ? $"“{text}”" : text);
     void ISessionHost.LiveActivity(string who, bool active) { if (who == "user" && active) _player.Flush(); }
     void ISessionHost.Voice(byte[] pcm) => _player.Play(pcm);
@@ -582,7 +615,7 @@ public sealed class AppState : Observable, ISessionHost
             if (!ConfirmHeld) _confirmLeft -= 0.2;
             if (Math.Abs((c.At - _confirmFor).TotalMilliseconds) > 0) (_confirmFor, _confirmLeft) = (c.At, c.Seconds);
             Changed(nameof(ConfirmLeft));
-            if (_confirmLeft <= 0) AnswerConfirm(false); // no answer means no
+            if (_confirmLeft <= 0) AnswerConfirm(false, "no answer in time"); // no answer means no
         }
         var sending = _session?.Sending == true;
         if (sending != _wasSending) { _wasSending = sending; Changed(nameof(Indicator)); }
@@ -595,13 +628,14 @@ public sealed class AppState : Observable, ISessionHost
 
     /// For a bug report: versions, choices and the redacted log. No keys, no typed text, no screenshots.
     public string Report() => $"""
-        Freefall for Windows 0.3.3
+        Freefall for Windows {Log.AppVersion}
         Windows {Environment.OSVersion.Version}, .NET {Environment.Version}
         Mode {Mode.Wire()}, provider {S.Provider}, model {S.Model}, private {S.PrivateMode}, speech {S.Speech}
         Link {Link}, problem: {Log.Redact(Problem ?? "none")}
         Last: {Log.Redact(Trouble ?? "nothing went wrong")}
+        Closed before this: {LastEnd.Before ?? "in the normal way"}
 
-        {string.Join("\n", Log.Tail(60))}
+        {string.Join("\n", Log.Tail(200))}
         """;
 
     public void Shutdown()

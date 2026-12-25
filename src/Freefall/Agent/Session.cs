@@ -54,6 +54,9 @@ public sealed class Session : IDisposable
     readonly ISessionHost _host;
     readonly Connection _ws = new();
     readonly BlockingCollection<Action> _jobs = new();
+    /// Questions about what is on the screen are answered on their own thread, so a running step never delays them.
+    readonly BlockingCollection<(string Id, string Reveal)> _queries = new();
+    readonly AutoResetEvent _stateSoon = new(false);
     readonly CancellationTokenSource _end = new();
     readonly Stopwatch _clock = Stopwatch.StartNew();
     readonly TaskCompletionSource<BrainInfo> _created = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -92,6 +95,11 @@ public sealed class Session : IDisposable
             try { foreach (var j in _jobs.GetConsumingEnumerable(_end.Token)) try { j(); } catch (Exception e) { Log.Write($"session: {e.GetType().Name}: {e.Message}"); } }
             catch (OperationCanceledException) { }
         }) { IsBackground = true, Name = "freefall-session" }.Start();
+        new Thread(() =>
+        {
+            try { foreach (var q in _queries.GetConsumingEnumerable(_end.Token)) try { Answer(q.Id, q.Reveal); } catch (Exception e) { Log.Write($"controls: {e.GetType().Name}: {e.Message}"); } }
+            catch (OperationCanceledException) { }
+        }) { IsBackground = true, Name = "freefall-queries" }.Start();
     }
 
     void Post(Action a) { if (!_jobs.IsAddingCompleted) try { _jobs.Add(a); } catch (InvalidOperationException) { } }
@@ -119,7 +127,7 @@ public sealed class Session : IDisposable
         var here = Displays.UnderPointer().Id;
         var d = new JsonObject
         {
-            ["client"] = "freefall-windows-app/0.3.3",
+            ["client"] = $"freefall-windows-app/{Log.AppVersion}",
             ["displays"] = new JsonArray([.. Displays.All().OrderBy(x => x.Id != here).Select(DisplayJson)]),
             ["modes"] = Cfg.Mode == Mode.DryRun ? new JsonArray("dry-run") : new JsonArray("dry-run", Cfg.Mode.Wire()),
             ["mode"] = Cfg.Mode.Wire(),
@@ -177,7 +185,7 @@ public sealed class Session : IDisposable
                 {
                     Interlocked.Increment(ref _generation); // commands still waiting are dropped
                     _planning = false;
-                    Post(() => { _dropUntilPause = false; _exec.Poster.Release(false); });
+                    Post(() => { _dropUntilPause = false; _exec.LetGo(); _exec.Poster.Release(false); });
                 }
                 else if (label is not "Idle") { _planning = true; Hot(8); }
                 _host.Label(label, d.StrOrNull("detail"));
@@ -213,7 +221,7 @@ public sealed class Session : IDisposable
                 break;
             }
             case "error": _host.Problem(d.Str("code"), d.Str("message"), d.Flag("speech_fallback")); break;
-            case "ax.query": { var q = d.Str("query_id"); Post(() => Answer(q)); break; }
+            case "ax.query": { var q = (d.Str("query_id"), d.Str("reveal")); try { _queries.Add(q); } catch (InvalidOperationException) { } break; }
             case "live.state": LiveOn = d.Flag("on"); if (LiveOn) Hot(3600); else Volatile.Write(ref _hotUntil, 0); _host.Live(LiveOn, d.StrOrNull("error")); break;
             case "live.transcript": _host.Transcript(d.Str("role"), d.Str("text"), d.Flag("final")); break;
             case "live.activity": _host.LiveActivity(d.Str("who"), d.Flag("active")); break;
@@ -240,20 +248,29 @@ public sealed class Session : IDisposable
                 Log.Write($"command: {e.GetType().Name}: {e.Message}");
                 r = new(c.Id, false, Now, "bad_command: that app did not answer", null);
             }
-            if (!r.Ok) _exec.Poster.Release(true);
+            if (!r.Ok) { _exec.LetGo(); _exec.Poster.Release(true); }
             _host.StepFinished(c.Id, r.Ok, r.Error);
         }
         _afterCmd = c.Id;
         Send("computer.command.results", new() { ["results"] = new JsonArray(r.ToJson()) });
+        _stateSoon.Set();
         _capture.Set(); // show the brain what changed
     }
 
-    void Answer(string query)
+    void Answer(string query, string reveal = "")
     {
         var o = new JsonObject { ["query_id"] = query };
-        (string? App, List<ElementRow> Rows, List<long[]> Windows, Mapping Map)? e = null;
-        try { e = _exec.Elements(); } catch (Exception x) when (x is UiaException or System.Runtime.InteropServices.COMException) { Log.Write($"elements: {x.Message}"); }
-        o["elements"] = new JsonArray([.. (e?.Rows ?? []).Where(r => r.Role != Uia.SecureRole).Select(r => (JsonNode)r.ToJson(false))]);
+        if (reveal.Length > 0)
+        {
+            // A list item that is out of sight. Only where the agent may act at all.
+            if (_exec.Reveal(reveal) is { } done) o["revealed"] = done;
+            Send("ax.result", o);
+            return;
+        }
+        (string? App, JsonArray Rows, List<long[]> Windows, Mapping Map, bool Failed)? e = null;
+        try { e = _exec.Elements(); } catch (Exception x) when (x is UiaException or System.Runtime.InteropServices.COMException or InvalidCastException) { Log.Write($"elements: {x.Message}"); o["failed"] = true; }
+        if (e is { Failed: true }) o["failed"] = true;
+        o["elements"] = e?.Rows ?? [];
         if (e is { } v)
         {
             o["app"] = v.App;
@@ -456,14 +473,15 @@ public sealed class Session : IDisposable
             // Sent even when nothing changed: the brain trusts what has the keyboard only from a report
             // that is clearly newer than the last click.
             if (Sending) try { SendState(true); } catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UiaException or InvalidCastException) { Log.Write($"state: {e.Message}"); }
-            _end.Token.WaitHandle.WaitOne(500);
+            // After a step it is read again once the app had a moment to move the focus.
+            if (WaitHandle.WaitAny([_end.Token.WaitHandle, _stateSoon], 500) == 1) _end.Token.WaitHandle.WaitOne(320);
         }
     }
 
     void SendState(bool force)
     {
         var after = _afterCmd;
-        var held = new JsonArray([.. _exec.Poster.Held.Names().Select(n => (JsonNode)n)]);
+        var held = new JsonArray([.. _exec.Poster.Held.Names().Select(n => (JsonNode)n), .. _exec.CtrlHeld ? (JsonNode[])["ctrl"] : []]);
         var d = new JsonObject { ["held"] = held, ["pointer"] = Pointer() };
         var front = WindowList.Front();
         if (front is { } f0 && f0.Pid != Processes.Self) _exec.LastFront = f0;
@@ -474,6 +492,13 @@ public sealed class Session : IDisposable
         if (mine && front?.Pid == app!.Value.Pid && _uia.Focused() is { } n && n.Pid == app.Value.Pid)
         {
             var o = new JsonObject { ["role"] = n.Role, ["title"] = n.Name.Length > 200 ? n.Name[..200] : n.Name };
+            if (after is not null) o["after_cmd"] = after;
+            d["ax_focus"] = o;
+        }
+        else if (_exec.TypesInto is { } field)
+        {
+            // Working behind another window: this is where typed text goes.
+            var o = new JsonObject { ["role"] = field.Role, ["title"] = field.Name.Length > 200 ? field.Name[..200] : field.Name };
             if (after is not null) o["after_cmd"] = after;
             d["ax_focus"] = o;
         }

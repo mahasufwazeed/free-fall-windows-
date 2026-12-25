@@ -77,6 +77,7 @@ public sealed class HistoryWindow : Window
         (sub.TextTrimming, sub.Margin) = (TextTrimming.CharacterEllipsis, new(0, 1, 0, 0));
         var words = Ui.Column(title, sub);
         words.VerticalAlignment = VerticalAlignment.Center;
+        if (t.Live) again.Visibility = Visibility.Collapsed;
         var line = new DockPanel { Children = { mark, again, words } };
         if (compact) return new Border { Padding = new(2, 5, 0, 5), Child = line };
 

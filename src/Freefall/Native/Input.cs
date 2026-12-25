@@ -96,6 +96,8 @@ public sealed class InputPoster
         foreach (var e in events) if (e.Kind != EventKind.Unicode) Records(e, layout);
         var seen = Hooks.UserInput;
         nint? window = null;
+        var focus = nint.Zero;
+        var back = false;
         try
         {
             foreach (var e in events)
@@ -113,7 +115,15 @@ public sealed class InputPoster
                         ModifierGuard();
                         var front = Win32.GetForegroundWindow();
                         if (!keysMayGoTo(front)) throw new LineException("off_target_window: the target app is no longer in front");
-                        if (window is { } w && w != front) throw new LineException("off_target_window: another window came to the front while typing");
+                        if (window is { } w && w != front && !SameSearch(w, front))
+                        {
+                            // Something popped up by itself. One chance to go on where the text belongs; never into the
+                            // new window, and not when the app itself opened it (a question it asks, for example).
+                            if (back || front == 0 || Win32.PidOf(front) == Win32.PidOf(w) || !Returned(w, focus, () => Cancelled() || Hooks.UserInput != seen))
+                                throw new LineException("off_target_window: another window came to the front while typing");
+                            (back, front) = (true, w);
+                        }
+                        if (window != front) focus = FocusIn(front);
                         window = front;
                     }
                     Post(new(EventKind.Unicode) { Text = runes[i].ToString() }, layout);
@@ -122,6 +132,28 @@ public sealed class InputPoster
         }
         catch { Release(true); throw; }
         finally { _heldLayout = Held.IsEmpty ? null : layout; }
+    }
+
+    /// Windows' search is several windows: typing in the Start menu brings up the next one.
+    static readonly HashSet<string> Search = new(StringComparer.OrdinalIgnoreCase) { "StartMenuExperienceHost", "SearchHost", "SearchApp", "SearchUI" };
+    static bool SameSearch(nint a, nint b)
+    {
+        if (b == 0 || !Search.Contains(Processes.Exe(Win32.PidOf(a))) || !Search.Contains(Processes.Exe(Win32.PidOf(b)))) return false;
+        Thread.Sleep(150);
+        return true;
+    }
+
+    /// The window is in front again, with the same field, within a moment.
+    static bool Returned(nint window, nint focus, Func<bool> stop)
+    {
+        for (var i = 0; i < 30; i++)
+        {
+            if (stop() || !Win32.IsWindow(window)) return false;
+            if (Win32.GetForegroundWindow() == window) { Thread.Sleep(60); return FocusIn(window) == focus; }
+            if (i == 15) Win32.Activate(window);
+            Thread.Sleep(40);
+        }
+        return false;
     }
 
     void Post(InputEvent e, nint layout)

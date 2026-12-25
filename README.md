@@ -2,7 +2,7 @@
 
 Talk. It clicks. Hold a key, say what you want, and Freefall looks at your screen and does it: it clicks, types, scrolls, opens apps, draws on the screen to show you things, and answers questions about what you see.
 
-This is a Windows desktop app for the open-source [Freefall](https://github.com/walidboulanouar/freefall) agent, which has its desktop app on the Mac. The agent itself (the "brain") is the original, unchanged, version 0.3.1; a small start file (`freefall_windows.py`) only tells the model about the commands this app has on Windows. Everything you see and everything that touches Windows is new.
+This is a Windows desktop app for the open-source [Freefall](https://github.com/walidboulanouar/freefall) agent, which has its desktop app on the Mac. The agent itself (the "brain") is the original, unchanged, version 0.3.1; two small start files (`freefall_windows.py`, `freefall_windows_live.py`) teach it Windows: the commands this app has, and the names Windows gives to buttons, fields, lists and tick boxes. Everything you see and everything that touches Windows is new.
 
 ## Install
 
@@ -37,6 +37,8 @@ You can change the first two in Settings > Shortcuts.
 - **Local** uses [Ollama](https://ollama.com) on this PC: free, and nothing leaves it. Settings shows the models you have that can see pictures. How fast it is depends on your graphics card, and the first answer after a pause is the slowest.
 - **OpenRouter, OpenAI, Anthropic, Gemini** and others need your own API key. Keys are kept in Windows Credential Manager.
 
+**Talk to it live** (Settings > Models, with a Gemini or OpenAI key): *Live conversation* in the panel. In lists it picks several items, ticks or unticks boxes by their real state, and then presses the button. When one of these steps does not work, it does not press the button.
+
 ## Your privacy
 
 - Nothing is sent to a company until you agree to that company by name.
@@ -44,7 +46,7 @@ You can change the first two in Settings > Shortcuts.
 - *One app (Private)* in Settings > Privacy shares a single app's windows and nothing else.
 - It asks before it sends, deletes, pays or types a password. Right before every click it also reads the name of the button under the pointer, so a model that aims wrong is stopped too. No answer means no.
 - Your voice is turned into text by Windows on this PC, unless you choose OpenAI.
-- Settings, history and the log are in `%APPDATA%\Freefall`. Text that Freefall types is not written there.
+- Settings, history and the log are in `%APPDATA%\Freefall`. Text that Freefall types is not written there. The log says what Live searched, did and why it stopped, what was asked and answered, and why Freefall was closed.
 
 ## What is different from the Mac app
 
@@ -70,8 +72,9 @@ Tests are in `tests/Freefall.Tests`:
 Freefall.Tests [lines_cases.json]        the parts without a screen; the file is from the Freefall repository
 Freefall.Tests capture <folder>          what a screenshot contains
 Freefall.Tests looks <folder>            a picture of every window, light and dark
-Freefall.Tests e2e <Freefall.exe> <folder> [background,drive,private,guide,asks,covered,live]
+Freefall.Tests e2e <Freefall.exe> <folder> [background,drive,private,guide,asks,covered,live,closing,tools,flows]
 Freefall.Tests e2e <Freefall.exe> <folder> real qwen3.5:4b
+python -B tests/live_search.py <folder with the freefall package>
 ```
 
 `e2e` runs the real app and brain against a small test window. It plays the model itself, so it needs no AI service; only `real` uses a model in Ollama. It waits until nobody is using the PC.

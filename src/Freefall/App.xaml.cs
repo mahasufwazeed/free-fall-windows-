@@ -50,21 +50,24 @@ public partial class App : Application
             return;
         }
         DispatcherUnhandledException += (_, x) => { Log.Write($"ui: {x.Exception.GetType().Name}: {x.Exception.Message} {string.Join(" < ", (x.Exception.StackTrace ?? "").Split('\n').Take(5).Select(l => l.Trim()))}"); x.Handled = true; };
-        AppDomain.CurrentDomain.UnhandledException += (_, x) => Log.Write($"crash: {x.ExceptionObject}");
+        AppDomain.CurrentDomain.UnhandledException += (_, x) => { Log.Write($"crash: {x.ExceptionObject}"); LastEnd.Say($"a crash ({x.ExceptionObject.GetType().Name})"); };
         TaskScheduler.UnobservedTaskException += (_, x) => { Log.Write($"task: {x.Exception.InnerException?.Message}"); x.SetObserved(); };
 
+        LastEnd.Begin(Log.AppVersion, System.IO.File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, "freefall-files.txt")) ? System.IO.File.GetLastWriteTimeUtc(System.IO.Path.Combine(AppContext.BaseDirectory, "freefall-files.txt")) : null);
+        Closing.Watch(this, why => { LastEnd.Say(why); Shutdown(); });
         _app = new AppState();
         Theme.Apply(_app.S.Theme);
         var overlay = new Overlay(_app);
         _tray = new Tray(_app);
         _flyout = new Flyout(_app) { Anchor = _tray.Where };
         _tray.Clicked += OpenPanel;
+        _tray.Keyed += () => { if (_app.S.Onboarded) _flyout.Toggle(keys: true); else Onboard(); };
         _tray.MenuWanted += Menu;
         _app.FlyoutWanted += OpenPanel2;
         _app.SettingsWanted += p => SettingsWindow.Open(_app, p, Onboard);
         _app.Start(overlay);
         overlay.Buddy.Begin();
-        Log.Write("started");
+        Log.Write($"started {Log.AppVersion}");
         if (!_app.S.Onboarded) Onboard();
         else if (!e.Args.Contains("--tray")) _flyout.Reveal();
     }
@@ -95,7 +98,7 @@ public partial class App : Application
         m.Items.Add(new Separator { Margin = new(4), Opacity = 0.3 });
         Item("History", () => HistoryWindow.Open(a));
         Item("Settings", () => a.OpenSettings());
-        Item("Quit Freefall", Shutdown);
+        Item("Quit Freefall", () => { LastEnd.Say("Quit in the tray menu"); Shutdown(); });
         // Without this Windows leaves the menu open when the user clicks elsewhere.
         Win32.SetForegroundWindow(_tray!.Handle);
         m.IsOpen = true;
@@ -104,6 +107,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        if (_app is not null) LastEnd.Say("quit");
         _tray?.Dispose();
         _app?.Shutdown();
         if (_app is not null) Log.Write("quit");

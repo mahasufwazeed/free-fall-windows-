@@ -27,8 +27,17 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
     readonly FrameBook _frames = new();
     readonly LinkedList<(string Id, List<ElementRow> Rows, Mapping Map)> _tables = new();
     readonly Lock _gate = new();
-    (uint Pid, nint Top)? _acted;
+    (uint Pid, nint Top)? _actedIn;
+    long _actedAt;
+    /// The window the agent last worked in.
+    (uint Pid, nint Top)? _acted { get => _actedIn; set { _actedIn = value; _actedAt = Environment.TickCount64; } }
     UiNode? _field, _clicked;
+    volatile bool _ctrl;
+    /// In Background no real key goes down: Ctrl is only remembered for the clicks that follow.
+    public bool CtrlHeld => _ctrl;
+    public void LetGo() => _ctrl = false;
+    /// In Background, the field that typed text goes to while its window is not in front.
+    public UiNode? TypesInto => cfg.Mode == Mode.Background && _field is { Password: false } f && !InFront(f.Pid) ? f : null;
     /// The app in front before the user opened Freefall's own panel.
     public (uint Pid, nint Hwnd)? LastFront;
 
@@ -43,7 +52,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
     public void AddTable(string id, List<ElementRow> rows, Mapping m) { lock (_gate) { _tables.AddLast((id, rows, m)); while (_tables.Count > 60) _tables.RemoveFirst(); } }
     ElementRow? Row(string? table, int n) { lock (_gate) return _tables.Where(t => t.Id == table).SelectMany(t => t.Rows).FirstOrDefault(r => r.N == n); }
 
-    public void NewTask() { _acted = null; _field = null; _clicked = null; }
+    public void NewTask() { _acted = null; _field = null; _clicked = null; _ctrl = false; }
 
     /// The brain's question with the name of what a click would land on, and the buddy sent there to show it.
     public string Named(string summary)
@@ -100,6 +109,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         if (l.Verb == Verb.Release && l.Keys[0] == "all")
         {
             if (dry) return Planned(["release all"]);
+            _ctrl = false;
             var names = Poster.Release(false);
             return new() { ["via"] = "hid-events", ["released"] = Strings(names) };
         }
@@ -220,6 +230,10 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
     }
     public const string NotAllowed = "not allowed by the user";
     static bool Presses(Line l) => l is { Verb: Verb.Click or Verb.Double, Button: not MouseButton.Right };
+    /// Text with a space or a line break presses whatever has the keyboard, if that is a button.
+    static bool TypesPress(Line l) => l.Verb == Verb.Type && l.Text.AsSpan().IndexOfAny(' ', '\n', '\r') >= 0;
+    /// What has the keyboard, unless it takes text: a space in a field called "Delete reason" is only a space.
+    UiNode? Button() => uia.Focused() is { IsField: false } n ? n : null;
     static bool PressesFocus(Line l) => l.Verb == Verb.Press && l.Keys.Count(k => Keys.TryVk(k, out var v) && v is 0x0D or 0x20) == 1;
 
     // Drive: the real mouse and keyboard
@@ -254,9 +268,28 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         GuardSecure(c, l, uia.FocusIsSecure);
         if (Presses(l)) GuardPress(c, () => uia.At(events[0].X, events[0].Y));
         else if (PressesFocus(l)) GuardPress(c, uia.Focused);
+        else if (TypesPress(l)) GuardPress(c, Button);
         else if (l.Verb == Verb.Hold && events.Any(e => e is { Kind: EventKind.ButtonDown, Button: MouseButton.Left })) GuardPress(c, () => Win32.GetCursorPos(out var p) ? uia.At(p.X, p.Y) : null);
+        var on = l is { Verb: Verb.Click, Button: MouseButton.Left } ? Soon(() => uia.Stateful(uia.At(events[0].X, events[0].Y))) : null;
         Poster.Drive(events, (x, y) => Allowed(Win32.WindowFromPoint(new POINT { X = (int)Math.Floor(x), Y = (int)Math.Floor(y) })), Allowed);
-        return Via("hid-events");
+        return Changed(Via("hid-events"), on);
+    }
+
+    /// What Windows can say within a moment, or null: a slow app must not hold up the work.
+    static T? Soon<T>(Func<T?> read, int ms = 400) where T : class
+    {
+        var t = Task.Run(() => { try { return read(); } catch (Exception e) when (e is UiaException or System.Runtime.InteropServices.COMException or InvalidCastException) { return null; } });
+        return t.Wait(ms) ? t.Result : null;
+    }
+
+    /// Adds what the control that was clicked shows now: ticked or not, selected or not. So nobody has to guess it from
+    /// a picture, and a second click does not undo the first.
+    JsonObject Changed(JsonObject o, UiNode? on)
+    {
+        if (on is null) return o;
+        Thread.Sleep(90);
+        if (Soon(() => uia.StateNow(on)) is { } state) o["element"] = new JsonObject { ["role"] = on.Role, ["title"] = on.Name, ["state"] = state };
+        return o;
     }
 
     // Background: inside the app, without moving the pointer or taking the keyboard
@@ -265,7 +298,13 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
 
     JsonObject Background(WireCommand c, Line l, List<InputEvent> events)
     {
-        if (l.Verb is Verb.Hold or Verb.Release) throw new LineException("holding keys needs Drive mode");
+        if (l.Verb is Verb.Hold or Verb.Release)
+        {
+            // Ctrl for picking several list items works here too; every other key needs the real keyboard.
+            if (l.Keys is not ["ctrl" or "control"]) throw new LineException(Bad + "only ctrl can be held in Background (to pick several list items); other keys need Drive mode");
+            _ctrl = l.Verb == Verb.Hold;
+            return Via("noop");
+        }
         if (l.At is not null) return BackgroundPointer(c, l, events);
 
         var (pid, top) = KeyTarget();
@@ -275,6 +314,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         {
             if (l.Verb == Verb.Press && l.Keys.Any(k => Keys.TryVk(k, out var v) && v is 0x5B or 0x5C)) throw new LineException("Windows-key shortcuts need Drive mode");
             if (PressesFocus(l)) GuardPress(c, uia.Focused);
+            else if (TypesPress(l)) GuardPress(c, Button);
             Poster.Drive(events, (_, _) => false, h => h != 0 && WindowList.OwnerOf(h).Pid == pid);
             return Via("pid-events");
         }
@@ -319,6 +359,14 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         _acted = (pid, top);
         if (l.Verb == Verb.Move) return Via("noop");
         if (Presses(l)) GuardPress(c, () => uia.At(x, y));
+        if (_ctrl)
+        {
+            if (l is not { Verb: Verb.Click, Button: MouseButton.Left, Count: 1 }) throw new LineException(Bad + "with ctrl held only list items can be clicked in Background");
+            var item = uia.At(x, y);
+            for (var up = 0; item is not null && up < 4 && !item.Can.HasFlag(Can.Select); up++) item = uia.Parent(item);
+            if (item is null || Uia.SwitchSelected(item) is null) throw new LineException(Bad + "that is not a list item that can be picked with ctrl in Background; use Drive mode");
+            return Changed(Via("ax-press"), item);
+        }
         if (l is { Verb: Verb.Click, Button: MouseButton.Left, Count: 1 } && Click(x, y, pid) is { } via) return via;
         if (l.Verb is Verb.Click or Verb.Double) { _clicked = uia.At(x, y); _field = _clicked is { IsField: true } or { Password: true } ? _clicked : null; }
         InputPoster.BackgroundPointer(events, w => WindowList.OwnerOf(Win32.GetAncestor(w, 2)).Pid == pid);
@@ -346,8 +394,8 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
             // the card, but never the whole list around it.
             if (up > 0 && n.Rect.W * n.Rect.H > Math.Max(hit.Rect.W * hit.Rect.H * 40, 60_000)) break;
             if (!n.Enabled) throw new LineException("element_disabled");
-            if (Pressable.Contains(n.Role) && (n.Can & (Can.Invoke | Can.Toggle | Can.Select | Can.Expand)) != 0 && Uia.Press(n) is { } via)
-                return new() { ["via"] = via, ["element"] = new JsonObject { ["role"] = n.Role, ["title"] = n.Name } };
+            if (Pressable.Contains(n.Role) && (n.Can & (Can.Invoke | Can.Toggle | Can.Select | Can.Expand)) != 0 && uia.Press(n, x) is { } via)
+                return Changed(new() { ["via"] = via, ["element"] = new JsonObject { ["role"] = n.Role, ["title"] = n.Name } }, (n.Can & (Can.Toggle | Can.Select)) != 0 ? n : null);
         }
         return null;
     }
@@ -403,23 +451,61 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
             }
             return Uia.Focus(now.Node) ? Done("ax-focus") : throw new LineException("ax_focus_failed");
         }
-        return Uia.Press(now.Node) is { } via ? Done(via) : throw new LineException("element has no press action");
+        return uia.Press(now.Node) is { } via ? Done(via) : throw new LineException("element has no press action");
     }
 
-    /// The front app's controls, for the model to read. Password managers answer nothing.
-    public (string? App, List<ElementRow> Rows, List<long[]> Windows, Mapping Map)? Elements()
+    /// What is on the screen to press, read and pick from, for Live's search. Password managers answer nothing, and
+    /// neither does a window that could not be read (Failed).
+    public (string? App, JsonArray Rows, List<long[]> Windows, Mapping Map, bool Failed)? Elements()
     {
-        if (Latest is not { } map) return null;
-        List<AppWindow> windows;
+        if (Latest is not { } map || Within() is not { } from) return null;
+        var roots = new List<(UiNode, int, Func<double, double, bool>)>();
+        foreach (var (w, layer) in from)
+            if (uia.Window(w.OwnerHwnd) is { } n && (!cfg.PrivateMode || n.Pid == Target?.Pid))
+                roots.Add((n, layer, cfg.PrivateMode ? (_, _) => true : (x, y) => Lands(w.Hwnd, x, y)));
+        return (Processes.Name(from[^1].W.Pid), Uia.Listing(roots, map), [.. from.Select(f => map.ToFrame(f.W.Rect))], map, roots.Count == 0);
+    }
+
+    /// Scrolls a list to the item with this name (see Uia.Reveal).
+    public bool? Reveal(string name)
+    {
+        if (cfg.Mode is not (Mode.Background or Mode.Drive) || Within() is not { } from) return null;
+        bool? found = null;
+        foreach (var (w, _) in from)
+            if (uia.Window(w.OwnerHwnd) is { } n && (!cfg.PrivateMode || n.Pid == Target?.Pid) && Uia.Reveal(n, name) is { } r) { if (r) return true; found = false; }
+        return found;
+    }
+
+    /// The windows Live may look at now, the topmost first.
+    List<(AppWindow W, int Layer)>? Within()
+    {
         var all = WindowList.All();
-        if (cfg.PrivateMode) windows = Target is { } t ? [.. all.Where(w => w.Pid == t.Pid && w.OnScreen && !WindowList.IsShell(w.Class))] : [];
+        List<(AppWindow W, int Layer)> from = [];
+        if (cfg.PrivateMode) { if (Target is { } t) from = [.. all.Where(w => w.Pid == t.Pid && w.OnScreen && !WindowList.IsShell(w.Class)).Select(w => (w, 0))]; }
         else
         {
-            var f = _acted is { } a && Win32.IsWindow(a.Top) ? a.Top : WindowList.Front() is { } fr && fr.Pid != Processes.Self ? fr.Hwnd : LastFront?.Hwnd ?? 0;
-            windows = [.. all.Where(w => w.Hwnd == f && w.OnScreen)];
+            var front = WindowList.Front() is { } fr && fr.Pid != Processes.Self ? fr.Hwnd : LastFront is { } l && Win32.IsWindow(l.Hwnd) ? l.Hwnd : WindowList.Behind()?.Hwnd ?? 0;
+            // In Background the agent may work in a window beside or behind the one the user has in front. In Drive it
+            // is always the front one, whatever it worked in before.
+            var mine = cfg.Mode == Mode.Background && _acted is { } a && a.Top != front && Win32.IsWindow(a.Top) && Environment.TickCount64 - _actedAt < 60_000 ? a.Top : 0;
+            var main = mine != 0 ? mine : front;
+            var owner = all.FirstOrDefault(w => w.Hwnd == main)?.Pid;
+            foreach (var w in all.Where(w => w.OnScreen))
+            {
+                if (w.Hwnd == main) break;
+                // An open menu, a drop-down or a dialog is a window of its own on top.
+                if (w.Pid == owner && w.Hwnd != front && !WindowList.IsShell(w.Class)) from.Add((w, 2));
+            }
+            foreach (var h in (nint[])[main, front]) if (h != 0 && from.All(f => f.W.Hwnd != h) && all.FirstOrDefault(w => w.Hwnd == h && w.OnScreen) is { } w) from.Add((w, h == main ? 1 : 0));
         }
-        if (windows.Count == 0 || (cfg.HidePasswordManagers && windows.Any(w => PasswordManagers.Is(Processes.Exe(w.Pid), w.Title)))) return null;
-        var rows = Uia.Table(uia.Tree(windows), cfg.PrivateMode ? Target?.Pid : null, map).Rows;
-        return (Processes.Name(windows[0].Pid), rows, [.. windows.Select(w => map.ToFrame(w.Rect))], map);
+        if (from.Count == 0 || (cfg.HidePasswordManagers && from.Any(f => PasswordManagers.Is(Processes.Exe(f.W.Pid), f.W.Title)))) return null;
+        return from;
+    }
+
+    /// Would a click there reach this window? Freefall's own windows step aside first.
+    bool Lands(nint window, double x, double y)
+    {
+        var h = Win32.WindowFromPoint(new POINT { X = (int)Math.Floor(x), Y = (int)Math.Floor(y) });
+        return h != 0 && (Win32.GetAncestor(h, 2) is var top && (top == window || h == window) || Mine(h));
     }
 }

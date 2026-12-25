@@ -6,6 +6,8 @@ using Freefall.Native;
 
 Freefall.Tests.Pictures.SetProcessDpiAwarenessContext(-4); // real pixels, as the app uses
 if (args is ["fixture", ..]) return Freefall.Tests.Fixture.Run(args[1..]);
+if (args is ["select", var place2]) return Freefall.Tests.Lists.Select(place2);
+if (args is ["lists", ..]) return Freefall.Tests.Lists.Run(args[1..]);
 if (args is ["e2e", ..]) return Freefall.Tests.EndToEnd.Run(args[1..]);
 if (args is ["press", var place]) return Freefall.Tests.Pictures.Press(place);
 if (args is ["looks", var album]) return Freefall.Tests.Looks.Run(album);
@@ -193,6 +195,29 @@ if (args.Length > 0)
     Console.WriteLine($"line cases: {cases} for the client, {wrong.Values.Sum(w => w.N)} differ, {skipped} not for the client");
     foreach (var (k, w) in wrong.OrderByDescending(w => w.Value.N).Take(25)) Console.WriteLine($"  {w.N} x {k}   e.g. {w.Eg}");
 }
+// What Live did, from the lines the brain's start file prints
+var live = LiveLog.Read("""live-event {"event":"tool","name":"flow","what":["select \"Report 2\" \"Report 5\"","press \"Archive\""],"done":3,"ok":true,"result":null,"error":null,"ms":1840}""");
+Same("a flow in the log", "live: flow: Select “Report 2” “Report 5”; press “Archive”: done (1.8 s)", live?.Log);
+Check("and as a step", live is { Ok: true, Step: "Select “Report 2” “Report 5”; press “Archive”", Ms: 1840 }, live);
+live = LiveLog.Read("""live-event {"event":"tool","name":"act","what":["click @\"Save\"","type (12 characters)"],"done":1,"ok":false,"error":"could not find 'Save' on screen","ms":310}""");
+Same("a failure in the log", "live: act: Click “Save”; type (12 characters): FAILED (after 1 that worked): could not find 'Save' on screen (310 ms)", live?.Log);
+Check("a failure as a step", live is { Ok: false, Step: "Click “Save”; type (12 characters): could not find 'Save' on screen" }, live);
+Same("a search in the log", "live: search “Save button”: found button 'Save' (62 ms)", LiveLog.Read("""live-event {"event":"find","target":"Save button","how":"list","label":"button 'Save'","ms":62}""")?.Log);
+Same("a search that failed", "live: search “Moon”: not found (1.6 s)", LiveLog.Read("""live-event {"event":"find","target":"Moon","how":"none","label":null,"ms":1630}""")?.Log);
+Check("the end in the log", LiveLog.Read("""live-event {"event":"end","seconds":42,"tools":7,"failed":1,"missed":2,"errors":["closed: 1011"]}""")?.Log is { } endLine && endLine.Contains("42 s, 7 tools used, 1 did not work, 2 searches found nothing") && endLine.Contains("closed: 1011"));
+foreach (var other in (string[])["brain: hello", "live-event ", "live-event nonsense", "live-event [1]", "live-event {\"event\":\"new thing\"}", "live-event {}"]) Check($"no log line from '{other}'", LiveLog.Read(other) is null);
+
+// How it ended the time before
+var note = Paths.File("running.txt");
+File.WriteAllText(note, "0.0.1");
+LastEnd.Begin("9.9.9", null);
+Same("closed by an update", "closed by the update from 0.0.1 to 9.9.9", LastEnd.Before);
+LastEnd.Begin("9.9.9", DateTime.UtcNow.AddMinutes(1));
+Same("closed by setup", "closed by the setup program", LastEnd.Before);
+LastEnd.Begin("9.9.9", null);
+Check("ended without a reason", LastEnd.Before?.StartsWith("ended without a reason") == true, LastEnd.Before);
+LastEnd.Say("Quit"); LastEnd.Say("something later");
+Check("a known end leaves nothing to explain", !File.Exists(note) && Log.Tail(3).Any(x => x.EndsWith("closing: Quit")) && !Log.Tail(3).Any(x => x.Contains("something later")), string.Join(" / ", Log.Tail(3)));
 try { Directory.Delete(Paths.Data, true); } catch (IOException) { }
 Console.WriteLine($"{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

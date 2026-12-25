@@ -8,13 +8,19 @@ nothing is replaced and it runs as usual.
 
 Small models that run on the PC itself (Ollama) often repeat a click that already
 worked, which unticks a box or sends twice. They get one more line after each step.
+
+What Live and the brain's questions need on Windows is in freefall_windows_live.py.
 """
 
+import importlib.util
+import os
 import sys
 
 START_LINE = "- Press win to open Start, ctrl+l for the browser address bar, ctrl+t for a new tab and alt+tab to switch apps."
 OPEN_LINES = """- To open an app, a folder or a website, or to switch to an app, write open "Name" (open "Notepad", open "Downloads", open "https://example.com"). Never use the Start menu (win) or alt+tab for that: system-wide shortcuts do not reach the app you are working in.
-- Prefer keyboard shortcuts inside an app: ctrl+l focuses a browser address bar, ctrl+t opens a new tab, ctrl+n a new window or document."""
+- Prefer keyboard shortcuts inside an app: ctrl+l focuses a browser address bar, ctrl+t opens a new tab, ctrl+n a new window or document.
+- To pick several items of a list: click the first, then hold ctrl, click each other one, release ctrl.
+- Look at a tick box before you click it, and click only when its state must change. The note after a click says its new state ("Agree" is now checked): then it is done, do not click it again."""
 
 DONE_LINE = (
     "The confirmed commands above have already run. If they did what the task asks, "
@@ -52,11 +58,21 @@ def teach(small=False):
     loop.build_context = build_context
 
 
+def teach_live():
+    # By its path: this folder is not one that Python looks in.
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "freefall_windows_live.py")
+    spec = importlib.util.spec_from_file_location("freefall_windows_live", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.teach()
+
+
 if __name__ == "__main__":
-    try:
-        teach(on_this_pc(sys.argv))
-    except (ImportError, AttributeError) as e:
-        print(f"note: windows instructions not added: {e}", file=sys.stderr)
+    for what, lesson in (("instructions", lambda: teach(on_this_pc(sys.argv))), ("live tools", teach_live)):
+        try:
+            lesson()
+        except (ImportError, AttributeError, OSError) as e:
+            print(f"note: windows {what} not added: {type(e).__name__}: {e}", file=sys.stderr)
     from freefall.cli import main
 
     sys.exit(main())
