@@ -75,6 +75,7 @@ public static class Describe
         "no_frame_mapping" => "The screenshot was too old",
         "no_target_app" => "No app to act in",
         "element_disabled" => "That control is greyed out",
+        "no_field" => "No text field has the keyboard",
         "background_focus" => "That app is behind another window",
         "secure_field" => "Password field: it asks you first",
         "open_not_found" => "That app is not installed",

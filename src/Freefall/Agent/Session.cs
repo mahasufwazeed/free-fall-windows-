@@ -32,6 +32,10 @@ public interface ISessionHost
     void Label(string label, string? detail);
     void Task(string id, string state, string title, string origin, string? notes);
     void Say(string text);
+    /// Where a task with several parts stands, after each of them.
+    void Mission(Unfinished m, string note);
+    /// Words the brain wrote down for this app to look at first.
+    void Heard(string text);
     void Problem(string code, string message, bool speechFallback);
     void Confirm(string id, string summary, double seconds, string? why = null);
     void Withdraw(string id);
@@ -222,6 +226,16 @@ public sealed class Session : IDisposable
                 _host.Task(d.TryGetProperty("task_id", out var id) ? id.ToString() : "", state, d.Str("title"), d.Str("origin", "user"), notes.Count > 0 ? string.Join("\n", notes) : d.StrOrNull("notes"));
                 break;
             }
+            case "mission.updated":
+                _host.Mission(new()
+                {
+                    Goal = d.Str("goal"), State = d.Str("state"), Summary = Notice.ForWindows(d.Str("summary")),
+                    Steps = [.. d.Items("steps").Select(x => new PlanStep { Text = x.Str("text"), Until = x.Str("until"), State = x.Str("state"), Result = x.Str("result") })],
+                    Notes = [.. d.Items("notes").Select(x => x.GetString() ?? "")],
+                }, Notice.ForWindows(d.Str("note")));
+                break;
+            case "mission.look": _planning = true; Hot(10); break;
+            case "speech.heard": _host.Heard(d.Str("text")); break;
             case "error": _host.Problem(d.Str("code"), d.Str("message"), d.Flag("speech_fallback")); break;
             case "ax.query": { var q = (d.Str("query_id"), d.Str("reveal")); try { _queries.Add(q); } catch (InvalidOperationException) { } break; }
             case "live.state": LiveOn = d.Flag("on"); if (LiveOn) Hot(3600); else Volatile.Write(ref _hotUntil, 0); _host.Live(LiveOn, d.StrOrNull("error")); break;
@@ -316,6 +330,22 @@ public sealed class Session : IDisposable
         Send("input.text.append", d);
     });
 
+    /// Goes on with a task, or does the steps the user wrote down.
+    public void Resume(Unfinished m, string? answer = null) => Post(() =>
+    {
+        _dropUntilPause = false;
+        _exec.NewTask();
+        FreshFrame(2000);
+        SendState(true);
+        var d = new JsonObject
+        {
+            ["goal"] = m.Goal, ["fresh"] = m.Fresh, ["notes"] = new JsonArray([.. m.Notes.Select(n => (JsonNode)n)]),
+            ["steps"] = new JsonArray([.. m.Steps.Select(x => (JsonNode)new JsonObject { ["text"] = x.Text, ["until"] = x.Until, ["state"] = x.State, ["result"] = x.Result })]),
+        };
+        if (answer is not null) (d["question"], d["answer"]) = (m.Summary, answer);
+        Send("mission.resume", d);
+    });
+
     /// Does one of the user's direct commands here, without the brain. Null: the model should do it.
     public Task<string?> Direct(Quick q, bool first)
     {
@@ -346,7 +376,20 @@ public sealed class Session : IDisposable
     public bool Asleep => _exec.Asleep;
 
     public void Audio(byte[] pcm) { if (_open) _ws.Send(Media.Pack(MediaKind.MicPcm, Now, ++_audioSeq, pcm)); }
-    public void AudioEnd() => Post(() => { _dropUntilPause = false; _exec.NewTask(); FreshFrame(1500); SendState(true); Send("input.audio.end", new()); });
+    /// `onlyText`: the words come back as `Heard`, and this app decides what they mean. No screenshot goes along then.
+    public void AudioEnd(bool onlyText)
+    {
+        // Not in the queue: a command there may be waiting for just this answer.
+        if (onlyText) { Send("input.audio.end", new() { ["text_only"] = true }); return; }
+        Post(() =>
+        {
+            _dropUntilPause = false;
+            _exec.NewTask();
+            FreshFrame(1500);
+            SendState(true);
+            Send("input.audio.end", new());
+        });
+    }
     // Questions this app asks itself. The brain never hears of them; it waits up to 30 seconds for a step.
     const string Own = "own-";
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, TaskCompletionSource<bool>> _questions = new();

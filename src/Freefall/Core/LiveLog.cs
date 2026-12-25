@@ -59,7 +59,19 @@ public static partial class LiveLog
                 var part = !ok && e.Num("done") is > 0 and var n ? $" (after {n:0} that worked)" : "";
                 return new("tool", $"live: {name}: {said}: {(ok ? "done" : $"FAILED{part}: {why}")} ({Time(ms)})", ok ? said : $"{said}: {why}", ok, ms);
             }
+            case "mission": return Mission(e, error, ms);
             default: return null;
         }
     }
+
+    /// A task with several parts: how it was planned and how each part went. Never what it is about.
+    static Entry? Mission(JsonElement e, string? error, double ms) => e.Str("what") switch
+    {
+        "thought" => new("mission", $"task: {e.Str("why") switch { "start" => "planned", "repair" => "looked for another way", "check" => "checked the result", "answer" => "planned with your answer", _ => "planned the rest" }}: {(error is null ? $"{e.Str("answer")}{(e.Num("steps") is > 0 and var n ? $", {n:0} steps" : "")}" : $"FAILED: {error}")} ({Time(ms)})", null, error is null, ms),
+        "step" => new("mission", $"task: step {e.Str("n")} of {e.Str("of")}: {e.Str("status")} after {e.Str("turns")} turns{(e.StrOrNull("why") is { } w ? $": {w}" : "")}", null, e.Str("status") == "done", 0),
+        "waiting" => new("mission", $"task: the model is busy, trying again in {e.Str("seconds")} s", null, true, 0),
+        "repair" => new("mission", $"task: another way, {e.Str("steps")} new steps", null, true, 0),
+        "end" => new("mission", $"task: {e.Str("state")} after {e.Str("seconds")} s, {e.Str("steps")} steps, {e.Str("turns")} turns, {e.Str("repairs")} repairs{(e.StrOrNull("text") is { } t ? $": {t}" : "")}", null, e.Str("state") == "done", 0),
+        _ => null,
+    };
 }

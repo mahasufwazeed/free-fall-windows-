@@ -9,7 +9,8 @@ nothing is replaced and it runs as usual.
 Small models that run on the PC itself (Ollama) often repeat a click that already
 worked, which unticks a box or sends twice. They get one more line after each step.
 
-What Live and the brain's questions need on Windows is in freefall_windows_live.py.
+What Live and the brain's questions need on Windows is in freefall_windows_live.py, long tasks are in
+freefall_windows_agent.py.
 """
 
 import importlib.util
@@ -59,17 +60,17 @@ def teach(small=False):
     loop.build_context = build_context
 
 
-def teach_live():
+def teach_more(name):
     # By its path: this folder is not one that Python looks in.
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "freefall_windows_live.py")
-    spec = importlib.util.spec_from_file_location("freefall_windows_live", path)
-    module = importlib.util.module_from_spec(spec)
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = sys.modules[name] = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     module.teach()
 
 
 if __name__ == "__main__":
-    for what, lesson in (("instructions", lambda: teach(on_this_pc(sys.argv))), ("live tools", teach_live)):
+    for what, lesson in (("instructions", lambda: teach(on_this_pc(sys.argv))), ("live tools", lambda: teach_more("freefall_windows_live")), ("long tasks", lambda: teach_more("freefall_windows_agent"))):
         try:
             lesson()
         except (ImportError, AttributeError, OSError) as e:

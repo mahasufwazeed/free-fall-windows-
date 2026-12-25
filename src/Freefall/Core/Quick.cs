@@ -121,11 +121,13 @@ public sealed partial record Quick(Do What, string Text = "", int N = 0)
         Scrolls = Rx("scroll (?<d>up|down)(?: (?<h>a (?:little |tiny )?bit|a little|a lot|more|one page|a page))?"), Paged = Rx("page (?<d>up|down)"),
         Yeses = Rx("(?:yes|yeah|yep|yup|ok|okay|sure)?,? ?(?:please |just )?(?:do it|go ahead|proceed|continue|send it|allow it)(?: right)?(?: now| immediately)?|yes(?: please)?|yeah|yep|yup|ok|okay|sure|allow|confirm(?:ed)?|now"), Noes = Rx("no(?: thanks| don't)?|nope|don't(?: do it)?|cancel|never ?mind"), Stops = Rx("stop(?: it| now| everything)?|cancel(?: that| it)?");
     /// An answer, whether or not anything was asked.
-    public static bool Answers(string said) => Regex.Replace(said.ToLowerInvariant().Replace('’', '\'').Trim(' ', '.', '!'), @"\s+", " ") is var s && (s is "do it now" or "do it" or "go ahead" or "yes" or "yes please" or "no" or "cancel" || Regex.IsMatch(s, "^yes,? (?:do it|go ahead)(?: now)?$"));
+    public static bool Answers(string said) => Tamil.Is(said) ? Tamil.English(said) is "yes" or "no" or "do it now" : Regex.Replace(said.ToLowerInvariant().Replace('’', '\'').Trim(' ', '.', '!'), @"\s+", " ") is var s && (s is "do it now" or "do it" or "go ahead" or "yes" or "yes please" or "no" or "cancel" || Regex.IsMatch(s, "^yes,? (?:do it|go ahead)(?: now)?$"));
     /// Words that make a phrase a job for the model.
     static readonly Regex Job = new(@"\b(?:and|then|with|from|about|after|before|until|which|if|that|so|because|when|every|each|first|second|latest|newest|into)\b", R);
     static readonly Regex Polite = new(@"^(?:(?:please|hey|hi|ok|okay|now|can you|could you|would you|will you|i want you to|free ?fall)\b[\s,]*)+", R), Trail = new(@"(?:[\s,]+(?:please|now|for me|thanks|thank you))+$", R);
     static readonly Regex Joint = new(@"\s*(?:,\s*and then|,\s*then|,\s*and|\band then\b|\bthen\b|\band\b|,)\s*", R);
+    /// A line that a model wrote, without a yes that only the user can give.
+    public static string WithoutYes(string line) { var t = AtOnce.Replace(line, ""); return Tamil.Is(t) && Tamil.English(t) is { } e && AtOnce.IsMatch(e) ? AtOnce.Replace(e, "") : t; }
     static readonly Regex AtOnce = new(@"[\s,.]+(?:and |then |just )*do it(?: right)? now[.!]*$", R | RegexOptions.IgnoreCase);
     static readonly HashSet<string> KeyNames = ["enter", "return", "tab", "space", "delete", "backspace", "home", "end", "up", "down", "left", "right", "shift", "control", "ctrl", "alt", "windows", "win", "insert", "f"];
 
@@ -134,7 +136,11 @@ public sealed partial record Quick(Do What, string Text = "", int N = 0)
     {
         var typed = request.Trim();
         if (typed.Length is 0 or > 400 || typed.Contains('\n')) return null;
-        if (AtOnce.Match(typed) is { Success: true, Index: > 0 } go && !(at.Asking && Yeses.IsMatch(typed[..go.Index].ToLowerInvariant()))) return Parse(typed[..go.Index], at)?.Select(q => q with { Now = true }).ToList();
+        return Tamil.Is(typed) ? Tamil.English(typed) is { } english ? InEnglish(english, at) : null : InEnglish(typed, at);
+    }
+    static List<Quick>? InEnglish(string typed, Around at)
+    {
+        if (AtOnce.Match(typed) is { Success: true, Index: > 0 } go && !(at.Asking && Yeses.IsMatch(typed[..go.Index].ToLowerInvariant()))) return InEnglish(typed[..go.Index], at)?.Select(q => q with { Now = true }).ToList();
         if (One(typed, at) is { } single) return [single];
         var parts = Joint.Split(typed.TrimEnd('.', '!', '?'));
         if (parts.Length is < 2 or > 5) return null;

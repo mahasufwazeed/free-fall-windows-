@@ -47,6 +47,21 @@ static class Looks
         var ui = new App { Bare = true };
         ui.InitializeComponent();
         ui.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        using (var m = Memory.Load(data))
+        {
+            m.Tell("My manager is Priya, and mails to her are short and polite");
+            m.Tell("I use Edge for work and Chrome for everything else");
+            m.Record("make a table of the open invoices", true, "The table is in Excel: 12 invoices, 4 of them late", "excel", ["Open Excel"]);
+            m.Record("சென்னைக்கு ரயில் நேரம் பாரு", true, "அடுத்த ரயில் 18:40");
+            m.Record("book a table for two", false, "The page asked for a phone number");
+            m.Flush();
+        }
+        var flows = new Workflows();
+        flows.All.Add(new() { Name = "Good morning", Steps = ["volume 30", "open Gmail", "tell me who wrote to me since yesterday"], Timed = true, Time = "08:30", Days = [.. Workflow.Everyday[..5]], Ran = DateTime.UtcNow.AddHours(-5), Worked = true });
+        flows.All.Add(new() { Name = "Quiet time", Steps = ["mute", "brightness 40", "show desktop"], Last = "The screen's brightness cannot be set", Ran = DateTime.UtcNow.AddDays(-1) });
+        flows.Save();
+        var open = UnfinishedTasks.Load();
+        open.Put(new() { Goal = "Find the three cheapest flights to Berlin, put them in a table and mail it to Anna", State = "stopped", Summary = "Stopped by you", Steps = [new() { Text = "Find the flights", State = "done" }, new() { Text = "Make the table", State = "done" }, new() { Text = "Mail it to Anna" }] });
         var app = new AppState();
         foreach (var look in (string[])["Light", "Dark"])
         {
@@ -65,7 +80,8 @@ static class Looks
             }
             var fly = new Flyout(app);
             Shoot(fly, "panel");
-            typeof(AppState).GetProperty(nameof(AppState.Task))!.SetValue(app, new TaskRecord { Id = "9", Title = "Reply to Sam that Friday works" });
+            typeof(AppState).GetProperty(nameof(AppState.Task))!.SetValue(app, new TaskRecord { Id = "9", Title = "Find the price of the lamp, write it into the note and save it" });
+            typeof(AppState).GetMethod("ShowPlan", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(app, [new List<(string, string)> { ("Open the shop and find the lamp", "done"), ("Write the price into the note", "active"), ("Save the note", "waiting") }]);
             app.Steps.Add(new() { Text = "Click", State = "done", Time = "0.2 s" });
             app.Steps.Add(new() { Text = "Type 26 characters", State = "active" });
             typeof(AppState).GetProperty(nameof(AppState.Status))!.SetValue(app, Status.Working);
@@ -73,10 +89,11 @@ static class Looks
             fly.Close();
             typeof(AppState).GetProperty(nameof(AppState.Task))!.SetValue(app, null);
             app.Steps.Clear();
+            app.DismissAnswer();
             typeof(AppState).GetProperty(nameof(AppState.Status))!.SetValue(app, Status.Idle);
 
             var set = new SettingsWindow(app);
-            foreach (var page in (string[])["General", "Voice", "Models", "Safety", "Shortcuts", "Privacy", "About"]) { set.Go(page); Shoot(set, "settings-" + page, page is "Models" ? 1800 : page is "Voice" or "Privacy" ? 900 : 150); }
+            foreach (var page in (string[])["General", "Voice", "Models", "Workflows", "Memory", "Safety", "Shortcuts", "Privacy", "About"]) { set.Go(page); Shoot(set, "settings-" + page, page is "Models" ? 1800 : page is "Voice" or "Privacy" ? 900 : 150); }
             // The list of what you can say, opened
             set.Go("Voice");
             Settle(900);
@@ -85,6 +102,11 @@ static class Looks
             Settle(900);
             All(set).OfType<System.Windows.Controls.ScrollViewer>().First(v => v.ScrollableHeight > 0).ScrollToVerticalOffset(330);
             Shoot(set, "settings-Voice-list");
+            set.Go("Workflows");
+            Settle(200);
+            All(set).OfType<System.Windows.Controls.Button>().First(b => System.Windows.Automation.AutomationProperties.GetName(b) == "Edit Good morning").RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Settle(1500);
+            Shoot(set, "settings-Workflows-edit", 900);
             set.Close();
             var his = new HistoryWindow(app);
             his.Fill();

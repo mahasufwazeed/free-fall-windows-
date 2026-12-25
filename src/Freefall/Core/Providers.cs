@@ -113,8 +113,8 @@ public static class Disclosure
     public static string FirstRun(IReadOnlyList<string> to, bool voiceLocal, bool memory)
     {
         var m = !memory ? "" : to.Count == 0
-            ? " Memory is on: your recent tasks and stated preferences stay on this PC."
-            : " Memory is on: your requests also carry a short list of your recent tasks and stated preferences, kept only on this PC.";
+            ? " Memory is on: what you ask for, how it went and what you tell Freefall stay on this PC."
+            : " Memory is on: Freefall keeps what you ask for, how it went and what you tell it on this PC. The part that fits a request goes along with it.";
         if (to.Count == 0) return "Freefall reads your screen, your voice and the text of the app you are using on this PC only, while it is running." + m;
         return (voiceLocal
             ? $"Freefall sends your screen and the text of the app you are using to {List(to)}, while it is running. Your voice stays on this PC."

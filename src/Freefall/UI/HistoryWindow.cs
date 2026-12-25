@@ -45,7 +45,7 @@ public sealed class HistoryWindow : Window
         SetResourceReference(BackgroundProperty, "Surface");
         FontFamily = (FontFamily)Application.Current.Resources["Ui"];
         SourceInitialized += (_, _) => Theme.Dress(this);
-        var clear = Ui.Button("Clear history", () => { _app.History.Clear(); Fill(); }, "Ghost");
+        var clear = Ui.Button("Clear history", () => { _app.ClearHistory(); Fill(); }, "Ghost");
         clear.HorizontalAlignment = HorizontalAlignment.Right;
         var head = new Grid { Margin = new(24, 20, 16, 14), Children = { Ui.Text("History", "Title"), clear } };
         DockPanel.SetDock(head, Dock.Top);
@@ -92,7 +92,10 @@ public sealed class HistoryWindow : Window
             Button more = null!;
             more = Ui.Button($"Show {n}", () => { var on = steps.Visibility != Visibility.Visible; steps.Visibility = on ? Visibility.Visible : Visibility.Collapsed; more.Content = $"{(on ? "Hide" : "Show")} {n}"; }, "LinkButton", new(17, 4, 0, 0));
             more.HorizontalAlignment = HorizontalAlignment.Left;
-            body.Children.Add(more);
+            var links = Ui.Row(more);
+            // What worked can be kept as a workflow.
+            if (t.Landed && AppState.StepsOf(t) is { Count: > 0 } lines) links.Children.Add(Ui.Button("Make it a workflow", () => SettingsWindow.New(app, t.Title, lines), "LinkButton", new(10, 4, 0, 0)));
+            body.Children.Add(links);
             body.Children.Add(steps);
         }
         return Ui.Card(body, new(0, 0, 0, 8));

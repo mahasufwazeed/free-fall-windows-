@@ -10,10 +10,10 @@ using Freefall.Native;
 
 namespace Freefall.UI;
 
-public sealed class SettingsWindow : Window
+public sealed partial class SettingsWindow : Window
 {
     static readonly (string Name, string Icon)[] Pages =
-        [("General", "\uE713"), ("Voice", "\uE720"), ("Models", "\uE99A"), ("Safety", "\uEA18"), ("Shortcuts", "\uE765"), ("Privacy", "\uE72E"), ("About", "\uE946")];
+        [("General", "\uE713"), ("Voice", "\uE720"), ("Models", "\uE99A"), ("Workflows", "\uE8FD"), ("Memory", "\uE8F1"), ("Safety", "\uEA18"), ("Shortcuts", "\uE765"), ("Privacy", "\uE72E"), ("About", "\uE946")];
     static SettingsWindow? _open;
     readonly AppState _app;
     readonly ListBox _nav = new() { Background = Brushes.Transparent, BorderThickness = new(0), Margin = new(10, 12, 10, 10) };
@@ -68,6 +68,8 @@ public sealed class SettingsWindow : Window
         {
             case "Voice": Voice(); break;
             case "Models": Models(); break;
+            case "Workflows": Flows(); break;
+            case "Memory": MemoryPage(); break;
             case "Safety": Safety(); break;
             case "Shortcuts": Shortcuts(); break;
             case "Privacy": Privacy(); break;
@@ -157,6 +159,7 @@ public sealed class SettingsWindow : Window
         Add(b, Row("Speed", "Careful sends sharper screenshots. Fast sends smaller ones and answers sooner.", Ui.Row(Ui.Text("Careful", "Tiny", new(0, 5, 8, 0)), Named(Slide(S.Speed, 0, 1, 0.5, v => { S.Speed = v; _app.Save(session: true); }), "Speed"), Ui.Text("Fast", "Tiny", new(8, 5, 0, 0)))));
         Toggle(b, "Start with Windows", "Waits quietly by the clock until you need it.", Startup.On, Startup.Set);
         Add(b, Row("Theme", null, Tray(Segments(((string[])["System", "Light", "Dark"]).Select(t => (t, S.Theme == t, (Action)(() => { S.Theme = t; _app.Save(); Theme.Apply(t); }))), 220))));
+        Add(b, Row("Longest task", "A task with several parts is planned, done part by part, and checked. After this time it stops and waits for you.", Combo([("10 minutes", "10"), ("20 minutes", "20"), ("40 minutes", "40"), ("90 minutes", "90")], S.TaskMinutes.ToString(), x => { S.TaskMinutes = int.Parse(x); _app.Save(brain: true); }, 150)));
         var d = Section("The buddy");
         Toggle(d, "Show the buddy", "The orange drop that shows what Freefall is doing and where.", S.ShowBuddy, v => { S.ShowBuddy = v; _app.Save(); });
         Toggle(d, "Follow my pointer when idle", "Off: it waits in the corner by the clock.", S.FollowCursor, v => { S.FollowCursor = v; _app.Save(); });
@@ -175,12 +178,12 @@ public sealed class SettingsWindow : Window
         Add(v, Row("Microphone", "Open only while you hold the talk keys, while Live is on, or while hands free is on.", Combo([("Windows default", ""), .. Microphone.Devices().Select(d => (d, d))], S.Microphone, x => { S.Microphone = x; _app.Save(); })));
         Add(v, Row("Microphone access", "Desktop apps need it switched on in Windows.", Ui.Button("Open Windows settings", () => Opener.Shell("ms-settings:privacy-microphone"))));
         var c = Section("Commands");
-        Toggle(c, "Do clear commands at once", "“Open Notepad”, “volume 40”, “click Save”: Windows understands these on this PC, without a model. In English.", S.FastCommands, on => { S.FastCommands = on; _app.Save(); Fill(); });
+        Toggle(c, "Do clear commands at once", "“Open Notepad”, “volume 40”, “click Save”: understood on this PC, without a model. In English, and in Tamil when you type it or let Google or OpenAI write down what you say.", S.FastCommands, on => { S.FastCommands = on; _app.Save(); Fill(); });
         if (S.FastCommands) Toggle(c, "Hands free", "Say “Freefall” and what you want, like “Freefall, next tab”. The microphone stays open, and Windows listens for the name on this PC. What you say after it counts as if you held the keys.", S.HandsFree, on => { S.HandsFree = on; _app.Save(); });
         if (S.FastCommands) Add(c, Row("What you can say", null, Ui.Button(_said ? "Hide the list" : "Show the list", () => { _said = !_said; Fill(); })));
-        if (S.FastCommands && _said) foreach (var (what, words) in Sayings) Add(c, Row(what, words, null));
+        if (S.FastCommands && _said) foreach (var (what, words) in Sayings.Concat(OwnSayings)) Add(c, Row(what, words, null));
         var t = Section("Everything else you say");
-        Add(t, Row("Written down by", "Google and OpenAI understand more than Windows does. They get the sound of what you said, never of a command, and only after you agree.",
+        Add(t, Row("Written down by", "Google and OpenAI understand more than Windows does, Tamil too. A command that Windows recognises stays on this PC. They get the sound of everything else you say with the keys held, or after “Freefall”, and only after you agree.",
             Combo([("Windows, on this PC", "windows"), ("Google", "google"), ("OpenAI", "cloud")], S.VoiceLocal ? "windows" : S.Speech, x => { S.Speech = x; _app.Save(brain: true); Fill(); })));
         if (S.SpeechKey is { } key && !KeyVault.Has(key)) Add(t, Row($"{(S.Speech == "google" ? "Google" : "OpenAI")} key missing", $"Add {key} in Models. Until then Windows writes it down.", Ui.Button("Go to Models", () => Go("Models"))));
         var lang = new ContentControl();
@@ -372,13 +375,6 @@ public sealed class SettingsWindow : Window
         var v = Section("What the model sees");
         Toggle(v, "Hide password managers", "1Password, Bitwarden, KeePass, Dashlane, LastPass, Proton Pass and Windows sign-in windows are black in every screenshot. Password fields always are.", S.HidePasswordManagers, x => { S.HidePasswordManagers = x; _app.Save(session: true); });
         Toggle(v, "Let the model see Freefall", "Off: Freefall's own windows and the buddy are left out of screenshots. That includes your own screenshots and recordings: turn this on to take a picture of Freefall.", S.ModelSeesFreefall, x => { S.ModelSeesFreefall = x; _app.Save(); });
-        var m = Section("Memory");
-        Toggle(m, "Remember recent tasks and preferences", "So “do that again” and “I use Edge” work. Kept on this PC and sent along with your requests.", S.MemoryOn, x => { S.MemoryOn = x; if (!x) _app.ForgetAll(); _app.Save(); Fill(); });
-        if (S.MemoryOn && !_app.Memory.IsEmpty)
-        {
-            var kept = string.Join("\n", _app.Memory.Preferences.Concat(_app.Memory.Tasks).Take(10).Select(x => "•  " + x));
-            Add(m, Row("Remembered", kept, Ui.Button("Forget it all", () => { _app.ForgetAll(); Fill(); })));
-        }
         Notes();
         var a = Section("What you agreed to");
         Add(a, Row(S.Accepted is { Count: > 0 } l ? $"Sending to {Disclosure.List(l)}" : "Nothing is sent to any company", "Freefall asks again before a new company gets anything.", S.Accepted is { Count: > 0 } ? Ui.Button("Take it back", () => { S.Accepted = null; _app.Save(session: true); Fill(); }) : null));

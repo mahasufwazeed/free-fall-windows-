@@ -67,6 +67,9 @@ public sealed class SpeechHelper : IDisposable
     bool _worded, _hands;
     TaskCompletionSource? _learnt;
     readonly SemaphoreSlim _wording = new(1, 1);
+    /// Commands with names the user gave, such as "run good morning".
+    public Func<IEnumerable<string>> Own = () => [];
+    public async Task Relearn() { if (!_worded) return; _worded = false; try { await Task.Run(Ready); } catch (Exception e) when (e is InvalidOperationException or IOException or System.ComponentModel.Win32Exception) { Log.Write($"voice commands: {e.Message}"); } }
     /// Tells the recogniser what this PC's commands are: the fixed ones and the names of its apps. Once per start.
     public async Task Ready()
     {
@@ -77,7 +80,7 @@ public sealed class SpeechHelper : IDisposable
             var clock = System.Diagnostics.Stopwatch.StartNew();
             var apps = await Task.Run(() => Opener.Apps().Select(a => string.Concat(a.Name.ToLowerInvariant().Where(c => char.IsLetterOrDigit(c) || c is ' ' or '.' or '+')).Trim())
                 .Where(n => n.Length is > 1 and < 40 && n.Split(' ').Length <= 5 && !n.StartsWith("uninstall")).Distinct().Take(250));
-            var words = Quick.Phrases.Select(p => "phrase\t" + p).Concat(Quick.Ends.Select(e => "ends\t" + e)).Concat(Quick.Openers.Select(o => "opener\t" + o)).Concat(Quick.Levels.Select(l => "level\t" + l)).Concat(Quick.Pages.Keys.Select(p => "page\t" + p))
+            var words = Quick.Phrases.Concat(Own()).Select(p => "phrase\t" + p).Concat(Quick.Ends.Select(e => "ends\t" + e)).Concat(Quick.Openers.Select(o => "opener\t" + o)).Concat(Quick.Levels.Select(l => "level\t" + l)).Concat(Quick.Pages.Keys.Select(p => "page\t" + p))
                 .Concat(apps.Concat(Opener.Short).Concat(Quick.Sites.Keys).Distinct().Select(n => "name\t" + n));
             _learnt = new(TaskCreationOptions.RunContinuationsAsynchronously);
             Send($"words {B64(string.Join('\n', words))}");

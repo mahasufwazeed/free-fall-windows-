@@ -85,6 +85,7 @@ public sealed class BrainProcess : IDisposable
         // Gemini model. Without a Gemini key the model picked for tasks does it; it gets the pictures anyway.
         if (!given.Contains("GEMINI_API_KEY") && given.Count > 0 && Providers.Named(s.Provider) is { Scripted: false, KeyName: not null }) info.Environment["FREEFALL_GROUNDER"] = Providers.Spec(s.Provider, s.Model);
         if (!s.AskBeforeEnter) info.Environment["FREEFALL_ENTER"] = "free";
+        info.Environment["FREEFALL_TASK_MINUTES"] = Environment.GetEnvironmentVariable("FREEFALL_TASK_MINUTES") ?? s.TaskMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture);
         info.Environment[Owner.TokenEnv] = Token;
         var p = _p = Process.Start(info) ?? throw new InvalidOperationException("The brain did not start.");
         ChildJob.Add(p);

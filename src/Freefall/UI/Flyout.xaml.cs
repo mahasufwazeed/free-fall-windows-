@@ -31,6 +31,7 @@ public partial class Flyout : Window
         }
         app.PropertyChanged += Changed;
         app.SettingsChanged += Sync;
+        app.FlowsChanged += Sync;
         app.HeardUnsure += t => { Reveal(); Ask.Text = t; Ask.SelectAll(); };
         Deactivated += (_, _) => { if (!_pinned) Conceal(); };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { Conceal(); e.Handled = true; } };
@@ -54,10 +55,27 @@ public partial class Flyout : Window
     public void Pin(bool on) => _pinned = on;
 
     /// A click on the icon takes the focus from an open panel, which closes it: that click must not open it again.
-    public void Toggle(bool keys = false) { if (IsVisible || (!keys && (DateTime.UtcNow - _hidden).TotalMilliseconds < 250)) Conceal(); else Reveal(); }
+    public void Toggle(bool keys = false) { if (IsVisible && !IsActive && _quiet is not null) Reveal(); else if (IsVisible || (!keys && (DateTime.UtcNow - _hidden).TotalMilliseconds < 250)) Conceal(); else Reveal(); }
 
+    System.Windows.Threading.DispatcherTimer? _quiet;
+    /// Shows an answer or a question without taking the keyboard from the app the user is in. It goes away by itself
+    /// unless the pointer is on it.
+    public void RevealQuietly()
+    {
+        if (IsVisible) return;
+        Sync();
+        ShowActivated = false;
+        Show();
+        ShowActivated = true;
+        Place();
+        var until = DateTime.UtcNow.AddSeconds(_app.Question is null ? 15 : 90);
+        _quiet = new() { Interval = TimeSpan.FromMilliseconds(500), IsEnabled = true };
+        _quiet.Tick += (_, _) => { if (IsActive || !IsVisible) Loud(); else if (IsMouseOver) until = DateTime.UtcNow.AddSeconds(5); else if (DateTime.UtcNow > until || (_app.Question is null && _app.Answer is null)) Conceal(); };
+    }
+    void Loud() { _quiet?.Stop(); _quiet = null; }
     public void Reveal()
     {
+        Loud();
         _app.GetReady();
         Sync();
         Show();
@@ -66,7 +84,7 @@ public partial class Flyout : Window
         Win32.SetForegroundWindow(new WindowInteropHelper(this).Handle);
         Ask.Focus();
     }
-    void Conceal() { if (!IsVisible) return; _hidden = DateTime.UtcNow; Hide(); }
+    void Conceal() { Loud(); if (!IsVisible) return; _hidden = DateTime.UtcNow; Hide(); }
 
     void Place()
     {
@@ -86,7 +104,7 @@ public partial class Flyout : Window
 
     void Changed(object? s, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(AppState.StatusText) or nameof(AppState.Mode) or nameof(AppState.Recent) or nameof(AppState.LiveOn) or nameof(AppState.LiveStarting) or nameof(AppState.NeedsConsent) or nameof(AppState.HearsName) or nameof(AppState.Task) or nameof(AppState.IsBusy)) Sync();
+        if (e.PropertyName is nameof(AppState.StatusText) or nameof(AppState.Mode) or nameof(AppState.Recent) or nameof(AppState.LiveOn) or nameof(AppState.LiveStarting) or nameof(AppState.NeedsConsent) or nameof(AppState.HearsName) or nameof(AppState.Task) or nameof(AppState.IsBusy) or nameof(AppState.Question) or nameof(AppState.Left) or nameof(AppState.Memory) or nameof(AppState.Workflows)) Sync();
     }
 
     void Sync()
@@ -99,6 +117,20 @@ public partial class Flyout : Window
         ConsentText.Text = Disclosure.FirstRun(_app.AskedRecipients, _app.S.VoiceLocal, _app.S.MemoryOn);
         StopBtn.Visibility = _app.Task is { Ended: null } ? Visibility.Visible : Visibility.Collapsed;
         InsertBtn.IsEnabled = _app.Mode is Mode.Background or Mode.Drive;
+        Hint.Text = _app.Question is null ? "Ask Freefall to do something" : "Answer the question";
+        var left = _app.Left;
+        LeftCard.Visibility = left is null ? Visibility.Collapsed : Visibility.Visible;
+        if (left is not null) LeftText.Text = $"{(left.Title.Length > 140 ? left.Title[..140] + "…" : left.Title)}\n{(left.Steps.Count > 1 ? $"{left.Done} of {left.Steps.Count + left.Then.Count} parts done. " : "")}{left.Summary}";
+        MemoryCard.Visibility = _app.OffersMemory && !_app.IsBusy && !_app.NeedsConsent ? Visibility.Visible : Visibility.Collapsed;
+        FlowPanel.Visibility = _app.Workflows.All.Count > 0 && !_app.IsBusy ? Visibility.Visible : Visibility.Collapsed;
+        FlowList.Children.Clear();
+        foreach (var w in _app.Workflows.All.Take(6))
+        {
+            var b = Ui.Button(w.Name, () => { if (_app.Mode is Mode.Background or Mode.Drive) Conceal(); _app.Run(w); }, "ButtonBase", new(0, 0, 6, 6));
+            b.ToolTip = string.Join("\n", w.Steps);
+            System.Windows.Automation.AutomationProperties.SetName(b, $"Run {w.Name}");
+            FlowList.Children.Add(b);
+        }
         var recent = _app.Recent;
         RecentPanel.Visibility = recent.Count > 0 && !_app.IsBusy ? Visibility.Visible : Visibility.Collapsed;
         RecentList.Items.Clear();
@@ -122,6 +154,11 @@ public partial class Flyout : Window
     }
     void OnSettings(object s, RoutedEventArgs e) { Conceal(); _app.OpenSettings(); }
     void OnModels(object s, RoutedEventArgs e) { Conceal(); _app.OpenSettings("Models"); }
+    void OnFlows(object s, RoutedEventArgs e) { Conceal(); _app.OpenSettings("Workflows"); }
+    void OnGoOn(object s, RoutedEventArgs e) { if (_app.Left is not { } u) return; if (_app.Mode is Mode.Background or Mode.Drive) Conceal(); _app.GoOn(u); }
+    void OnDropLeft(object s, RoutedEventArgs e) => _app.ForgetLeft();
+    void OnMemoryYes(object s, RoutedEventArgs e) { _app.S.MemoryOn = true; _app.MemorySwitched(); _app.Save(); }
+    void OnMemoryNo(object s, RoutedEventArgs e) { _app.MemorySwitched(); _app.Save(); }
     void OnHistory(object s, RoutedEventArgs e) { Conceal(); HistoryWindow.Open(_app); }
     void OnQuit(object s, RoutedEventArgs e) { LastEnd.Say("Quit in the panel"); Application.Current.Shutdown(); }
     void OnRetry(object s, RoutedEventArgs e) => _app.Reconnect(false);

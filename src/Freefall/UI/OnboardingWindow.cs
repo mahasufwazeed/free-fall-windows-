@@ -167,7 +167,15 @@ public sealed class OnboardingWindow : Window
     {
         Say("What is sent, and to whom", "Nothing leaves your PC until you agree.");
         var to = _app.AskedRecipients;
-        _body.Children.Add(Ui.Card(Ui.Text(Disclosure.FirstRun(to, S.VoiceLocal, S.MemoryOn), "Body"), new(0, 0, 0, 18)));
+        // New here: the memory is on unless the user says no on this page.
+        if (!S.Onboarded && !S.MemoryOffered) (S.MemoryOn, S.MemoryOffered) = (true, true);
+        var words = Ui.Text(Disclosure.FirstRun(to, S.VoiceLocal, S.MemoryOn), "Body");
+        _body.Children.Add(Ui.Card(words, new(0, 0, 0, 10)));
+        var keep = new CheckBox { IsChecked = S.MemoryOn };
+        AutomationProperties.SetName(keep, "Memory");
+        keep.Click += (_, _) => { (S.MemoryOn, S.MemoryOffered) = (keep.IsChecked == true, true); words.Text = Disclosure.FirstRun(to, S.VoiceLocal, S.MemoryOn); };
+        DockPanel.SetDock(keep, Dock.Right);
+        _body.Children.Add(Ui.Card(new DockPanel { Children = { keep, Ui.Column(Ui.Text("Memory", "Strong"), Ui.Text("So it knows your habits and what worked before. See and delete all of it in Settings > Memory.", "Note")) } }, new(0, 0, 0, 18)));
         _body.Children.Add(Point("\uE72E", "Password managers are hidden", "Password fields and password managers are black in every screenshot."));
         _body.Children.Add(Point("\uE8A7", "Share one app only, if you like", "Private mode sends a single app's windows. Settings > Privacy."));
         _body.Children.Add(Point("\uE777", "It asks again", "Pick another company's model later and Freefall asks before it gets anything."));

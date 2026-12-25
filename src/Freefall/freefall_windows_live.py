@@ -410,6 +410,10 @@ def teach_checks(loop, dispatch, gate, local):
             name = short(name_of(el), 60).replace('"', "'").replace("\\", "/")
             self.confirmed[-1] = f'{self.confirmed[-1][:-1]}, {el.get("role")} "{name}" is now {el["state"]})'
 
+        # Where typed text went, or what Enter pressed. "ok" alone would only say that the keys were sent.
+        if isinstance(getattr(s, "observed", None), dict) and isinstance(k := s.observed.get("keys"), str) and len(self.confirmed) == n + 1 and self.confirmed[-1].endswith(" (ok)"):
+            self.confirmed[-1] = f"{self.confirmed[-1][:-1]}, {short(k, 100)})"
+
         # After open: which window is in front now, or what the PC says is true now ("Volume 40%").
         if (o := getattr(s, "opened", None)) and len(self.confirmed) == n + 1 and self.confirmed[-1].endswith(" (ok)"):
             now = f"now: {short(o['said'], 100)}" if o.get("said") else f"in front now: {short(o['front'], 80)!r}" if o.get("front") else ""
@@ -418,6 +422,15 @@ def teach_checks(loop, dispatch, gate, local):
             if now:
                 self.confirmed[-1] = f"{self.confirmed[-1][:-1]}, {now})"
 
+    # Text for a button is not typed. Nothing was sent, so the task goes on in Drive, too: click the field, then type.
+    could = dispatch.recoverable
+
+    def recoverable(error, mode):
+        if isinstance(error, str) and error.startswith("no_field"):
+            return f"{short(error.partition(':')[2], 240)}. The rest of that turn did not run either."
+        return could(error, mode)
+
+    dispatch.recoverable = recoverable
     dispatch.SessionBrain._finalize = recheck
     dispatch.SessionBrain._dispatch = dispatched
     gate.SafetyGate.risk = judged

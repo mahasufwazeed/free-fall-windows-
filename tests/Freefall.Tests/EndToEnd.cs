@@ -55,6 +55,9 @@ sealed class ModelServer : IDisposable
     string[] _replies = ["done \"ok\"\n"];
     int _next;
     public readonly List<string> Requests = [];
+    /// The brain also asks for plans and for a last look. Those have a script of their own.
+    readonly Queue<string> _plans = [];
+    public readonly List<string> Planning = [];
 
     public ModelServer()
     {
@@ -65,7 +68,15 @@ sealed class ModelServer : IDisposable
     public readonly List<string> Notes = [];
     /// This is said once, in the request right after it happened.
     static bool Refused(string body) => body.Contains("The screen changed unexpectedly") || body.Contains("failed: stale_target");
-    public void Play(string script) { lock (_gate) { _replies = script.Replace("\r", "").Split("\n---\n"); _next = 0; Requests.Clear(); Notes.Clear(); } }
+    public void Play(string script, params string[] plans)
+    {
+        lock (_gate)
+        {
+            _replies = script.Replace("\r", "").Split("\n---\n"); _next = 0; Requests.Clear(); Notes.Clear();
+            _plans.Clear(); Planning.Clear();
+            foreach (var p in plans) _plans.Enqueue(p);
+        }
+    }
     void Answer(System.Net.HttpListenerContext c)
     {
         try
@@ -73,8 +84,15 @@ sealed class ModelServer : IDisposable
             var body = new StreamReader(c.Request.InputStream).ReadToEnd();
             if (!c.Request.Url!.AbsolutePath.EndsWith("/chat/completions")) { c.Response.StatusCode = 404; c.Response.Close(); return; }
             string text;
-            int turn;
+            var turn = 0;
             lock (_gate)
+            if (body.Contains("You plan the work of an agent"))
+            {
+                Planning.Add(body);
+                text = _plans.TryDequeue(out var p) ? p : "done \"checked\"\n";
+                Notes.Add($"{DateTime.Now:HH:mm:ss.fff} plan {Planning.Count}");
+            }
+            else
             {
                 Requests.Add(body);
                 // The brain does not make a click when the picture around it changed since the model looked (common on a
@@ -249,6 +267,8 @@ static class EndToEnd
     static AutomationElement? Part(string window, string id) => Win(window)?.FindFirst(TreeScope.Descendants, new OrCondition(
         new PropertyCondition(AutomationElement.AutomationIdProperty, id), new PropertyCondition(AutomationElement.NameProperty, id)));
     static List<string> Texts(string window) => [.. (Win(window)?.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text)).Cast<AutomationElement>() ?? []).Select(e => e.Current.Name)];
+    /// Everything there is to read, with the text in fields.
+    static List<string> Read(string window) => [.. Texts(window), .. (Win(window)?.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.IsValuePatternAvailableProperty, true)).Cast<AutomationElement>() ?? []).Select(e => ((ValuePattern)e.GetCurrentPattern(ValuePattern.Pattern)).Current.Value)];
     static bool Push(string window, string id) { if (Win(window)?.FindFirst(TreeScope.Descendants, new AndCondition(new PropertyCondition(AutomationElement.IsInvokePatternAvailableProperty, true), new OrCondition(
         new PropertyCondition(AutomationElement.AutomationIdProperty, id), new PropertyCondition(AutomationElement.NameProperty, id)))) is not { } e) return false; ((InvokePattern)e.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); return true; }
 
@@ -364,7 +384,7 @@ static class EndToEnd
             var k = 1366 / d.Bounds.W;
             string At(string name, double dx = 0.5, double dy = 0.5) { var r = fx.Rect(name); return $"{Math.Round((r.X + r.W * dx - d.Bounds.X) * k)} {Math.Round((r.Y + r.H * dy - d.Bounds.Y) * k)}"; }
             object Settings(string mode, bool drive = false, bool priv = false, bool seen = true) => new { Onboarded = true, OpenKeys = "Ctrl+Alt+Shift+F11", TalkKeys = "Ctrl+Alt+Shift+F12", Mode = mode, DriveAllowed = drive, Provider = "Local", Models = new Dictionary<string, string> { ["Local"] = "scripted" }, ModelSeesFreefall = seen, Accepted = Array.Empty<string>(), PrivateMode = priv, PrivateApp = priv ? "Freefall-fixture" : "", Countdown = 6, ShowBuddy = true };
-            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("real", Real) };
+            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("real", Real), ("reallong", RealLong) };
             foreach (var (name, go) in suites) if (only.Length == 0 ? name != "real" : only.Split(',').Contains(name)) { Console.WriteLine($"{name}  ({clock.Elapsed.TotalSeconds:0} s)"); go(); }
 
             void Background()
@@ -382,6 +402,7 @@ static class EndToEnd
                 fx.Mark();
                 t = Do(fx.Window, $"click {At("name")}\npress ctrl+a\ntype \"new\"\ndone \"typed\"\n");
                 Check("select all and replace", fx.New.LastOrDefault(l => l.Contains("\tname"))?.EndsWith("name new") == true, string.Join(" / ", fx.New.TakeLast(5)) + " " + Say(t));
+                Nowhere($"click {At("name")}\npress shift+tab\n");
                 fx.Mark();
                 t = Do(fx.Window, $"scroll {At("list")} 0 600\ndone \"scrolled\"\n");
                 Check("a list scrolls", fx.Saw("list at"), Say(t));
@@ -752,7 +773,7 @@ static class EndToEnd
             // Clear commands, typed and spoken, are done by the app itself. The "model" must never hear of them.
             void Direct()
             {
-                string[] phrases = ["click save", "do it now", "click delete account", "click delete account do it now", "what time is it", "volume up", "summarise this page for me and write it down", "freefall, click save", "no", "maximise this window", "shut down the computer", "freefall, what is the weather like in the north"];
+                string[] phrases = ["press send", "click save", "do it now", "click delete account", "click delete account do it now", "what time is it", "volume up", "summarise this page for me and write it down", "freefall, click save", "no", "maximise this window", "shut down the computer", "freefall, what is the weather like in the north"];
                 Record(phrases);
                 int Asked() { lock (_model.Requests) return _model.Requests.Count; }
                 TaskRecord? Typed(string text, double seconds = 6) => Do(fx.Window, "answer \"the model was asked\"\ndone \"model\"\n", seconds, text);
@@ -794,6 +815,13 @@ static class EndToEnd
                         Check($"{mode}: the spoken “click save” presses it", hit && Asked() == 0, $"{string.Join(" / ", fx.New)} {LogTail(5)}");
                         Until(() => Tasks().Count > n, 4);
                         Thread.Sleep(300);
+
+                        // There is no Send here. It must not become the nearest thing it knows, "press Enter".
+                        fx.Mark(); n = Tasks().Count; _model.Play("done \"model\"\n");
+                        Tell("press send");
+                        Check($"{mode}: a spoken name that is not there goes to the model as it was said", Until(() => Asked() > 0, 7) && Until(() => Tasks().Count > n, 5) && Tasks()[0].Title.Contains("send", StringComparison.OrdinalIgnoreCase) && !fx.New.Any(), $"{Tasks()[0].Title} {string.Join(" / ", fx.New)} {LogTail(5)}");
+                        Thread.Sleep(300);
+                        _model.Play("done \"model\"\n");
 
                         // What deletes asks, and a spoken yes is a yes
                         fx.Mark(); n = Tasks().Count;
@@ -1202,6 +1230,19 @@ static class EndToEnd
                 return Math.Abs(c[2] - 245) < 14 && Math.Abs(c[1] - 245) < 14 && Math.Abs(c[0] - 220) < 14;
             }
 
+            // Text for a button: a model that does not look believes it is written, and its Enter presses the button.
+            void Nowhere(string onto)
+            {
+                fx.Mark();
+                var t = Do(fx.Window, $"{onto}---\ntype \"to nowhere\"\npress enter\n---\nclick {At("name")}\npress ctrl+a\ntype \"to the field\"\n---\ndone \"written\"\n", 20);
+                List<string> asked;
+                lock (_model.Requests) asked = [.. _model.Requests];
+                Check("text for a button is not typed, and Enter does not press it", fx.New.Count(l => l.EndsWith("click save")) == (onto.Contains("shift") ? 0 : 1) && !fx.New.Any(l => l.Contains("nowhere")), string.Join(" / ", fx.New) + Say(t));
+                Check("the model hears why", asked.Count > 2 && asked[2].Contains("has the keyboard, not a text field"), asked.Count + Say(t));
+                Check("and goes on in the field", t is { Landed: true } && fx.New.LastOrDefault(l => l.Contains("\tname"))?.EndsWith("to the field") == true, string.Join(" / ", fx.New.TakeLast(4)) + Say(t));
+                Check("and hears where the cursor is and where the text went", asked.Count > 3 && asked[3].Contains("has the cursor now") && asked[3].Contains("it went to the field"), asked.Count);
+            }
+
             void Drive()
             {
                 _realInput = true;
@@ -1211,6 +1252,7 @@ static class EndToEnd
                 var t = Do(fx.Window, $"click {At("save")}\nclick {At("name")}\npress ctrl+a\n---\ntype \"driven ü\"\ndone \"ok\"\n");
                 Check("real mouse click", fx.New.Any(l => l == "front\tclick save"), string.Join(" / ", fx.New) + Say(t));
                 Check("real typing", fx.New.LastOrDefault(l => l.Contains("\tname"))?.EndsWith("name driven ü") == true, string.Join(" / ", fx.New.TakeLast(4)) + Say(t));
+                Nowhere($"click {At("save")}\n");
                 fx.Mark();
                 t = Do(fx.Window, $"drag {At("canvas", 0.2, 0.2)} {At("canvas", 0.8, 0.8)}\nscroll {At("list")} 0 600\ndone \"ok\"\n");
                 Check("real drag", fx.New.Count(l => l.Contains("\tdrag")) > 5 && fx.Saw("up Left"), string.Join(" / ", fx.New.TakeLast(4)) + Say(t));
@@ -1287,6 +1329,339 @@ static class EndToEnd
                 Try("one app", "Click the Save button", () => fx.Saw("click save"));
                 Try("one app", "Type hello into the name field", () => fx.New.Any(l => l.Contains("name") && l.EndsWith("hello")));
                 Try("one app", "Tick the Agree checkbox", () => fx.Saw("agree True"));
+            }
+
+            /// Requests with several parts and a real model. Counts the parts that arrived.
+            void RealLong()
+            {
+                var name = a.Length > 3 ? a[3] : "qwen3.5:4b";
+                void Begin(bool one) => StartApp(new { Onboarded = true, Mode = "Background", Provider = "Local", Models = new Dictionary<string, string> { ["Local"] = name }, Accepted = Array.Empty<string>(), Countdown = 5, PrivateMode = one, PrivateApp = one ? "Freefall-fixture" : "", OpenKeys = "Ctrl+Alt+Shift+F11", TalkKeys = "Ctrl+Alt+Shift+F12", MemoryOn = false });
+                Begin(true);
+                Do(fx.Window, "", 170, "Say hello, then you are done");
+                var (parts, got, whole, again) = (0, 0, 0, 0);
+                var which = a.Length > 4 ? a[4] : "";
+                var number = 0;
+                void Try(string request, params Func<bool>[] arrived)
+                {
+                    if (which.Length > 0 && !which.Contains((++number).ToString())) return;
+                    fx.Mark();
+                    var t0 = clock.Elapsed.TotalSeconds;
+                    var t = Do(fx.Window, "", 150, request);
+                    if (t is null) { Press(0x1B); Press(0x1B); Until(() => Tasks().Count > 0 && Tasks()[0].Problem is not null, 3); _hung = 0; }
+                    var n = arrived.Count(x => x());
+                    // Everything here is wanted once: pressed, ticked, or a text that stands there.
+                    var did = fx.New.Select(l => l.Split('\t')[^1]).ToList();
+                    var often = Math.Max(0, did.Count(l => l == "click save") - 1) + Math.Max(0, did.Count(l => l.StartsWith("agree")) - 1);
+                    again += often;
+                    (parts, got, whole) = (parts + arrived.Length, got + n, whole + (n == arrived.Length && often == 0 ? 1 : 0));
+                    Console.WriteLine($"  {n} of {arrived.Length} parts, {often} done again, in {clock.Elapsed.TotalSeconds - t0:0} s: “{request}”\n         {string.Join(" / ", fx.New.Select(l => l.Split('\t')[^1]).TakeLast(8))}\n         {Told(t)}");
+                    Thread.Sleep(500);
+                }
+                bool Named2(string text) => fx.New.Any(l => l.EndsWith("\tname " + text));
+                Try("In this window press the button Save, after that write hello into the field Name and finally tick the box Agree", () => fx.Saw("click save"), () => Named2("hello"), () => fx.Saw("agree"));
+                Try("Write 42 into the field Name here, and then press the button Save once", () => fx.New.Any(l => l.Contains("\tname") && l.EndsWith("42")), () => fx.Saw("click save"));
+                Try("Change the box Agree in this window, then press the button Save, and then write done into the field Name", () => fx.Saw("agree"), () => fx.Saw("click save"), () => fx.New.Any(l => l.Contains("\tname") && l.EndsWith("done")));
+                Try("First scroll the list of items down in this window, after that press the button Save and then write total into the field Name", () => fx.Saw("list at"), () => fx.Saw("click save"), () => fx.New.Any(l => l.Contains("\tname") && l.EndsWith("total")));
+                Begin(false);
+                Do(fx.Window, "", 60, "Say hello, then you are done");
+                other.Mark();
+                Try("Do these one by one: in the window Freefall fixture press Save and write one into the field Name, then in the window Other app press Save and write two into the field Name", () => fx.Saw("click save"), () => fx.New.Any(l => l.Contains("\tname") && l.EndsWith("one")), () => other.Saw("click save"), () => other.New.Any(l => l.Contains("\tname") && l.EndsWith("two")));
+                Console.WriteLine($"         Other app: {string.Join(" / ", other.New.Select(l => l.Split('\t')[^1]).TakeLast(8))}");
+                Console.WriteLine($"  TOTAL: {got} of {parts} parts, {again} done again, {whole} of 5 requests just as asked, with {name}");
+            }
+
+            // A task with several parts, from the plan to the last look, also when something goes wrong on the way.
+            object Knowing(params (string Name, System.Text.Json.Nodes.JsonNode Value)[] more)
+            {
+                var s = JsonSerializer.SerializeToNode(Settings("Background"))!;
+                s["MemoryOn"] = true;
+                foreach (var (name, value) in more) s[name] = value;
+                return s;
+            }
+            string File1(string name) { try { return File.ReadAllText(Path.Combine(Data, name)); } catch (IOException) { return ""; } }
+            int Typed() { lock (_model.Requests) return _model.Requests.Count; }
+            List<string> Plans() { lock (_model.Requests) return [.. _model.Planning]; }
+            const string Goal = "Step by step: save the form, after that write the word alpha into the name field and finally tick the box";
+            const string Three = "step \"Press the Save button\" until \"saved\"\nstep \"Write alpha into the name field\" until \"alpha\"\nstep \"Tick Agree\" until \"ticked\"\n";
+            string Click(string at) => $"click {At(at)}\ndone \"{at} worked\"\n";
+            string Write(string text) => $"click {At("name")}\npress ctrl+a\ntype \"{text}\"\ndone \"{text} is there\"\n";
+            bool Wrote(string text) => fx.New.Any(l => l.EndsWith("\tname " + text));
+
+            void Long()
+            {
+                StartApp(Knowing());
+                fx.Mark();
+                var n = Tasks().Count;
+                // Ask() plays its script, so the plans come after it.
+                bool Start(string goal, string script, params string[] plans)
+                {
+                    Polite();
+                    Front(fx.Window);
+                    for (var go = 0; go < 3; go++)
+                    {
+                        Press(OpenPanel);
+                        if (!Until(() => Part("Freefall", "Ask") is not null, 2)) continue;
+                        ((ValuePattern)Part("Freefall", "Ask")!.GetCurrentPattern(ValuePattern.Pattern)).SetValue(goal);
+                        _model.Play(script, plans);
+                        if (Until(() => Part("Freefall", "Send") is not null, 1) && Push("Freefall", "Send")) return true;
+                    }
+                    Check("the panel opens", false, LogTail());
+                    return false;
+                }
+                TaskRecord? End(double seconds) => Until(() => Tasks().Count > n, seconds) ? Tasks()[0] : null;
+
+                Start(Goal, $"{Click("save")}---\n{Write("alpha")}---\n{Click("agree")}", Three, "done \"All three are done: number 4711\"\n");
+                Until(() => Part("Freefall", "Ask") is null, 2);
+                Press(OpenPanel);
+                var shown = Until(() => Part("Freefall", "Tick Agree") is not null, 8);
+                Front(fx.Window);
+                Check("the panel shows the plan while it runs", shown, LogTail(8));
+                var t = End(40);
+                Check("a task with three parts: all of them arrive", fx.Saw("click save") && Wrote("alpha") && fx.Saw("agree True"), string.Join(" / ", fx.New) + Say(t));
+                Check("in order and once", fx.New.Count(l => l.EndsWith("click save")) == 1 && fx.New.Count(l => l.EndsWith("agree True")) == 1, string.Join(" / ", fx.New));
+                Check("done, with the plan in the history and the answer of the last look", t is { Landed: true, Plan.Count: 3 } && t.Answer?.Contains("4711") == true, $"{t?.Answer} {t?.Plan?.Count} {Say(t)}");
+                Check("one plan, three parts, one last look", Plans().Count == 2 && Typed() >= 3, $"{Plans().Count}, {Typed()}");
+                Check("nothing is left over", !File.Exists(Path.Combine(Data, "unfinished.json")), File1("unfinished.json"));
+                Check("the memory keeps what came of it", Until(() => File1("memory.jsonl").Contains("4711"), 3), File1("memory.jsonl"));
+                Thread.Sleep(500);
+
+                // One part does not work: planned again, another way
+                fx.Mark(); n = Tasks().Count;
+                Start(Goal, $"{Click("save")}---\npress win+r\n---\npress win+r\n---\npress win+r\n---\n{Write("beta")}", Three.Split("step \"Tick")[0], "step \"Click the name field and type beta\" until \"beta\"\n", "done \"It says beta now\"\n");
+                t = End(60);
+                Check("a part that fails is repaired", t is { Landed: true } && Wrote("beta") && fx.New.Count(l => l.EndsWith("click save")) == 1, string.Join(" / ", fx.New) + Say(t));
+                Check("the planner heard why", Plans().Count == 3 && Plans()[1].Contains("did not come to an end"), Plans().Count);
+                Thread.Sleep(500);
+
+                // A question in the middle
+                fx.Mark(); n = Tasks().Count;
+                Start(Goal, Write("blue"), "ask \"Which colour shall I write?\"\n", "step \"Write blue into the name field\" until \"blue\"\n");
+                t = End(15);
+                Check("a question is shown", t is not null && Until(() => Texts("Freefall").Any(x => x.Contains("Which colour")), 3), string.Join(" | ", Texts("Freefall")) + Say(t));
+                Check("without taking the keyboard, and it is not called done", Win32.GetForegroundWindow() == fx.Window && t is { Landed: false }, Say(t));
+                n = Tasks().Count;
+                Start("blue", Write("blue"), "step \"Write blue into the name field\" until \"blue\"\n");
+                t = End(25);
+                Check("the answer goes on with that task", t is { Landed: true } && t.Title == Goal && Wrote("blue") && Plans()[0].Contains("Which colour") && Plans()[0].Contains("blue"), $"{t?.Title} {string.Join(" / ", fx.New)} {Say(t)}");
+                Thread.Sleep(500);
+
+                // The PC goes off in the middle
+                fx.Mark(); n = Tasks().Count;
+                Start(Goal, $"{Click("save")}---\nwait 20000\ndone \"x\"\n", Three);
+                Check("the first part is done and written down", Until(() => File1("unfinished.json").Contains("save worked"), 12), File1("unfinished.json") + LogTail());
+                Thread.Sleep(1000);
+                StartApp(Knowing(), fresh: false);
+                Press(OpenPanel);
+                Check("after a crash the panel offers to go on", Until(() => Part("Freefall", "GoOnBtn") is not null, 5) && Texts("Freefall").Any(x => x.Contains("1 of 3 parts done")), string.Join(" | ", Texts("Freefall")));
+                Press(0x1B);
+                fx.Mark(); n = Tasks().Count;
+                Start("continue the task", $"{Write("gamma")}---\n{Click("agree")}", "step \"Write gamma into the name field\" until \"gamma\"\nstep \"Tick Agree\" until \"ticked\"\n", "done \"The rest is done\"\n");
+                t = End(45);
+                Check("“continue the task” does the rest", t is { Landed: true } && t.Title == Goal && Wrote("gamma") && fx.Saw("agree"), string.Join(" / ", fx.New) + Say(t));
+                Check("and nothing twice", !fx.Saw("click save") && Plans().Count > 0 && Plans()[0].Contains("save worked"), string.Join(" / ", fx.New));
+
+                // The same without a plan: what was done in the one run is known, too
+                const string Short = "save the form and tick the box in it for me";
+                fx.Mark(); n = Tasks().Count;
+                Start(Short, $"click {At("save")}\n---\nwait 20000\ndone \"x\"\n");
+                Check("what a run did is written down before it ends", Until(() => File1("unfinished.json").Contains("(ok"), 12) && Plans().Count == 0, File1("unfinished.json") + LogTail());
+                StartApp(Knowing(), fresh: false);
+                fx.Mark(); n = Tasks().Count;
+                Start("continue the task", Click("agree"), "step \"Tick Agree\" until \"ticked\"\n");
+                t = End(30);
+                Check("after a crash it goes on from there", t is { Landed: true, Title: Short } && fx.Saw("agree") && !fx.Saw("click save") && Plans().Count > 0 && Plans()[0].Contains("Done in the step"), string.Join(" / ", fx.New) + Say(t));
+
+                // Esc Esc
+                fx.Mark(); n = Tasks().Count;
+                Start(Goal, $"{Click("save")}---\nwait 20000\ndone \"x\"\n", Three);
+                Until(() => File1("unfinished.json").Contains("save worked"), 12);
+                Thread.Sleep(1500);
+                Press(0x1B); Thread.Sleep(120); Press(0x1B);
+                t = End(5);
+                Check("Esc Esc stops it, and the rest is kept", t is { Landed: false } && File1("unfinished.json").Contains("\"stopped\""), Say(t) + File1("unfinished.json"));
+                Press(OpenPanel);
+                Until(() => Part("Freefall", "GoOnBtn") is not null, 4);
+                _model.Play($"{Write("delta")}---\n{Click("agree")}", "step \"Write delta into the name field\" until \"delta\"\nstep \"Tick Agree\" until \"ticked\"\n", "done \"The rest is done\"\n");
+                fx.Mark(); n = Tasks().Count;
+                Front(fx.Window);
+                Press(OpenPanel);
+                Until(() => Part("Freefall", "GoOnBtn") is not null, 4);
+                Push("Freefall", "GoOnBtn");
+                t = End(45);
+                Check("the Continue button does the rest", t is { Landed: true } && Wrote("delta"), string.Join(" / ", fx.New) + Say(t));
+            }
+
+            // Workflows by name, saved from what was done, and at their time
+            void Named()
+            {
+                TaskRecord? Say2(string text, string script, double seconds, params string[] plans)
+                {
+                    var n = Tasks().Count;
+                    Polite();
+                    Front(fx.Window);
+                    Press(OpenPanel);
+                    if (!Until(() => Part("Freefall", "Ask") is not null, 3)) { Check("the panel opens", false, LogTail()); return null; }
+                    ((ValuePattern)Part("Freefall", "Ask")!.GetCurrentPattern(ValuePattern.Pattern)).SetValue(text);
+                    _model.Play(script, plans);
+                    Until(() => Part("Freefall", "Send") is not null, 1);
+                    Push("Freefall", "Send");
+                    return seconds == 0 ? null : Until(() => Tasks().Count > n, seconds) ? Tasks()[0] : null;
+                }
+                void Flow(params object[] all) => File.WriteAllText(Path.Combine(Data, "workflows.json"), JsonSerializer.Serialize(all));
+                StartApp(Knowing());
+                Say2("new workflow morning check: click save, click name and type hello there", "done \"model\"\n", 0);
+                Check("a workflow made by saying it", Until(() => File1("workflows.json").Contains("morning check"), 4) && Typed() == 0, File1("workflows.json") + LogTail());
+                Thread.Sleep(600);
+                fx.Mark();
+                var c = Stopwatch.StartNew();
+                var t = Say2("run morning check", "done \"model\"\n", 10);
+                Check("it runs without a model", t is { Landed: true, Title: "morning check" } && fx.Saw("click save") && Wrote("hello there") && Typed() == 0 && Plans().Count == 0, string.Join(" / ", fx.New) + Say(t));
+                Console.WriteLine($"       two commands in {c.ElapsedMilliseconds} ms, with opening the panel");
+                Check("what it types is not in the log", !LogTail(400).Contains("hello there"));
+                Thread.Sleep(400);
+                Say2("save this as a workflow called copy of it", "done \"model\"\n", 0);
+                Check("saved from what was done", Until(() => File1("workflows.json").Contains("copy of it"), 4), File1("workflows.json"));
+
+                // Commands and the model in turn
+                StopApp();
+                Flow(new { Name = "report", Steps = new[] { "click save", "write the total of the list into the name field", "click agree" } }, new { Name = "breaks", Steps = new[] { "click save", "explain the meaning of this window to me", "click agree" } });
+                StartApp(Knowing(), fresh: false);
+                fx.Mark();
+                t = Say2("run report", Write("total 200"), 25);
+                Check("commands at once, the rest by the model, in order", t is { Landed: true } && fx.New.Select(l => l.Split('\t')[^1]).Where(l => l is "click save" or "name total 200" || l.StartsWith("agree")).ToList() is ["click save", "name total 200", ..] && fx.Saw("agree"), string.Join(" / ", fx.New) + Say(t));
+                Check("lines the user wrote need no plan", Plans().Count == 0, Plans().Count);
+                Thread.Sleep(400);
+                fx.Mark();
+                t = Say2("run breaks", "press win+r\n", 60, "stuck \"That cannot be explained\"\n");
+                Check("when a part does not work, the rest waits", t is { Landed: false } && fx.Saw("click save") && !fx.Saw("agree"), string.Join(" / ", fx.New) + Say(t));
+                fx.Mark();
+                t = Say2("continue the task", "say \"It is a form\"\ndone \"It is a form\"\n", 40, "step \"Explain the window\"\n", "done \"It is a form\"\n");
+                Check("“continue the task” goes on from that part", t is { Landed: true } && fx.Saw("agree") && !fx.Saw("click save"), string.Join(" / ", fx.New) + Say(t) + File1("unfinished.json"));
+
+                // At its time
+                StopApp();
+                var soon = DateTime.Now;
+                Flow(new { Name = "timer", Steps = new[] { "click save" }, Timed = true, Time = soon.ToString("HH:mm"), Days = Enumerable.Range(0, 7) });
+                StartApp(Knowing(), fresh: false);
+                Front(fx.Window);
+                fx.Mark();
+                var n = Tasks().Count;
+                Check("a workflow at its time says so first", Until(() => LogTail(30).Contains("starting in 10 s"), 15) && !fx.Saw("click save"), LogTail(12));
+                Check("and runs", Until(() => Tasks().Count > n, 20) && fx.Saw("click save") && Tasks()[0] is { Landed: true, Title: "timer" }, LogTail(12));
+                Thread.Sleep(3000);
+                Check("once", fx.New.Count(l => l.EndsWith("click save")) == 1, string.Join(" / ", fx.New));
+                StartApp(Knowing(), fresh: false);
+                Thread.Sleep(5000);
+                Check("not again after a new start on the same day", !LogTail(30).Split("brain listening")[^1].Contains("its time"), LogTail(12));
+                StopApp();
+                Flow(new { Name = "timer", Steps = new[] { "click save" }, Timed = true, Time = DateTime.Now.ToString("HH:mm"), Days = Enumerable.Range(0, 7) });
+                StartApp(Knowing(), fresh: false);
+                fx.Mark();
+                Until(() => LogTail(6).Contains("starting in 10 s"), 15);
+                Thread.Sleep(2000);
+                Press(0x1B); Thread.Sleep(120); Press(0x1B);
+                Thread.Sleep(11000);
+                Check("Esc Esc before it starts calls it off", !fx.Saw("click save"), string.Join(" / ", fx.New) + LogTail(8));
+            }
+
+            // What it is told, what goes along with a request, and forgetting
+            void Remembering()
+            {
+                string? Told2(string text, string script = "done \"model\"\n", string? wait = null)
+                {
+                    Polite();
+                    Front(fx.Window);
+                    Press(OpenPanel);
+                    if (!Until(() => Part("Freefall", "Ask") is not null, 3)) return null;
+                    ((ValuePattern)Part("Freefall", "Ask")!.GetCurrentPattern(ValuePattern.Pattern)).SetValue(text);
+                    _model.Play(script);
+                    Until(() => Part("Freefall", "Send") is not null, 1);
+                    Push("Freefall", "Send");
+                    if (wait is not null) Until(() => Read("Freefall").Any(x => x.Contains(wait)), 4);
+                    return string.Join(" | ", Read("Freefall"));
+                }
+                StartApp(Knowing());
+                Told2("remember that my desk is in room 412");
+                Check("what it is told is on the disk at once, without a model", Until(() => File1("memory.jsonl").Contains("room 412"), 2) && Typed() == 0, LogTail());
+                Check("but not in the log", !LogTail(300).Contains("412"));
+                var n = Tasks().Count;
+                Told2("please find out where I am sitting today", Click("save"));
+                Until(() => Tasks().Count > n, 10);
+                bool Sent(string what) { lock (_model.Requests) return _model.Requests.Any(r => r.Contains(what)); }
+                Check("a request takes it along", Sent("room 412"), LogTail());
+                // Ended the hard way, right after telling
+                Told2("remember that the plants need water on Friday");
+                Thread.Sleep(400);
+                StartApp(Knowing(), fresh: false);
+                var said = Told2("what do you remember?", wait: "plants");
+                Check("it is all there after a crash", said?.Contains("room 412") == true && said.Contains("plants need water"), said);
+                Told2("what do you remember about the desk?", wait: "room 412");
+                Check("and asked for by its subject", Read("Freefall").Any(x => x.Contains("room 412") && !x.Contains("plants")) && Typed() == 0, string.Join(" | ", Read("Freefall")));
+                Told2("forget about the desk");
+                var asks = Until(() => Part("Freefall asks", "Do it now") is not null, 4);
+                Check("forgetting asks first", asks && File1("memory.jsonl").Contains("room 412"), LogTail());
+                Thread.Sleep(700);
+                Push("Freefall asks", "Do it now");
+                Check("then it is in no file any more", Until(() => !Directory.GetFiles(Data, "memory*").Any(f => { try { return File.ReadAllText(f).Contains("room 412"); } catch (IOException) { return true; } }), 4), LogTail());
+                n = Tasks().Count;
+                Told2("please find out where I am sitting today", Click("save"));
+                Until(() => Tasks().Count > n, 10);
+                Check("and goes along with nothing", !Sent("room 412") && Sent("plants need water"), LogTail());
+                StopApp();
+                StartApp(Settings("Background"), fresh: false);
+                n = Tasks().Count;
+                Told2("please find out where I am sitting today", Click("save"));
+                Until(() => Tasks().Count > n, 10);
+                Check("switched off: nothing goes along, and nothing is lost", Typed() > 0 && !Sent("plants need water") && File1("memory.jsonl").Contains("plants need water"), LogTail());
+            }
+
+            void InTamil()
+            {
+                if (KeyVault.Vault != Vault) throw new InvalidOperationException("the tests would touch the user's own keys, so nothing was tried");
+                Record("one two three four five six seven", "click delete account");
+                using var gemini = new LiveServer { Accept = true };
+                try
+                {
+                    if (!KeyVault.Save(LiveKey, TestKey)) throw new InvalidOperationException("the test key was not saved");
+                    StartApp(Knowing(("Speech", "google"), ("Accepted", new System.Text.Json.Nodes.JsonArray("Google"))));
+                    Thread.Sleep(1200);
+                    fx.Mark();
+                    var t = Do(fx.Window, "done \"model\"\n", 6, "சேவ் கிளிக் பண்ணு");
+                    Check("typed in Tamil: pressed, without a model", t is { Landed: true } && fx.Saw("click save") && Typed() == 0, string.Join(" / ", fx.New) + Say(t));
+                    fx.Mark();
+                    t = Do(fx.Window, "done \"model\"\n", 6, "save click pannu");
+                    Check("in Latin letters, too", t is { Landed: true } && fx.Saw("click save") && Typed() == 0, string.Join(" / ", fx.New) + Say(t));
+                    // Google writes down what was said, and it is a command after all
+                    gemini.Picture = body => body.Contains("audio/wav") ? "சேவ் கிளிக் பண்ணு" : null;
+                    fx.Mark(); _model.Play("done \"model\"\n");
+                    Thread.Sleep(500);
+                    Front(fx.Window);
+                    var c = Tell("one two three four five six seven");
+                    var hit = Until(() => fx.Saw("click save"), 8);
+                    Check("spoken in Tamil: Google writes it down, this PC does it", hit && Typed() == 0 && gemini.Pictures == 1, $"{gemini.Pictures} {string.Join(" / ", fx.New)} {LogTail(8)}");
+                    if (hit) Console.WriteLine($"       {c.ElapsedMilliseconds} ms from letting go of the keys, with a Google that answers at once");
+                    Thread.Sleep(900);
+                    // The answer to a question
+                    foreach (var (word, yes) in ((string, bool)[])[("வேண்டாம்", false), ("இப்பவே பண்ணு", true)])
+                    {
+                        fx.Mark();
+                        Front(fx.Window);
+                        Tell("click delete account");
+                        var asks = Until(() => Part("Freefall asks", "Do it now") is not null, 5);
+                        Thread.Sleep(700);
+                        gemini.Picture = body => body.Contains("audio/wav") ? word : null;
+                        Tell("one two three four five six seven");
+                        var went = Until(() => fx.Saw("click delete"), yes ? 6 : 2.5);
+                        Check($"“{(yes ? "do it now" : "no")}” in Tamil answers the question", asks && went == yes && Until(() => Part("Freefall asks", "Do it now") is null, 2) && Typed() == 0, $"{string.Join(" / ", fx.New)} {LogTail(8)}");
+                        Thread.Sleep(900);
+                    }
+                    gemini.Picture = body => body.Contains("audio/wav") ? "இந்த பக்கத்தை சுருக்கமா சொல்லு" : null;
+                    _model.Play("done \"model\"\n");
+                    Front(fx.Window);
+                    Tell("one two three four five six seven");
+                    Check("everything else goes to the model, in the user's words", Until(() => { lock (_model.Requests) return _model.Requests.Any(r => r.Contains("சுருக்கமா") || r.Contains("\\u0b9a\\u0bc1\\u0bb0\\u0bc1", StringComparison.OrdinalIgnoreCase)); }, 9), LogTail(8));
+                }
+                finally { KeyVault.Delete(LiveKey); File.Delete(Clip); }
             }
 
             void Guide()

@@ -27,8 +27,9 @@ public static class Paths
 
     public static void WriteAtomic(string path, string text)
     {
+        // On the disk before it takes the old one's place: after a power cut there is the old file or the new one, never half of one.
         var tmp = path + ".tmp";
-        System.IO.File.WriteAllText(tmp, text);
+        using (var f = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None)) { f.Write(System.Text.Encoding.UTF8.GetBytes(text)); f.Flush(true); }
         System.IO.File.Move(tmp, path, true);
     }
 }
@@ -61,6 +62,10 @@ public sealed class Settings
     public bool ModelSeesFreefall { get; set; }
     public bool HidePasswordManagers { get; set; } = true;
     public bool MemoryOn { get; set; }
+    /// The panel offers the memory once to those who had Freefall before it was any good.
+    public bool MemoryOffered { get; set; }
+    /// How long one task may go on by itself before it stops and waits.
+    public int TaskMinutes { get; set; } = 20;
     public List<string>? Accepted { get; set; }
     public string TalkKeys { get; set; } = "Ctrl+Shift+Space";
     public string OpenKeys { get; set; } = "Ctrl+Alt+F";
@@ -106,6 +111,7 @@ public sealed class Settings
             if (File.Exists(p) && JsonSerializer.Deserialize<Settings>(File.ReadAllText(p), Json) is { } s)
             {
                 s.Countdown = Math.Clamp(s.Countdown, 1, 30);
+                s.TaskMinutes = Math.Clamp(s.TaskMinutes, 5, 120);
                 s.Models ??= [];
                 return s;
             }
@@ -147,6 +153,10 @@ public sealed class TaskRecord
     /// A Live conversation: it has steps, but nothing that could be run again.
     public bool Live { get; set; }
     public List<StepRecord> Steps { get; set; } = [];
+    /// The steps of the plan that worked, when it had one.
+    public List<string>? Plan { get; set; }
+    /// The words of a direct command, to make a workflow of it. They can hold typed text, so they are not written down.
+    [JsonIgnore] public string? Asked { get; set; }
     [JsonIgnore] public double Seconds => ((Ended ?? DateTime.UtcNow) - Started).TotalSeconds;
 }
 
@@ -177,66 +187,6 @@ public sealed class History
     }
 }
 
-/// Recent tasks and stated preferences, on this PC only. Off until the user turns it on.
-public sealed partial class Memory
-{
-    public const int MaxTasks = 12, MaxPreferences = 12, MaxEntry = 200, MaxContext = 1500;
-    public List<string> Tasks { get; set; } = [];
-    public List<string> Preferences { get; set; } = [];
-    [JsonIgnore] public bool IsEmpty => Tasks.Count == 0 && Preferences.Count == 0;
-    static string FilePath => Paths.File("memory.json");
-
-    public static Memory Load()
-    {
-        try { if (File.Exists(FilePath)) return JsonSerializer.Deserialize<Memory>(File.ReadAllText(FilePath)) ?? new(); }
-        catch (Exception e) when (e is IOException or JsonException) { Log.Write($"memory: {e.Message}"); }
-        return new();
-    }
-
-    public void Record(string task)
-    {
-        if (Clean(task) is not { } t) return;
-        Push(Tasks, t, MaxTasks);
-        if (Preference(task) is { } p && Clean(p) is { } c) Push(Preferences, c, MaxPreferences);
-        try { Paths.WriteAtomic(FilePath, JsonSerializer.Serialize(this)); } catch (IOException e) { Log.Write($"memory not saved: {e.Message}"); }
-    }
-    static void Push(List<string> l, string t, int max)
-    {
-        l.RemoveAll(x => x.Equals(t, StringComparison.OrdinalIgnoreCase));
-        l.Insert(0, t);
-        if (l.Count > max) l.RemoveRange(max, l.Count - max);
-    }
-    public void Clear() { Tasks.Clear(); Preferences.Clear(); try { File.Delete(FilePath); } catch (IOException) { } }
-
-    public string Context()
-    {
-        var lines = new List<string>();
-        if (Preferences.Count > 0) lines.Add("Stated preferences: " + string.Join(" | ", Preferences));
-        if (Tasks.Count > 0) lines.Add("Recent tasks (newest first): " + string.Join(" | ", Tasks));
-        var s = string.Join('\n', lines);
-        return s.Length > MaxContext ? s[..MaxContext] : s;
-    }
-
-    public static string? Preference(string text)
-    {
-        var t = text.Trim();
-        foreach (var p in (string[])["remember that ", "remember: ", "remember "])
-            if (t.StartsWith(p, StringComparison.OrdinalIgnoreCase)) return t[p.Length..];
-        return ((string[])["i prefer ", "i always ", "i never ", "i like ", "i use ", "call me ", "always ", "never ", "my name is "])
-            .Any(p => t.StartsWith(p, StringComparison.OrdinalIgnoreCase)) ? t : null;
-    }
-
-    [GeneratedRegex(@"^[A-Za-z0-9\-_./+=]{20,}$")] private static partial Regex LongToken();
-    public static string? Clean(string text)
-    {
-        if (((string[])["password", "passcode", "api key", "secret", "token"]).Any(w => text.Contains(w, StringComparison.OrdinalIgnoreCase))) return null;
-        var t = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-            .Where(w => { var c = w.Trim('.', ',', ';', ':', '!', '?', '"', '\'', '(', ')'); return !(LongToken().IsMatch(c) && c.Any(char.IsDigit) && c.Any(char.IsLetter)); }));
-        return t.Length == 0 ? null : t.Length > MaxEntry ? t[..MaxEntry] : t;
-    }
-}
-
-/// A small local log. No typed text, no keys, no screen content.
 /// Why Freefall ended, so that an end nobody asked for does not go unnoticed. While it runs there is a small note; an
 /// end with a known reason takes the note away and writes the reason to the log.
 public static class LastEnd
@@ -274,6 +224,7 @@ public static class LastEnd
     }
 }
 
+/// A small local log. No typed text, no keys, no screen content.
 public static partial class Log
 {
     /// The version of this program, as in the project file.

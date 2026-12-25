@@ -75,7 +75,7 @@ static class Fixture
             }).Append("window " + (form.Left + form.Width / 2) + " " + (form.Top + form.Height / 2) + " " + form.Left + " " + form.Top + " " + form.Width + " " + form.Height));
         };
         // Never left behind if a test run is stopped.
-        var end = new System.Windows.Forms.Timer { Interval = 180000, Enabled = true };
+        var end = new System.Windows.Forms.Timer { Interval = 420000, Enabled = true };
         end.Tick += (s, e) => form.Close();
         Application.Run(form);
     }

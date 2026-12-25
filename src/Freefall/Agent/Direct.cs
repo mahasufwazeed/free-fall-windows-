@@ -13,8 +13,8 @@ public sealed partial class AppState
     int _direct;
     volatile bool _commanding, _along;
 
-    /// The commands are in English.
-    bool Commandable => S.FastCommands && (S.Language.Length == 0 || S.Language.StartsWith("en", StringComparison.OrdinalIgnoreCase));
+    /// The commands are in English and Tamil. Windows itself hears only the English ones.
+    bool Commandable => S.FastCommands && (S.Language.Length == 0 || S.Language.Split('-')[0].ToLowerInvariant() is "en" or "ta");
 
     /// What the user has in front of them, for commands such as "next tab".
     Around Quick_Around()
@@ -27,9 +27,10 @@ public sealed partial class AppState
     /// True when it was a command: it is being done, or was answered.
     bool TryDirect(string text, bool spoken)
     {
-        if (!Commandable) return false;
+        if (!Commandable || (Question is not null && GoesOn(text) is not null)) return false;
         if (Confirming is null && Quick.Answers(text))
         {
+            if (Question is not null) return false; // the model asked, not Windows
             // Too late for the last question, or there was none.
             var late = _missed is { } m && Environment.TickCount64 - m.At < 60_000 ? _missed : null;
             _missed = null;
@@ -55,23 +56,24 @@ public sealed partial class AppState
         if (apps && (S.PrivateMode || Mode == Mode.Guide || _session is not { Open: true })) return false;
         // While a question waits, "next tab" is no answer to it.
         if (Confirming is not null && !all.All(q => q.Beside)) return false;
-        _ = RunDirect(all, spoken, all.All(q => q.Beside) && (Task is { Ended: null } || LiveOn));
+        _ = RunDirect(all, spoken, all.All(q => q.Beside) && (Task is { Ended: null } || LiveOn || Question is not null), text);
         return true;
     }
 
-    async System.Threading.Tasks.Task RunDirect(List<Quick> all, bool spoken, bool beside)
+    async System.Threading.Tasks.Task RunDirect(List<Quick> all, bool spoken, bool beside, string? asked = null)
     {
-        var t = new TaskRecord { Id = $"{DirectId}{++_direct}", Title = string.Join(", then ", all.Select(q => q.Said)), ModeName = Mode.Title() };
+        var t = new TaskRecord { Id = $"{DirectId}{++_direct}", Title = string.Join(", then ", all.Select(q => q.Said)), ModeName = Mode.Title(), Asked = asked };
         if (!beside)
         {
             // One task at a time, as with any other request.
-            if (Task is { Ended: null }) { Confirming = null; _session?.Stop("user-input"); _replacedAt = Environment.TickCount64; Finish(false, "Replaced by a new request"); }
+            if (Task is { Ended: null }) { Confirming = null; _session?.Stop("user-input"); _replacedAt = Environment.TickCount64; Finish(false, Replaced); }
             (Answer, Trouble) = (null, null);
             Steps.Clear();
+            ClearPlan();
+            Question = null;
             Task = t;
             Say(Status.Working, null);
         }
-        var clock = System.Diagnostics.Stopwatch.StartNew();
         var said = "";
         string? wrong = null;
         for (var i = 0; i < all.Count && wrong is null; i++)
@@ -81,37 +83,17 @@ public sealed partial class AppState
             if (spoken && q.What == Do.Unmute) try { if (!SystemControl.Muted) q = q with { What = Do.Mute }; } catch (LineException) { }
             var step = new StepView { Text = q.Said, State = "active", Record = new() { Text = q.Said, CmdId = t.Id } };
             if (!beside) Steps.Add(step);
-            var began = clock.Elapsed.TotalMilliseconds;
-            try
+            (var how, said) = await One(q, t, step, beside, i == 0, spoken);
+            if (how == Went.Gone) return;
+            if (how == Went.Model && all.Count == 1)
             {
-                if (Mode == Mode.DryRun) said = $"Planned: {q.Said}";
-                else
-                {
-                    _missed = null;
-                    if (q.Asks && !q.Now && !await AskDirect(q, step)) throw new LineException("bad_command: " + Executor.NotAllowed);
-                    if (!beside && !ReferenceEquals(Task, t)) return; // replaced or stopped meanwhile
-                    var h = _session?.Worked() ?? WindowList.Front()?.Hwnd ?? 0;
-                    var done = q.System ? await System.Threading.Tasks.Task.Run(() => SystemControl.Run(q, h)) : q.What == Do.CloseApp ? await System.Threading.Tasks.Task.Run(() => SystemControl.CloseApp(q.Text))
-                        : _session is { Open: true } s ? await s.Direct(q, i == 0) : throw new LineException("no_target_app");
-                    if (done is null)
-                    {
-                        if (all.Count > 1) throw new LineException($"open_not_found: there is no single “{q.Text}” to click");
-                        // Nothing of exactly that name: the model looks at the screen instead.
-                        if (ReferenceEquals(Task, t)) { Task = null; Steps.Clear(); ToModel($"Click “{q.Text}”", spoken, false); }
-                        return;
-                    }
-                    said = done;
-                }
-                step.Record.Ms = clock.Elapsed.TotalMilliseconds - began;
-                (step.State, step.Record.Status, step.Time) = ("done", "done", $"{step.Record.Ms / 1000:0.0} s");
+                // Nothing of exactly that name: the model looks at the screen instead.
+                if (ReferenceEquals(Task, t)) { Task = null; Steps.Clear(); ToModel($"Click “{q.Text}”", spoken, false); }
+                return;
             }
-            catch (LineException e)
-            {
-                wrong = e.Message.StartsWith("open_failed: ") ? char.ToUpperInvariant(e.Message[13]) + e.Message[14..] : e.Message.StartsWith("open_not_found: ") ? char.ToUpperInvariant(e.Message[16]) + e.Message[17..] : Describe.Failure(e.Message);
-                (step.State, step.Record.Status, step.Time) = ("failed", "failed", "");
-            }
+            if (how == Went.Model) { said = $"There is no single “{q.Text}” to click"; (step.State, step.Record.Status) = ("failed", "failed"); }
+            if (how != Went.Done) wrong = said;
             t.Steps.Add(step.Record);
-            Log.Write($"command: {q.Said}: {(wrong is null ? "done" : "failed, " + wrong)} ({(spoken ? "voice" : "typed")}, {step.Record.Ms:0} ms)");
         }
         if (beside)
         {
@@ -127,6 +109,42 @@ public sealed partial class AppState
         Trouble = wrong;
         Finish(wrong is null, wrong);
         if (wrong is null) Say(Status.Done, Notice.Fit(said), 2.5);
+    }
+
+    /// Gone: replaced or stopped meanwhile. Model: nothing of exactly that name is there to click.
+    enum Went { Done, Failed, Gone, Model }
+
+    /// Does one command, and says what was done or why not.
+    async System.Threading.Tasks.Task<(Went How, string Said)> One(Quick q, TaskRecord t, StepView step, bool beside, bool first, bool spoken)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        string said;
+        var ok = true;
+        try
+        {
+            if (Mode == Mode.DryRun) said = $"Planned: {q.Said}";
+            else
+            {
+                _missed = null;
+                if (q.Asks && !q.Now && !await AskDirect(q, step)) throw new LineException("bad_command: " + Executor.NotAllowed);
+                if (!beside && (!ReferenceEquals(Task, t) || t.Ended is not null)) return (Went.Gone, "");
+                var h = _session?.Worked() ?? WindowList.Front()?.Hwnd ?? 0;
+                var done = q.System ? await System.Threading.Tasks.Task.Run(() => SystemControl.Run(q, h)) : q.What == Do.CloseApp ? await System.Threading.Tasks.Task.Run(() => SystemControl.CloseApp(q.Text))
+                    : _session is { Open: true } s ? await s.Direct(q, first) : throw new LineException("no_target_app");
+                if (done is null) return (Went.Model, "");
+                said = done;
+            }
+            step.Record.Ms = clock.Elapsed.TotalMilliseconds;
+            (step.State, step.Record.Status, step.Time) = ("done", "done", $"{step.Record.Ms / 1000:0.0} s");
+        }
+        catch (LineException e)
+        {
+            ok = false;
+            said = e.Message.StartsWith("open_failed: ") ? char.ToUpperInvariant(e.Message[13]) + e.Message[14..] : e.Message.StartsWith("open_not_found: ") ? char.ToUpperInvariant(e.Message[16]) + e.Message[17..] : Describe.Failure(e.Message);
+            (step.State, step.Record.Status, step.Time) = ("failed", "failed", "");
+        }
+        Log.Write($"command: {q.Said}: {(ok ? "done" : "failed, " + said)} ({(_run is not null ? "workflow" : spoken ? "voice" : "typed")}, {clock.ElapsedMilliseconds} ms)");
+        return (ok ? Went.Done : Went.Failed, said);
     }
 
     async System.Threading.Tasks.Task<bool> AskDirect(Quick q, StepView step)
@@ -208,7 +226,7 @@ public sealed partial class AppState
         }
         if (Talking || LiveOn || LiveStarting) return;
         Caption = $"“{text}”";
-        if (!TryDirect(text, true)) Say(Status.Idle, "I heard you, but not what to do", 2.5);
+        if (!TryHere(text, true)) Say(Status.Idle, "I heard you, but not what to do", 2.5);
     }
     void SayAloud(string text) { try { Speech.Say(text, S.Voice, S.VoiceRate); } catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception) { Log.Write($"voice: {e.Message}"); } }
 }

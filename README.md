@@ -2,7 +2,7 @@
 
 Talk. It clicks. Hold a key, say what you want, and Freefall looks at your screen and does it: it clicks, types, scrolls, opens apps, draws on the screen to show you things, and answers questions about what you see.
 
-This is a Windows desktop app for the open-source [Freefall](https://github.com/walidboulanouar/freefall) agent, which has its desktop app on the Mac. The agent itself (the "brain") is the original, unchanged, version 0.3.1; two small start files (`freefall_windows.py`, `freefall_windows_live.py`) teach it Windows: the commands this app has, and the names Windows gives to buttons, fields, lists and tick boxes. Everything you see and everything that touches Windows is new.
+This is a Windows desktop app for the open-source [Freefall](https://github.com/walidboulanouar/freefall) agent, which has its desktop app on the Mac. The agent itself (the "brain") is the original, unchanged, version 0.3.1; three small start files teach it Windows (`freefall_windows.py`, `freefall_windows_live.py`: the commands this app has, and the names Windows gives to buttons, fields, lists and tick boxes) and long tasks (`freefall_windows_agent.py`). Everything you see and everything that touches Windows is new.
 
 ## Install
 
@@ -24,7 +24,30 @@ Freefall lives by the clock. Click the orange drop, or:
 
 You can change the first two in Settings > Shortcuts.
 
-**Say it and it happens** (new in 0.4.0, the Master Edition)
+**Long tasks** (new in 0.5.0)
+
+Ask for something with several parts, such as "find the three cheapest flights to Berlin, put them in a table and mail it to Anna". Freefall works through it by itself. Two or three things in a row it simply does. A larger task gets a plan that you see in the panel; it does it part by part and looks at the result at the end.
+
+- **When something does not work**, it looks at the screen and at what it has done, and plans the rest another way. After four such tries it stops and says why. A busy model or a lost connection is waited for.
+- **When it stops in the middle**, because of you, a crash or a restart, the panel offers to go on, or say "continue the task". What is done is not done again.
+- **When it has a question**, answer it in the panel or by voice, and the task goes on.
+- It works by itself for up to 20 minutes (Settings > General), then it pauses. What asks first still asks.
+- Planning, repairing and the last look are extra calls to your model: usually two for a large task, one for each repair, none for a simple one. They cost what your model costs.
+
+**Memory** (Settings > Memory)
+
+Freefall keeps what you asked for, how it went, and what you tell it: "remember that I use Edge", "what do you remember?", "forget about the old address", "what did I do yesterday?". Only what fits a request goes along with it to your model, with the way that worked the last time.
+
+- It is on this PC, in plain text that you can read, and you can delete one thing or all of it.
+- Each thing is on the disk the moment it happens. A line that a power cut damages comes back from the copy of that day's first start, or is left out; the rest is not touched.
+- Passwords, codes, card numbers and keys are not kept.
+- If you had Freefall before, it is off until you say yes in the panel.
+
+**Workflows** (Settings > Workflows)
+
+Several things under one name: "run good morning". Write the steps yourself, one a line, or do something once and say "save this as a workflow called invoices". Steps that are clear commands are done at once on this PC; the rest is done by your model. A workflow can run by itself, such as every weekday at 8:30, while Freefall is on and the PC is not locked. You see it 10 seconds before, and `Esc` `Esc` stops it.
+
+**Say it and it happens**
 
 Clear commands need no model and no internet. Windows understands them on this PC, and Freefall does them the moment you let go of the keys:
 
@@ -36,8 +59,9 @@ Clear commands need no model and no internet. Windows understands them on this P
 | Windows | "maximise this window", "snap left", "take a screenshot", "lock the screen", "open Wi-Fi settings" |
 | Sound and screen | "volume 40", "mute", "brightness 60", "next song", "pause" |
 
-"Click Save" works with the names of the buttons, links and fields in the window in front. Anything that is not a clear command goes to your model as before. The commands are in English. Settings > Voice has the whole list, and you can type them too.
+"Click Save" works with the names of the buttons, links and fields in the window in front. Anything that is not a clear command goes to your model as before. The commands are in English and in Tamil. Settings > Voice has the whole list, and you can type them too.
 
+- **In Tamil**: "நோட்பேட் ஓபன் பண்ணு", "வால்யூம் 40 வை", "யூடியூப்ல இளையராஜா பாட்டு தேடு", or in Latin letters, "volume kammi pannu". Typed, they need nothing else. To speak them, let Google or OpenAI write your sentences down (Settings > Voice): Windows itself has no speech recognition for Tamil. They then get what you say in Tamil as sound; Freefall still carries out the command on this PC, without a model.
 - **It asks first** before it closes a window or an app, sends, deletes, restarts, shuts down or signs out. Say "do it now" or "yes" to go ahead, "no" to leave it. "Restart the computer, do it now" skips the question.
 - **Passwords, signing in and payments need your click.** A spoken yes is not enough, because anyone in the room could say it.
 - **Hands free** (Settings > Voice, off at first): say "Freefall, next tab" without touching a key. The microphone stays open, and Windows listens for the name on this PC.
@@ -65,13 +89,14 @@ Clear commands need no model and no internet. Windows understands them on this P
 - *One app (Private)* in Settings > Privacy shares a single app's windows and nothing else.
 - It asks before it sends, deletes, pays or types a password, and before it closes, restarts or shuts down anything. Right before every click it also reads the name of the button under the pointer, so a model that aims wrong is stopped too. No answer means no.
 - Your voice is turned into text by Windows on this PC, unless you choose Google or OpenAI for longer sentences. Hands free listens for "Freefall" on this PC only. Freefall does not change your Windows speech profile.
-- Settings, history and the log are in `%APPDATA%\Freefall`. Text that Freefall types is not written there. The log says what Live searched, did and why it stopped, what was asked and answered, and why Freefall was closed.
+- The memory goes along only with your own requests, to the model you picked, and only the part that fits. Off means that nothing new is kept and nothing goes along.
+- Settings, history, memory, workflows and the log are in `%APPDATA%\Freefall`. Text that Freefall types is not written there, unless you put it into a workflow or tell the memory. The log says what Live searched, did and why it stopped, what was asked and answered, and why Freefall was closed.
 
 ## What is different from the Mac app
 
 - Speech to text uses the speech recognition that is part of Windows. It knows the languages installed in Windows and is less accurate than the Mac app's own voice models, which are not included. When it is unsure, it shows you the words first.
 - Freefall cannot act in apps that run as administrator, or answer the Windows permission prompt.
-- Commands are recognised in English. With a noisy room or an unusual name on a button, use the keys and say it again, or type it.
+- Windows recognises spoken commands in English. With a noisy room or an unusual name on a button, use the keys and say it again, or type it.
 - Some apps (many games, and a few that draw their own controls) ignore Background mode. Use Drive there.
 
 ## Build it yourself
@@ -93,12 +118,14 @@ Freefall.Tests [lines_cases.json]        the parts without a screen; the file is
 Freefall.Tests pc                        the same, and volume, brightness and windows on this PC (it puts them back)
 Freefall.Tests capture <folder>          what a screenshot contains
 Freefall.Tests looks <folder>            a picture of every window, light and dark
-Freefall.Tests e2e <Freefall.exe> <folder> [background,drive,private,guide,asks,covered,live,closing,tools,flows,direct,web,enter,sentences]
+Freefall.Tests e2e <Freefall.exe> <folder> [background,drive,private,guide,asks,covered,live,closing,tools,flows,direct,web,enter,sentences,long,workflows,memory,tamil]
 Freefall.Tests e2e <Freefall.exe> <folder> real qwen3.5:4b
+Freefall.Tests e2e <Freefall.exe> <folder> reallong qwen3.5:4b
 python -B tests/live_search.py <folder with the freefall package>
+python -B tests/long_tasks.py <folder with the freefall package>
 ```
 
-`e2e` runs the real app and brain against a small test window. It plays the model itself, so it needs no AI service; only `real` uses a model in Ollama. It waits until nobody is using the PC.
+`e2e` runs the real app and brain against a small test window. It plays the model itself, so it needs no AI service; only `real` and `reallong` (requests with several parts) use a model in Ollama. It waits until nobody is using the PC.
 
 ## Credits
 

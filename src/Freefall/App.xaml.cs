@@ -64,6 +64,7 @@ public partial class App : Application
         _tray.Keyed += () => { if (_app.S.Onboarded) _flyout.Toggle(keys: true); else Onboard(); };
         _tray.MenuWanted += Menu;
         _app.FlyoutWanted += OpenPanel2;
+        _app.AnswerWanted += () => { if (_app.S.Onboarded && _onboarding is null) _flyout.RevealQuietly(); };
         _app.SettingsWanted += p => SettingsWindow.Open(_app, p, Onboard);
         _app.Start(overlay);
         overlay.Buddy.Begin();

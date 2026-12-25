@@ -61,7 +61,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
     public void AddTable(string id, List<ElementRow> rows, Mapping m) { lock (_gate) { _tables.AddLast((id, rows, m)); while (_tables.Count > 60) _tables.RemoveFirst(); } }
     ElementRow? Row(string? table, int n) { lock (_gate) return _tables.Where(t => t.Id == table).SelectMany(t => t.Rows).FirstOrDefault(r => r.N == n); }
 
-    public void NewTask() { _acted = null; _field = null; _clicked = null; _ctrl = false; }
+    public void NewTask() { _lost = null; _acted = null; _field = null; _clicked = null; _ctrl = false; }
 
     /// The brain's question with the name of what a click would land on, and the buddy sent there to show it.
     public string Named(string summary)
@@ -97,7 +97,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         catch (LineException e) when (!IsCode(e.Message)) { throw new LineException(Bad + e.Message); }
     }
 
-    static readonly string[] Codes = ["stale_target", "no_frame_mapping", "no_target_app", "off_target", "element_disabled", "background_focus", "bad_command", "draw_", "secure_field", "ax_focus_failed", "open_", "interrupted"];
+    static readonly string[] Codes = ["stale_target", "no_frame_mapping", "no_target_app", "off_target", "element_disabled", "background_focus", "bad_command", "draw_", "secure_field", "ax_focus_failed", "open_", "interrupted", NoField];
     static bool IsCode(string m) => Codes.Any(m.StartsWith);
 
     JsonObject Act(WireCommand c, Line l)
@@ -397,8 +397,9 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         // "Click Send, do it now" has its yes already. Not for passwords, signatures and money.
         if (_now && !Risk.HandsOnly($"{on.Name} {why}")) return;
         if (AskUser?.Invoke(ask, why) != true) throw new LineException(Bad + NotAllowed);
-        // The screen may have changed while the question was open: the yes was for this control only.
-        if (Look() is not { } now || now.Name != on.Name) throw new LineException("stale_target");
+        // The screen may have changed while the question was open: the yes was for this control only. While the question
+        // closes, Windows may not say what is there for a moment: look again before the user is asked a second time.
+        for (var i = 0; Look() is not { } now || now.Name != on.Name; i++) { if (i == 4) throw new LineException("stale_target"); Thread.Sleep(80); }
     }
     public const string NotAllowed = "not allowed by the user";
     static bool Presses(Line l) => l is { Verb: Verb.Click or Verb.Double, Button: not MouseButton.Right };
@@ -442,9 +443,11 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         else if (PressesFocus(l)) GuardPress(c, uia.Focused);
         else if (TypesPress(l)) GuardPress(c, Button);
         else if (l.Verb == Verb.Hold && events.Any(e => e is { Kind: EventKind.ButtonDown, Button: MouseButton.Left })) GuardPress(c, () => Win32.GetCursorPos(out var p) ? uia.At(p.X, p.Y) : null);
-        var on = l is { Verb: Verb.Click, Button: MouseButton.Left } ? Soon(() => uia.Stateful(uia.At(events[0].X, events[0].Y))) : null;
+        var keys = KeysGoTo(l, () => Soon(uia.Focused, 250));
+        var hit = l is { Verb: Verb.Click, Button: MouseButton.Left, Count: 1 } ? Soon(() => uia.At(events[0].X, events[0].Y)) : null;
+        var on = hit is null ? null : Soon(() => uia.Stateful(hit));
         Poster.Drive(events, (x, y) => Allowed(Win32.WindowFromPoint(new POINT { X = (int)Math.Floor(x), Y = (int)Math.Floor(y) })), Allowed);
-        return Changed(Via("hid-events"), on);
+        return Went(Changed(Via("hid-events"), on), l, keys ?? hit);
     }
 
     /// What Windows can say within a moment, or null: a slow app must not hold up the work.
@@ -461,6 +464,37 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         if (on is null) return o;
         Thread.Sleep(90);
         if (Soon(() => uia.StateNow(on)) is { } state) o["element"] = new JsonObject { ["role"] = on.Role, ["title"] = on.Name, ["state"] = state };
+        return o;
+    }
+
+    /// Text that is typed while a button has the keyboard goes nowhere, and the Enter after it presses that button. A model
+    /// that sees "ok" believes it is written. So it hears it before anything happens. The same line once more goes through:
+    /// some pages do listen to keys wherever they are.
+    const string NoField = "no_field";
+    static readonly HashSet<string> TakesNoText = ["button", "link", "tab", "checkbox", "radio", "slider"];
+    string? _lost;
+
+    UiNode? KeysGoTo(Line l, Func<UiNode?> focused)
+    {
+        var types = l.Verb == Verb.Type;
+        if (!types && !PressesFocus(l)) { if (l.Verb != Verb.Move) _lost = null; return null; }
+        var at = focused();
+        var nowhere = at is { Password: false } && TakesNoText.Contains(at.Role);
+        if (nowhere && (types ? l.Text.Trim().Length >= 3 && _lost != l.Text : _lost is not null))
+        {
+            _lost = types ? l.Text : null;
+            throw new LineException($"{NoField}: {Say(at!)} has the keyboard, not a text field, so nothing was {(types ? "typed" : "pressed")}. Click the text field and {(types ? "type it again" : "type the text again")} there");
+        }
+        _lost = null;
+        return at;
+    }
+    static string Say(UiNode n) => n.Name.Trim() is { Length: > 0 } s ? $"the {n.Role} \"{(s.Length > 60 ? s[..60] : s)}\"" : $"a {n.Role}";
+
+    /// Says where the keys went, so that the wrong field is noticed at once.
+    static JsonObject Went(JsonObject o, Line l, UiNode? at)
+    {
+        if (l.Verb == Verb.Click) { if (at is { Password: false, IsField: true } and not { Role: "document" }) o["keys"] = $"{Say(at)} has the cursor now, ready to type"; }
+        else if (at is { Password: false }) o["keys"] = l.Verb == Verb.Type ? $"it went to {Say(at)}" : TakesNoText.Contains(at.Role) ? $"it pressed {Say(at)}" : null;
         return o;
     }
 
@@ -487,12 +521,14 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
             if (l.Verb == Verb.Press && l.Keys.Any(k => Keys.TryVk(k, out var v) && v is 0x5B or 0x5C)) throw new LineException("Windows-key shortcuts need Drive mode");
             if (PressesFocus(l)) GuardPress(c, uia.Focused);
             else if (TypesPress(l)) GuardPress(c, Button);
+            var at = KeysGoTo(l, () => Soon(uia.Focused, 250));
             Poster.Drive(events, (_, _) => false, h => h != 0 && WindowList.OwnerOf(h).Pid == pid);
-            return Via("pid-events");
+            return Went(Via("pid-events"), l, at);
         }
-        if (l.Verb == Verb.Type && _field is { } f && !f.Password && f.Pid == pid && Uia.Append(f, l.Text)) return Via("ax-value");
+        var to = KeysGoTo(l, () => _field ?? _clicked);
+        if (l.Verb == Verb.Type && _field is { } f && !f.Password && f.Pid == pid && Uia.Append(f, l.Text)) return Went(Via("ax-value"), l, f);
         InputPoster.BackgroundKeys(events, _field is { Hwnd: not 0 } w && Win32.IsWindow(w.Hwnd) ? w.Hwnd : InputPoster.FocusIn(top));
-        return Via("pid-events");
+        return Went(Via("pid-events"), l, to);
     }
 
     (uint Pid, nint Top) KeyTarget()
@@ -539,7 +575,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
             if (item is null || Uia.SwitchSelected(item) is null) throw new LineException(Bad + "that is not a list item that can be picked with ctrl in Background; use Drive mode");
             return Changed(Via("ax-press"), item);
         }
-        if (l is { Verb: Verb.Click, Button: MouseButton.Left, Count: 1 } && Click(x, y, pid) is { } via) return via;
+        if (l is { Verb: Verb.Click, Button: MouseButton.Left, Count: 1 } && Click(x, y, pid) is { } via) return Went(via, l, _field);
         if (l.Verb is Verb.Click or Verb.Double) { _clicked = uia.At(x, y); _field = _clicked is { IsField: true } or { Password: true } ? _clicked : null; }
         InputPoster.BackgroundPointer(events, w => WindowList.OwnerOf(Win32.GetAncestor(w, 2)).Pid == pid);
         return Via("pid-events");

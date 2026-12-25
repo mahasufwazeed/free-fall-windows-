@@ -211,6 +211,9 @@ foreach (var other in (string[])["brain: hello", "live-event ", "live-event nons
 Freefall.Tests.Commands.Run(Check);
 if (args is [.., "pc"]) Freefall.Tests.Commands.Pc(Check);
 
+// Memory, long tasks, workflows, Tamil
+Freefall.Tests.Notes.Run(Check);
+
 // How it ended the time before
 var note = Paths.File("running.txt");
 File.WriteAllText(note, "0.0.1");

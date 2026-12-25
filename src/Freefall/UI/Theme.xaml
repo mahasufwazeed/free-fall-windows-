@@ -57,7 +57,7 @@
   <!-- Text entry -->
   <ControlTemplate x:Key="FieldTemplate" TargetType="Control">
     <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6">
-      <Grid><ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" Focusable="False"/>
+      <Grid><ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Focusable="False"/>
         <Border x:Name="line" Height="2" VerticalAlignment="Bottom" Margin="4,0" CornerRadius="1" Background="{DynamicResource Accent}" Opacity="0"/></Grid>
     </Border>
     <ControlTemplate.Triggers>
@@ -67,12 +67,12 @@
   </ControlTemplate>
   <Style TargetType="TextBox">
     <Setter Property="FontFamily" Value="{StaticResource Ui}"/><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="CaretBrush" Value="{DynamicResource Ink}"/>
-    <Setter Property="Background" Value="{DynamicResource Raised}"/><Setter Property="BorderBrush" Value="{DynamicResource Edge}"/><Setter Property="Padding" Value="8,5"/><Setter Property="MinHeight" Value="32"/>
+    <Setter Property="Background" Value="{DynamicResource Raised}"/><Setter Property="BorderBrush" Value="{DynamicResource Edge}"/><Setter Property="Padding" Value="8,5"/><Setter Property="MinHeight" Value="32"/><Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="SelectionBrush" Value="{DynamicResource Accent}"/><Setter Property="Template" Value="{StaticResource FieldTemplate}"/>
   </Style>
   <Style TargetType="PasswordBox">
     <Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="CaretBrush" Value="{DynamicResource Ink}"/><Setter Property="Background" Value="{DynamicResource Raised}"/><Setter Property="BorderBrush" Value="{DynamicResource Edge}"/>
-    <Setter Property="Padding" Value="8,5"/><Setter Property="MinHeight" Value="32"/><Setter Property="Template" Value="{StaticResource FieldTemplate}"/>
+    <Setter Property="Padding" Value="8,5"/><Setter Property="MinHeight" Value="32"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Template" Value="{StaticResource FieldTemplate}"/>
   </Style>
 
   <!-- On and off -->

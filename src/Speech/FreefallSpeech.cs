@@ -27,7 +27,7 @@ using System.Threading.Tasks;
 
 [assembly: AssemblyTitle("Freefall speech helper")]
 [assembly: AssemblyProduct("Freefall for Windows")]
-[assembly: AssemblyVersion("0.4.0.0")]
+[assembly: AssemblyVersion("0.5.0.0")]
 
 static class FreefallSpeech
 {
@@ -478,7 +478,7 @@ sealed class Ear : IDisposable
     readonly List<RecognitionResult> _got = new List<RecognitionResult>();
     Grammar _screen;
     Pipe _pipe;
-    bool _on;
+    bool _on, _sent;
     public event Action<Heard> Caught;
     public event Action<double> Named;
 
@@ -503,11 +503,33 @@ sealed class Ear : IDisposable
             Load("close", new[] { "close", "quit" }, of("name"));
             Load("level", of("level"), Enumerable.Range(0, 21).Select(i => Number(i * 5)).ToArray(), new[] { "percent" });
             Load("page", new[] { "open" }, of("page"), new[] { "settings" });
+            // Names that are not on the screen or not installed. Without them, "press send" becomes "press enter" as soon as
+            // there is no Send button. What it hears stays what was said, and the app or the model deals with it.
+            if (what != Hear.Only)
+            {
+                var press = Start();
+                press.Append(new Choices("click", "click on", "press"));
+                press.Append(new Choices(Buttons));
+                Now(press);
+                _e.LoadGrammar(new Grammar(press) { Name = "else" });
+                var apps = Apps.Except(of("name"), StringComparer.OrdinalIgnoreCase).ToArray();
+                Load("else", of("opener"), apps);
+                Load("else", new[] { "close", "quit" }, apps);
+            }
             if (what != Hear.Only) { var o = Start(); o.AppendWildcard(); _e.LoadGrammar(new Grammar(o) { Name = Other }); }
         }
         _e.SpeechRecognized += (s, r) => Got(r.Result);
         _e.RecognizeCompleted += (s, r) => { _on = false; _over.Set(); };
     }
+
+    static readonly string[] Buttons = ("save|save as|save all|send|send now|send message|reply|reply all|forward|archive|delete|remove|cancel|okay|apply|submit|confirm|continue|next|previous|back|home|search|find|filter|sort|"
+        + "settings|options|preferences|profile|account|menu|more|more options|help|about|share|copy|paste|cut|undo|redo|edit|view|file|insert|format|tools|window|new|new message|new chat|new folder|new file|new document|new window|"
+        + "compose|create|add|add to cart|buy now|cart|checkout|pay|order|sign in|sign out|sign up|log in|log out|login|register|subscribe|follow|like|comment|post|publish|upload|download|install|update|print|export|import|refresh|"
+        + "start|run|record|call|video call|join|leave|accept|decline|reject|allow|block|skip|done|finish|try again|retry|learn more|read more|show more|show all|see all|view all|select all|clear|clear all|reset|restore|duplicate|"
+        + "rename|move|pin|star|bookmark|favorites|history|downloads|notifications|messages|inbox|drafts|sent|spam|trash|contacts|calendar|photos|documents|name|password|email|username|address|phone|date|title|subject|description|"
+        + "language|privacy|security|general|advanced|details|summary|overview|dashboard|reports|users|projects|tasks|maps|directions|translate|attach|attach file|camera|microphone").Split('|');
+    static readonly string[] Apps = ("notepad|chrome|google chrome|edge|microsoft edge|firefox|whatsapp|telegram|signal|discord|slack|teams|zoom|skype|outlook|gmail|word|excel|powerpoint|onenote|spotify|youtube|netflix|instagram|facebook|twitter|"
+        + "calculator|calendar|camera|photos|paint|file explorer|settings|task manager|terminal|visual studio|visual studio code|steam|photoshop|google maps|google drive|dropbox|downloads|documents|pictures|music|desktop").Split('|');
 
     /// The name, alone or with anything after it, against everything else and against words that sound close to it.
     void Listen()
@@ -557,6 +579,7 @@ sealed class Ear : IDisposable
     public void Start(string[] names)
     {
         if (_on || _pipe == null) return;
+        _sent = names != null && names.Any(n => n.StartsWith("sent", StringComparison.OrdinalIgnoreCase));
         if (_screen != null) { _e.UnloadGrammar(_screen); _screen = null; }
         if (names != null && names.Length > 0)
         {
@@ -606,7 +629,10 @@ sealed class Ear : IDisposable
             // Several in one breath are mostly talk that was cut into pieces. "Do it now" may follow after a pause.
             if (_got.Count == 0 || _got.Count > 2 || (_got.Count == 2 && _got[1].Text != "do it now")) return new Heard("", 0);
             var text = string.Join(", then ", _got.Select(r => r.Text));
-var pause = 0.5 * (_got.Count - 1) + (text.Contains("free") ? 0.7 : 0);
+            // "Send" is heard as "sent", or as "enter" when "sent" is not in the list. Nobody presses a folder: "press" means
+            // Send, which asks before it sends. "Click sent" is the folder when there is one on the screen.
+            text = System.Text.RegularExpressions.Regex.Replace(text, _sent ? "\\b(press) sent\\b" : "\\b(press|click|click on) sent\\b", "$1 send", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var pause = 0.5 * (_got.Count - 1) + (text.Contains("free") ? 0.7 : 0);
             if (_got.Sum(r => r.Audio == null ? 0 : r.Audio.Duration.TotalSeconds) < span * 0.85 - (pause > 0 ? 0.4 : 0) || span > 0.7 + 0.3 * Syllables(text) + pause) return new Heard("", 0);
             return new Heard(text, _got.Min(r => Sure(r)), _got.Min(r => Weakest(r)));
         }
