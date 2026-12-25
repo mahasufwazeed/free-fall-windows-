@@ -144,46 +144,44 @@ public sealed partial class AppState
     bool TryOwn(string text, bool spoken)
     {
         if (Confirming is not null) return false;
-        var ta = Tamil.Is(text);
-        string L(string english, string tamil) => ta ? tamil : english;
         if (GoesOn(text) is { } sure)
         {
             if (Question is not null) return false; // the answer to the question
             if (Task is { Ended: null }) { if (!sure) return false; Say(Status, "Still at it", 2); return true; }
             if (Unfinished.Latest is { } u && (sure || DateTime.UtcNow - u.At < TimeSpan.FromHours(12))) { Log.Write("goes on with an unfinished task"); GoOn(u, null, spoken); return true; }
             if (!sure) return false;
-            Reply(L("There is no unfinished task.", "பாதியில் நின்ற வேலை எதுவும் இல்லை."));
+            Reply("There is no unfinished task.");
             return true;
         }
-        if (WorkflowTalk.Parse(text, Workflows.Named) is { } w && Wanted(w, ta)) return true;
+        if (WorkflowTalk.Parse(text, Workflows.Named) is { } w && Wanted(w)) return true;
         if (MemoryTalk.Parse(text) is not { } m) return false;
-        if (m.What == MemoryTalk.Wish.Did) { Reply(Did(m.About, ta)); return true; }
+        if (m.What == MemoryTalk.Wish.Did) { Reply(Did(m.About)); return true; }
         var found = m.What is MemoryTalk.Wish.Ask or MemoryTalk.Wish.Forget && m.About.Length > 0 && m.About.ToLowerInvariant() is not ("me" or "என்னை" or "என்ன") ? Memory.Find(m.About, 6, strict: true) : null;
         // "What do you know about Sydney" is a question for the model, unless the user told Freefall about Sydney.
         if (m.What == MemoryTalk.Wish.Ask && found is { Count: 0 }) return false;
         if (!S.MemoryOn)
         {
             if (m.What != MemoryTalk.Wish.Tell && !Memory.IsEmpty) { }
-            else { Reply(L("Memory is off, so I cannot keep that. You can turn it on in Settings > Memory.", "மெமரி ஆஃப்ல இருக்கு, அதனால் இதை வைத்துக்கொள்ள முடியாது. Settings > Memory-ல் ஆன் பண்ணலாம்."), L("Memory is off", "மெமரி ஆஃப்")); return true; }
+            else { Reply("Memory is off, so I cannot keep that. You can turn it on in Settings > Memory.", "Memory is off"); return true; }
         }
         switch (m.What)
         {
             case MemoryTalk.Wish.Tell:
                 var kept = Memory.Tell(m.About);
                 if (kept is not null) { TellMemory(); Changed(nameof(Memory)); }
-                Reply(kept is null ? L("I do not keep passwords, codes or keys.", "பாஸ்வேர்ட், கோட், கீ எதையும் நான் வைத்துக்கொள்ள மாட்டேன்.") : L($"I will remember: {kept.Text}", $"ஞாபகம் வைத்துக்கொள்கிறேன்: {kept.Text}"), kept is null ? null : L("I will remember that", "ஞாபகம் வைத்துக்கொண்டேன்"));
+                Reply(kept is null ? "I do not keep passwords, codes or keys." : $"I will remember: {kept.Text}", kept is null ? null : "I will remember that");
                 return true;
             case MemoryTalk.Wish.Ask:
                 var list = found ?? [.. Memory.Facts.Take(12)];
-                Reply(list.Count == 0 ? L("Nothing yet. Say “remember that …” and I will keep it.", "இன்னும் எதுவும் இல்லை. “… ஞாபகம் வை” என்று சொல்லுங்கள்.")
-                    : L("This is what I remember:", "எனக்கு ஞாபகம் இருப்பது:") + "\n" + string.Join("\n", list.Select(n => "•  " + n.Text + (n.Result is { } x ? $" → {x}" : ""))));
+                Reply(list.Count == 0 ? "Nothing yet. Say “remember that …” and I will keep it."
+                    : "This is what I remember:" + "\n" + string.Join("\n", list.Select(n => "•  " + n.Text + (n.Result is { } x ? $" → {x}" : ""))));
                 return true;
             case MemoryTalk.Wish.Forget:
-                if (found is not { Count: > 0 }) { Reply(L("I remember nothing about that.", "அதைப் பற்றி எனக்கு எதுவும் ஞாபகம் இல்லை.")); return true; }
-                _ = ForgetAsked(found, L("Forgotten", "மறந்துவிட்டேன்"));
+                if (found is not { Count: > 0 }) { Reply("I remember nothing about that."); return true; }
+                _ = ForgetAsked(found, "Forgotten");
                 return true;
             default:
-                _ = ForgetAsked(null, L("Everything is forgotten", "எல்லாவற்றையும் மறந்துவிட்டேன்"));
+                _ = ForgetAsked(null, "Everything is forgotten");
                 return true;
         }
     }
@@ -211,13 +209,13 @@ public sealed partial class AppState
     }
 
     /// From the history, which is there with the memory off, too.
-    string Did(string when, bool ta)
+    string Did(string when)
     {
         var today = DateTime.Now.Date;
         var (from, to) = when switch { "yesterday" => (today.AddDays(-1), today), "week" => (today.AddDays(-6), today.AddDays(1)), "today" => (today, today.AddDays(1)), _ => (DateTime.MinValue, today.AddDays(1)) };
         var l = History.Tasks.Where(t => t.Started.ToLocalTime() is var a && a >= from && a < to).ToList();
-        if (l.Count == 0) return ta ? "எதுவும் இல்லை." : "Nothing.";
-        return string.Join("\n", l.Take(12).Select(t => $"{(t.Landed ? "✓" : "✕")}  {t.Started.ToLocalTime().ToString(t.Started.ToLocalTime().Date == today ? "HH:mm" : "ddd HH:mm")}  {t.Title}")) + (l.Count > 12 ? $"\n… {(ta ? "மேலும்" : "and")} {l.Count - 12}{(ta ? "" : " more")}" : "");
+        if (l.Count == 0) return "Nothing.";
+        return string.Join("\n", l.Take(12).Select(t => $"{(t.Landed ? "✓" : "✕")}  {t.Started.ToLocalTime().ToString(t.Started.ToLocalTime().Date == today ? "HH:mm" : "ddd HH:mm")}  {t.Title}")) + (l.Count > 12 ? $"\n… and {l.Count - 12} more" : "");
     }
 
     /// "Continue": true when it can only mean the task, false when it could also mean the music. Null: something else.

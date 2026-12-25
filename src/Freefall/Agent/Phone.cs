@@ -1,0 +1,160 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Freefall.Core;
+using Freefall.Native;
+
+namespace Freefall.Agent;
+
+/// The user's phone. What comes from there is treated as if it had been said at the PC: the same commands, the same model,
+/// the same questions before anything risky. The phone sees what the panel shows.
+public sealed partial class AppState
+{
+    PhoneHost? _phones;
+    public PhoneHost Phones => _phones ??= NewPhones();
+    volatile string _phoneState = "";
+    string _phoneKey = "";
+    /// The request that runs came from the phone, so nobody may be at the PC.
+    bool _viaPhone, _phoneSpeaks;
+    string? _phoneNote;
+    long _phoneLook;
+
+    PhoneHost NewPhones()
+    {
+        var p = new PhoneHost(Environment.MachineName, () => _phoneState);
+        p.Wants += (d, said) => { var m = said.Clone(); On(() => FromPhone(d, m)); };
+        var asked = false;
+        p.Changed += () => On(() =>
+        {
+            // Somebody scanned the code: the question is on that page.
+            if (p.Pairing == PhoneHost.Pair.Asking && !asked) SettingsWanted?.Invoke("Phone");
+            asked = p.Pairing == PhoneHost.Pair.Asking;
+            Changed(nameof(Phones), nameof(Indicator)); KeepAwake(); TellPhones(true);
+        });
+        return p;
+    }
+
+    /// The settings changed, or Freefall just started.
+    public void UsePhones()
+    {
+        if (_phones is null && !(S.PhoneOn && S.Phones.Count > 0)) return;
+        Phones.Use(S.Phones, S.PhoneOn, S.PhoneRelay);
+        KeepAwake();
+    }
+    void WatchPhones()
+    {
+        Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) => { if (e.Mode == Microsoft.Win32.PowerModes.Resume) _phones?.Again(); };
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += (_, _) => _phones?.Again();
+        UsePhones();
+    }
+
+    public PhoneDevice? AllowPhone(bool yes)
+    {
+        var d = Phones.Allow(yes);
+        Log.Write($"phone: {(d is not null ? "connected a new one" : "not allowed")}");
+        if (d is null) return null;
+        S.PhoneOn = true;
+        S.Phones.Add(d);
+        S.Save();
+        KeepAwake();
+        return d;
+    }
+    public void RemovePhone(PhoneDevice d)
+    {
+        Phones.Remove(d);
+        S.Phones.RemoveAll(x => x.Id == d.Id);
+        S.Save();
+        Log.Write("phone: removed");
+        UsePhones();
+    }
+
+    void FromPhone(PhoneDevice d, JsonElement m)
+    {
+        if (!S.PhoneOn || !S.Phones.Any(x => x.Id == d.Id)) return;
+        switch (m.Text("t"))
+        {
+            case "do":
+                var text = m.Text("text");
+                if (text.Length > 4000) text = text[..4000];
+                if (text.Trim().Length == 0) return;
+                Log.Write($"phone: asked for something ({text.Length} characters)"); // never the words
+                _phoneNote = null;
+                if (_locked && !OnlyThePc(text)) { _phoneNote = "The PC is locked. Unlock it first: nobody can click on a locked screen, not even Freefall."; break; }
+                if (Mode == Mode.Guide) { _phoneNote = "Freefall is in Guide mode on the PC: it only shows, and never clicks. Switch to Drive or Background there."; }
+                _phoneSpeaks = true;
+                try { Submit(text, m.TryGetProperty("spoken", out var s) && s.ValueKind == JsonValueKind.True); }
+                finally { _phoneSpeaks = false; }
+                break;
+            case "answer" when Confirming is { } c && c.Id == m.Text("q"): AnswerConfirm(m.TryGetProperty("yes", out var y) && y.ValueKind == JsonValueKind.True, "you, on the phone"); break;
+            case "stop": StopAll("you stopped it on the phone"); break;
+            case "clear": if (!IsBusy) DismissAnswer(); _phoneNote = null; break;
+            case "screen": _ = ShowPhone(d); break;
+            case "leave": RemovePhone(d); return;
+        }
+        TellPhones(true);
+    }
+
+    /// Volume, music, the battery: that works while the screen is locked, too.
+    bool OnlyThePc(string text) => Commandable && Quick.Parse(text, Quick_Around()) is { Count: > 0 } all && all.All(q => q.System || q.What is Do.Yes or Do.No or Do.Stop);
+
+    async System.Threading.Tasks.Task ShowPhone(PhoneDevice d)
+    {
+        void No(string why) => Phones.Post(d, new() { ["t"] = "noscreen", ["why"] = why });
+        if (!S.PhoneSees) { No("Showing the screen is switched off on the PC, in Settings > Phone."); return; }
+        if (_locked) { No("The PC is locked."); return; }
+        if (_session is not { Open: true } s) { No("The brain on the PC is not running yet."); return; }
+        try { var jpeg = await System.Threading.Tasks.Task.Run(s.Picture); Log.Write($"phone: looked at the screen ({jpeg.Length / 1024} KB)"); Phones.Picture(d, jpeg); }
+        catch (Exception e) when (e is CaptureException or COMException or System.ComponentModel.Win32Exception or UiaException or InvalidOperationException) { No(e is CaptureException ? e.Message : "Windows did not allow a picture right now."); }
+    }
+
+    /// How long a question waits. Over the phone it has to travel, and the user has to look.
+    double Patience(double seconds) => Math.Clamp(Math.Min(seconds, _viaPhone && _phones?.AnyHere == true ? 60 : S.Countdown), 1, 60);
+
+    static string Cut(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";
+    static JsonArray Rows(IEnumerable<StepView> steps) => new([.. steps.Select(s => (JsonNode)new JsonObject { ["text"] = Cut(s.Text, 200), ["state"] = s.State, ["time"] = Cut(s.Time, 80) })]);
+
+    /// Called with every tick: the phones hear of a change within a fifth of a second.
+    void TellPhones(bool now = false)
+    {
+        if (_phones is not { } p) return;
+        if (Environment.TickCount64 - _phoneLook > 1000) { _phoneLook = Environment.TickCount64; p.Look(); }
+        if (!p.AnyHere && _phoneState.Length > 0 && !now) return;
+        var needs = NeedsConsent ? $"Freefall asks on the PC whether {Disclosure.List(AskedRecipients)} may get your screen. Answer it there once." : !S.Onboarded ? "Finish the first steps of Freefall on the PC." : Link == Link.Problem ? Problem : null;
+        var o = new JsonObject
+        {
+            ["t"] = "state", ["pc"] = Environment.MachineName, ["version"] = Log.AppVersion, ["mode"] = Mode.Title(), ["status"] = Status.ToString().ToLowerInvariant(), ["line"] = Pill ?? StatusText,
+            ["busy"] = IsBusy, ["locked"] = _locked, ["ready"] = Link == Link.Connected, ["note"] = _phoneNote ?? needs, ["sees"] = S.PhoneSees,
+        };
+        if (Task is { } t)
+        {
+            o["task"] = new JsonObject { ["id"] = t.Id, ["title"] = Cut(t.Title, 600), ["ended"] = t.Ended is not null, ["landed"] = t.Landed, ["problem"] = t.Problem };
+            o["steps"] = Rows(Steps.TakeLast(25));
+            o["plan"] = Rows(Plan);
+        }
+        if (Answer is { } a) o["answer"] = Cut(a, 12_000);
+        if (Trouble is { } w) o["trouble"] = Cut(w, 1500);
+        if (Question is { } q) o["asks"] = Cut(q.Summary, 1500);
+        if (Left is { } l) o["left"] = Cut(l.Title, 200);
+        if (Confirming is { } c) o["question"] = new JsonObject { ["id"] = c.Id, ["ask"] = Cut(c.Summary, 800), ["why"] = Cut(c.Why, 400), ["hands"] = c.HandsOnly };
+        var key = o.ToJsonString();
+        if (key == _phoneKey && !now) return;
+        _phoneKey = key;
+        // What runs on by itself is no news: the phone counts on from here.
+        if (Task is { } r) o["task"]!["seconds"] = Math.Round(r.Seconds, 1);
+        if (Confirming is not null) o["question"]!["left"] = _confirmFor == Confirming.At ? ConfirmLeft : (int)Confirming.Seconds; // the clock starts with the next tick
+        _phoneState = o.ToJsonString();
+        p.Tell();
+    }
+
+    [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
+    bool _awake;
+    /// A PC that sleeps hears nothing. Runs on the UI thread: Windows ties the wish to the thread that has it.
+    void KeepAwake()
+    {
+        var on = S.PhoneOn && S.PhoneAwake && S.Phones.Count > 0;
+        if (on == _awake) return;
+        _awake = on;
+        SetThreadExecutionState(0x80000000 | (on ? 0x1u | 0x2u : 0)); // the system and the display: a dark display often locks the PC
+        Log.Write($"phone: the PC {(on ? "stays awake" : "may sleep again")}");
+    }
+}

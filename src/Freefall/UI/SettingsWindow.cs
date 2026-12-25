@@ -13,7 +13,7 @@ namespace Freefall.UI;
 public sealed partial class SettingsWindow : Window
 {
     static readonly (string Name, string Icon)[] Pages =
-        [("General", "\uE713"), ("Voice", "\uE720"), ("Models", "\uE99A"), ("Workflows", "\uE8FD"), ("Memory", "\uE8F1"), ("Safety", "\uEA18"), ("Shortcuts", "\uE765"), ("Privacy", "\uE72E"), ("About", "\uE946")];
+        [("General", "\uE713"), ("Voice", "\uE720"), ("Models", "\uE99A"), ("Workflows", "\uE8FD"), ("Memory", "\uE8F1"), ("Phone", "\uE8EA"), ("Safety", "\uEA18"), ("Shortcuts", "\uE765"), ("Privacy", "\uE72E"), ("About", "\uE946")];
     static SettingsWindow? _open;
     readonly AppState _app;
     readonly ListBox _nav = new() { Background = Brushes.Transparent, BorderThickness = new(0), Margin = new(10, 12, 10, 10) };
@@ -70,6 +70,7 @@ public sealed partial class SettingsWindow : Window
             case "Models": Models(); break;
             case "Workflows": Flows(); break;
             case "Memory": MemoryPage(); break;
+            case "Phone": PhonePage(); break;
             case "Safety": Safety(); break;
             case "Shortcuts": Shortcuts(); break;
             case "Privacy": Privacy(); break;

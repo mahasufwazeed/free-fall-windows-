@@ -86,6 +86,13 @@ public sealed class Settings
     public string LiveSpec { get; set; } = "gemini-live:gemini-live-1";
     public bool LiveSpeaks { get; set; } = true;
     public bool Headphones { get; set; }
+    /// The user's phones may ask for things. Off until one is connected.
+    public bool PhoneOn { get; set; }
+    public List<Native.PhoneDevice> Phones { get; set; } = [];
+    /// Another relay than the usual two: "host:port", several with commas.
+    public string PhoneRelay { get; set; } = "";
+    public bool PhoneSees { get; set; } = true;
+    public bool PhoneAwake { get; set; }
 
     [JsonIgnore] public string Model
     {
@@ -113,6 +120,7 @@ public sealed class Settings
                 s.Countdown = Math.Clamp(s.Countdown, 1, 30);
                 s.TaskMinutes = Math.Clamp(s.TaskMinutes, 5, 120);
                 s.Models ??= [];
+                s.Phones ??= [];
                 return s;
             }
         }

@@ -1,0 +1,317 @@
+// The line to the phone: encryption, the QR code, a relay of our own to test with, and a phone made of code.
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Freefall.Core;
+using Freefall.Native;
+
+namespace Freefall.Tests;
+
+/// Just enough of an MQTT relay: who listens to a topic gets what is posted there.
+sealed class FakeRelay : IDisposable
+{
+    readonly TcpListener _in;
+    readonly List<(TcpClient C, HashSet<string> Topics)> _all = [];
+    /// Everything that went through, as a curious relay would see it.
+    public readonly List<(string Topic, byte[] Body)> Seen = [];
+    public readonly string Address;
+    public volatile bool Deaf;
+    public int Joined;
+    public int Clients { get { lock (_all) return _all.Count; } }
+
+    public FakeRelay(int port = 0)
+    {
+        _in = new(IPAddress.Loopback, port);
+        _in.Start();
+        Address = $"tcp://127.0.0.1:{((IPEndPoint)_in.LocalEndpoint).Port}";
+        _ = Task.Run(async () => { try { while (true) { var c = await _in.AcceptTcpClientAsync(); _ = Task.Run(() => Serve(c)); } } catch (Exception e) when (e is SocketException or ObjectDisposedException) { } });
+    }
+
+    void Serve(TcpClient c)
+    {
+        var me = (C: c, Topics: new HashSet<string>());
+        try
+        {
+            using var _ = c;
+            var s = c.GetStream();
+            byte[] Take(int n) { var b = new byte[n]; s.ReadExactly(b); return b; }
+            while (true)
+            {
+                var kind = Take(1)[0];
+                var n = 0;
+                for (var shift = 0; ; shift += 7) { var d = Take(1)[0]; n |= (d & 127) << shift; if (d < 128) break; }
+                var body = Take(n);
+                switch (kind >> 4)
+                {
+                    case 1: lock (_all) { _all.Add(me); Joined++; s.Write([0x20, 2, 0, 0]); } break;
+                    case 3: var (topic, rest) = Split(body, 0); Post(topic, rest, kind); break;
+                    case 8: lock (_all) { me.Topics.Add(Split(body, 2).Item1); s.Write([0x90, 3, body[0], body[1], 0]); } break;
+                    case 10: lock (_all) { me.Topics.Remove(Split(body, 2).Item1); s.Write([0xB0, 2, body[0], body[1]]); } break;
+                    case 12: if (!Deaf) lock (_all) s.Write([0xD0, 0]); break;
+                    case 14: return;
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException) { }
+        finally { lock (_all) _all.Remove(me); }
+    }
+    static (string, byte[]) Split(byte[] b, int at) { var n = b[at] << 8 | b[at + 1]; return (Encoding.UTF8.GetString(b, at + 2, n), b[(at + 2 + n)..]); }
+
+    public void Post(string topic, byte[] body, byte kind = 0x30)
+    {
+        lock (_all)
+        {
+            Seen.Add((topic, body));
+            if (Deaf) return;
+            var t = Encoding.UTF8.GetBytes(topic);
+            byte[] all = [(byte)(t.Length >> 8), (byte)t.Length, .. t, .. body];
+            var head = new List<byte> { kind };
+            for (var n = all.Length; ;) { var d = n % 128; n /= 128; head.Add((byte)(n > 0 ? d | 128 : d)); if (n == 0) break; }
+            foreach (var (c, topics) in _all) if (topics.Contains(topic)) try { c.GetStream().Write([.. head, .. all]); } catch (Exception e) when (e is IOException or InvalidOperationException) { }
+        }
+    }
+    /// The line breaks for everybody.
+    public void Break() { lock (_all) foreach (var (c, _) in _all) c.Close(); }
+    public void Dispose() { _in.Stop(); Break(); }
+}
+
+/// The phone's side, as the Android app does it.
+sealed class CodePhone : IDisposable
+{
+    readonly Relay _relay;
+    readonly byte[] _secret;
+    readonly ECDiffieHellman _key;
+    readonly byte[] _hello;
+    public PhoneSession? Session;
+    public readonly List<JsonElement> Got = [];
+    public readonly List<byte[]> Pictures = [];
+    public string Out => "freefall/" + PhoneCrypto.Topic(_secret, "pc");
+
+    public CodePhone(string relay, byte[] secret, string name)
+    {
+        _secret = secret;
+        (_hello, _key) = PhoneCrypto.SayHello(secret, JsonSerializer.SerializeToUtf8Bytes(new { name }));
+        _relay = new(RelayAddress.Read(relay)!);
+        _relay.Listen(["freefall/" + PhoneCrypto.Topic(secret, "phone")]);
+        _relay.Got += (_, b) =>
+        {
+            if (b[0] == PhoneCrypto.Welcome) { if (Session is null && PhoneCrypto.Welcomed(_secret, _key, b) is { } w) Session = w.Session; return; }
+            if (Session?.Unpack(b) is not { } plain) return;
+            lock (Got) if (plain[0] == 1) Pictures.Add(plain[1..]); else Got.Add(JsonDocument.Parse(plain.AsMemory(1)).RootElement.Clone());
+        };
+    }
+    public static bool Until(Func<bool> f, double seconds = 4) { var end = Environment.TickCount64 + seconds * 1000; while (!f()) { if (Environment.TickCount64 > end) return false; Thread.Sleep(15); } return true; }
+    public bool Join(double seconds = 4)
+    {
+        if (!Until(() => _relay.Up, seconds)) return false;
+        Thread.Sleep(60);
+        _relay.Send(Out, _hello);
+        if (!Until(() => Session is not null, seconds)) return false;
+        Ping();
+        return true;
+    }
+    public void Ping() => Say(new() { ["t"] = "ping" });
+    public byte[] Say(JsonObject o) { var p = Session!.Pack([0, .. Encoding.UTF8.GetBytes(o.ToJsonString())]); _relay.Send(Out, p); return p; }
+    public string Do(string text, bool spoken = true) { var id = Guid.NewGuid().ToString("N"); Say(new() { ["t"] = "do", ["id"] = id, ["text"] = text, ["spoken"] = spoken }); return id; }
+    public JsonElement? Last(string t) { lock (Got) return Got.Where(g => g.Text("t") == t).Select(g => (JsonElement?)g).LastOrDefault(); }
+    public void Dispose() => _relay.Dispose();
+}
+
+static class Phones
+{
+    /// `qr <text> <file>`: the code as a picture of 0 and 1, for another program to read.
+    public static int Code(string text, string file)
+    {
+        var q = Qr.Make(text);
+        var n = q.GetLength(0);
+        File.WriteAllLines(file, Enumerable.Range(0, n).Select(y => string.Concat(Enumerable.Range(0, n).Select(x => q[y, x] ? '1' : '0'))));
+        return 0;
+    }
+    /// `relay <port>`: runs until it is stopped.
+    public static int Serve(int port) { using var r = new FakeRelay(port); Console.WriteLine($"relay {r.Address}"); Thread.Sleep(Timeout.Infinite); return 0; }
+
+    /// `host [relays] [picture.jpg]`: a PC without a Freefall, to try the Android app with. It allows every phone and plays
+    /// what a PC would say: a task with steps, a question before "delete", an answer. "Remove this phone" does that.
+    public static int Host(string relays, string? picture)
+    {
+        var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "0.6.0", ["mode"] = "Drive", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
+        var gate = new Lock();
+        var askedAt = 0L;
+        string Now() { lock (gate) { if (state["question"] is JsonObject q) q["left"] = Math.Max(0, 60 - (int)((Environment.TickCount64 - askedAt) / 1000)); return state.ToJsonString(); } }
+        // It knows its phone after a restart, like the real one.
+        const string known = "host-phone.json";
+        using var host = new PhoneHost("TEST-PC", Now) { Keep = (d, s) => { File.WriteAllText(known, JsonSerializer.Serialize(d)); return KeyVault.Save($"phone-{d.Id}", Convert.ToBase64String(s)); } };
+        var old = File.Exists(known) ? JsonSerializer.Deserialize<PhoneDevice>(File.ReadAllText(known)) : null;
+        void Set(Action<JsonObject> f) { lock (gate) f(state); host.Tell(); }
+        void Log(string s) => Console.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {s}");
+        var answer = new System.Collections.Concurrent.BlockingCollection<bool>();
+        var stop = false;
+        static JsonArray Steps(params (string, string)[] s) => new([.. s.Select(x => (JsonNode)new JsonObject { ["text"] = x.Item1, ["state"] = x.Item2, ["time"] = x.Item2 == "done" ? "0.8 s" : "" })]);
+        void Play(string text)
+        {
+            stop = false;
+            var task = new JsonObject { ["id"] = Guid.NewGuid().ToString("N"), ["title"] = text, ["ended"] = false, ["landed"] = false, ["seconds"] = 0 };
+            Set(s => { s["busy"] = true; s["line"] = "Thinking"; s["task"] = task; s["steps"] = Steps(); s["answer"] = null; s.Remove("question"); });
+            Thread.Sleep(1200);
+            Set(s => { s["line"] = "Working"; s["steps"] = Steps(("Open Chrome", "done"), ("Type 18 characters", "active")); });
+            Thread.Sleep(1500);
+            var ok = true;
+            if (text.Contains("delete", StringComparison.OrdinalIgnoreCase) || text.Contains("send", StringComparison.OrdinalIgnoreCase))
+            {
+                while (answer.TryTake(out _)) { }
+                askedAt = Environment.TickCount64;
+                Set(s => { s["line"] = "Waiting for you"; s["question"] = new JsonObject { ["id"] = "q" + Guid.NewGuid().ToString("N")[..6], ["ask"] = "Press “Delete account”?", ["why"] = "This cannot be undone.", ["hands"] = false, ["left"] = 60 }; });
+                Log("asks");
+                ok = answer.TryTake(out var yes, 60_000) && yes;
+                Log($"answered {ok}");
+                Set(s => s.Remove("question"));
+            }
+            for (var i = 0; i < (text.Contains("long") ? 40 : 3) && !stop; i++) Thread.Sleep(500);
+            Set(s => { s["busy"] = false; s["line"] = ok && !stop ? "Done" : "Stopped"; var t = task.DeepClone(); t["ended"] = true; t["landed"] = ok && !stop; if (!ok || stop) t["problem"] = "Stopped by you"; s["task"] = t; s["steps"] = Steps(("Open Chrome", "done"), ("Type 18 characters", ok ? "done" : "failed")); if (ok && !stop) s["answer"] = "There are 3 trains to Madurai tonight. The first one leaves at 20:40."; });
+            Log($"over, landed {ok && !stop}");
+        }
+        host.Wants += (d, m) =>
+        {
+            Log($"wants {m.GetRawText()}");
+            var text = m.Text("text");
+            switch (m.Text("t"))
+            {
+                case "do" when text.Contains("remove this phone", StringComparison.OrdinalIgnoreCase): KeyVault.Delete($"phone-{d.Id}"); File.Delete(known); host.Remove(d); break;
+                case "do": _ = Task.Run(() => Play(text)); break;
+                case "answer": answer.Add(m.GetProperty("yes").GetBoolean()); break;
+                case "stop": stop = true; answer.Add(false); break;
+                case "leave": KeyVault.Delete($"phone-{d.Id}"); File.Delete(known); host.Remove(d); break;
+                case "clear": Set(s => { s.Remove("task"); s.Remove("answer"); s.Remove("steps"); s["line"] = "Ready"; }); break;
+                case "screen": if (picture is not null) host.Picture(d, File.ReadAllBytes(picture)); else host.Post(d, new() { ["t"] = "noscreen", ["why"] = "There is no picture here." }); break;
+            }
+        };
+        var was = "";
+        host.Changed += () => { var now = $"{host.Pairing} {host.AskingName} {host.AskingDigits} here {host.AnyHere} [{string.Join(", ", host.Lines.Select(l => $"{l.Name} {(l.Up ? "up" : l.Trouble)}"))}]"; if (now != was) Log(was = now); };
+        if (old is not null) { host.Use([old], true, relays); Log($"knows {old.Name}"); } else Console.WriteLine($"CODE {host.StartPairing(relays)}");
+        while (true)
+        {
+            Thread.Sleep(500);
+            host.Look();
+            if (host.Pairing == PhoneHost.Pair.Asking) { Thread.Sleep(4000); Log($"allowed {host.Allow(true)?.Name}"); }
+        }
+    }
+
+    public static void Run(Action<string, bool, object?> check)
+    {
+        void Check(string name, bool ok, object? got = null) => check("phone: " + name, ok, got);
+        byte[] secret = RandomNumberGenerator.GetBytes(32), other = RandomNumberGenerator.GetBytes(32);
+
+        // Encryption
+        var (hello, key) = PhoneCrypto.SayHello(secret, "me"u8.ToArray());
+        var a = PhoneCrypto.Answer(secret, hello, "pc"u8.ToArray())!.Value;
+        var w = PhoneCrypto.Welcomed(secret, key, a.Packet);
+        Check("both get the same session", w is { } x && x.Session.Id.SequenceEqual(a.Session.Id) && Encoding.UTF8.GetString(a.About) == "me" && Encoding.UTF8.GetString(x.About) == "pc");
+        Check("both show the same digits", PhoneHost.Digits(a.Session) == PhoneHost.Digits(w!.Value.Session) && PhoneHost.Digits(a.Session).Length == 4);
+        var (phone, pc) = (w!.Value.Session, a.Session);
+        var one = phone.Pack("click the button"u8);
+        Check("what one says the other reads", pc.Unpack(one) is { } p1 && Encoding.UTF8.GetString(p1) == "click the button");
+        Check("nothing can be read on the way", !Encoding.UTF8.GetString(one).Contains("click"));
+        Check("a copy does not open", pc.Unpack(one) is null);
+        Check("nor when it is sent back", phone.Unpack(phone.Pack("x"u8)) is null);
+        var two = phone.Pack("two"u8);
+        foreach (var i in (int[])[0, 3, 12, 18, two.Length - 1]) { var bad = (byte[])two.Clone(); bad[i] ^= 1; Check($"one changed bit at {i} and it does not open", pc.Unpack(bad) is null); }
+        Check("and the real one still does", pc.Unpack(two) is not null);
+        var many = Enumerable.Range(0, 70).Select(i => phone.Pack([(byte)i])).ToList();
+        Check("out of order is fine", pc.Unpack(many[5]) is not null && pc.Unpack(many[2]) is not null && pc.Unpack(many[2]) is null && pc.Unpack(many[69]) is not null && pc.Unpack(many[60]) is not null);
+        Check("too old is not", pc.Unpack(many[3]) is null && pc.Unpack(many[5]) is null);
+        Check("another secret gets no answer", PhoneCrypto.Answer(other, hello, []) is null && PhoneCrypto.Welcomed(other, key, a.Packet) is null);
+        var again = PhoneCrypto.Answer(secret, hello, "pc"u8.ToArray())!.Value;
+        Check("a recorded hello leads nowhere: another key every time", again.Session.Unpack(phone.Pack("x"u8)) is null && !again.Session.Id.SequenceEqual(pc.Id));
+        var broken = (byte[])hello.Clone();
+        broken[10] ^= 1;
+        Check("a broken hello is no hello", PhoneCrypto.Answer(secret, broken, []) is null && PhoneCrypto.Answer(secret, hello[..40], []) is null && PhoneCrypto.Answer(secret, new byte[300], []) is null);
+        Check("two topics that say nothing", PhoneCrypto.Topic(secret, "pc") != PhoneCrypto.Topic(secret, "phone") && PhoneCrypto.Topic(secret, "pc").Length == 32);
+
+        byte[] known = [.. Enumerable.Range(0, 32).Select(i => (byte)i)];
+        Check("the Android app listens in the same places", PhoneCrypto.Topic(known, "pc") == "6bf05ac20326c3192aeae4bc47eb1365" && PhoneCrypto.Topic(known, "phone") == "6be281be44885f9a7603a69ece173c7b"); // the same two are in LinkTest.kt
+
+        // The code and the addresses
+        var code = new PairCode(secret, "Büro PC", "").ToString();
+        Check("the code", code.StartsWith("freefall://pair?s=") && PairCode.Bytes(code.Split("s=")[1].Split('&')[0])!.SequenceEqual(secret) && code.EndsWith("&n=B%C3%BCro%20PC"), code);
+        var q = Qr.Make("freefall://pair?s=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8&n=TEST-PC");
+        var bits = Convert.ToHexStringLower(SHA256.HashData([.. q.Cast<bool>().Select(b => (byte)(b ? 1 : 0))]))[..16];
+        Check("the QR code is the one that another program could read", q.GetLength(0) == 37 && bits == KnownCode, $"{q.GetLength(0)} {bits}");
+        Check("the usual relays", RelayAddress.All("") is [{ Tls: true, Port: 8883 }, { Tls: true }]);
+        Check("an own relay", RelayAddress.Read("me:p%40ss@relay.example.com") is { User: "me", Password: "p@ss", Port: 8883, Tls: true } own && !own.ToString().Contains("ss"));
+        Check("at home", RelayAddress.Read("tcp://192.168.1.5") is { Tls: false, Port: 1883 } && RelayAddress.Read("a b") is null && RelayAddress.Read("host:99999") is null && RelayAddress.Read("") is null);
+
+        // A phone is connected, and used
+        using var r1 = new FakeRelay();
+        using var r2 = new FakeRelay();
+        var relays = $"{r1.Address}, {r2.Address}";
+        var kept = new Dictionary<string, byte[]>();
+        var wants = new List<(string Id, JsonElement What)>();
+        using var host = new PhoneHost("TEST-PC", () => "{\"t\":\"state\",\"pc\":\"TEST-PC\"}") { Keep = (d, s) => { kept[d.Id] = s; return KeyVault.Save($"phone-{d.Id}", Convert.ToBase64String(s)); } };
+        host.Wants += (d, m) => { lock (wants) wants.Add((d.Id, m.Clone())); };
+        Check("without a phone there is no line", host.Lines.Count == 0);
+        var shown = host.StartPairing(relays);
+        var first = PairCode.Bytes(shown.Split("s=")[1].Split('&')[0])!;
+        Check("the code names the relays", Uri.UnescapeDataString(shown).Contains(r1.Address), shown);
+        Check("both relays are used", CodePhone.Until(() => host.Lines.All(l => l.Up)));
+        using var ph = new CodePhone(r1.Address, first, "Pixel\n 8");
+        Check("the phone gets through", ph.Join() && CodePhone.Until(() => host.Pairing == PhoneHost.Pair.Asking), host.Pairing);
+        Check("its name, cleaned, and the digits", host.AskingName == "Pixel 8" && CodePhone.Until(() => ph.Last("wait")?.Text("digits") == host.AskingDigits) && PhoneHost.Digits(ph.Session!) == host.AskingDigits, $"{host.AskingName} {host.AskingDigits}");
+        ph.Do("open Notepad");
+        using var thief = new CodePhone(r1.Address, first, "Another");
+        thief.Join(1);
+        Thread.Sleep(150);
+        Check("nothing is done before the user allows it", wants.Count == 0);
+        Check("a second phone with the same code gets nothing", thief.Last("wait") is null && host.AskingName == "Pixel 8");
+        var dev = host.Allow(true);
+        Check("allowed: the phone gets a secret of its own", dev is not null && CodePhone.Until(() => ph.Last("paired") is not null) && !PairCode.Bytes(ph.Last("paired")!.Value.Text("secret"))!.SequenceEqual(first));
+        using var ph2 = new CodePhone(r2.Address, PairCode.Bytes(ph.Last("paired")!.Value.Text("secret"))!, "Pixel 8");
+        Check("connected, through the other relay", ph2.Join() && CodePhone.Until(() => host.Connected(dev!)));
+        Check("then the code is worth nothing", host.Code is null && host.Pairing == PhoneHost.Pair.Joined);
+        host.Tell();
+        Check("it hears the state", CodePhone.Until(() => ph2.Last("state")?.Text("pc") == "TEST-PC"));
+        var ask = ph2.Do("open Notepad");
+        Check("what it wants arrives", CodePhone.Until(() => { lock (wants) return wants is [var o] && o.Id == dev!.Id && o.What.Text("text") == "open Notepad"; }) && CodePhone.Until(() => ph2.Last("got")?.Text("id") == ask), wants.Count);
+        ph2.Say(new() { ["t"] = "do", ["id"] = ask, ["text"] = "open Notepad" });
+        var (topic, body) = r2.Seen.Last(s => s.Topic == ph2.Out);
+        r1.Post(topic, body);
+        r2.Post(topic, body);
+        Thread.Sleep(200);
+        Check("said twice, or recorded and sent again: done once", wants.Count == 1, wants.Count);
+        r1.Post(topic, new byte[200]);
+        r1.Post(topic, [3]);
+        r1.Post(topic, RandomNumberGenerator.GetBytes(5000));
+        host.Picture(dev!, new byte[90_000]);
+        Check("rubbish does no harm, and a picture arrives", CodePhone.Until(() => ph2.Pictures is [{ Length: 90_000 }]));
+        Check("the relay saw no word of it", !r2.Seen.Concat(r1.Seen).Any(s => Encoding.Latin1.GetString(s.Body).Contains("Notepad") || Encoding.Latin1.GetString(s.Body).Contains("TEST-PC") || s.Topic.Contains("TEST")));
+        r1.Dispose();
+        ph2.Do("one relay is down");
+        Check("one relay down: it goes on", CodePhone.Until(() => { lock (wants) return wants.Count == 2; }));
+        var joined = r2.Joined;
+        r2.Break();
+        Check("a broken line comes back by itself", CodePhone.Until(() => r2.Joined >= joined + 2 && host.Lines.Any(l => l.Up), 8));
+        Thread.Sleep(100);
+        ph2.Do("back again");
+        Check("and the conversation goes on", CodePhone.Until(() => { lock (wants) return wants.Count == 3; }));
+        host.Use([dev!], false, relays);
+        Check("switched off: no line at all", CodePhone.Until(() => host.Lines.Count == 0 && r2.Clients == 2), r2.Clients); // the two phones
+        host.Use([dev!], true, r2.Address);
+        using var ph3 = new CodePhone(r2.Address, kept[dev!.Id], "Pixel 8");
+        Check("on again: the phone needs no new code", CodePhone.Until(() => host.Lines is [{ Up: true }]) && ph3.Join() && CodePhone.Until(() => host.Connected(dev)));
+        host.Remove(dev);
+        Check("removed: the phone is told, the secret is gone", CodePhone.Until(() => ph3.Last("gone") is not null) && KeyVault.Read($"phone-{dev.Id}") is null);
+        host.Use([], true, r2.Address);
+        ph3.Do("still there?");
+        Thread.Sleep(150);
+        Check("and it is not listened to", wants.Count == 3 && host.Lines.Count == 0);
+        var c2 = host.StartPairing(r2.Address);
+        using var ph4 = new CodePhone(r2.Address, PairCode.Bytes(c2.Split("s=")[1].Split('&')[0])!, "Unknown");
+        Check("a phone the user does not know", CodePhone.Until(() => host.Lines is [{ Up: true }]) && ph4.Join() && CodePhone.Until(() => host.Pairing == PhoneHost.Pair.Asking));
+        host.Allow(false);
+        Check("refused: it is told, and the code ends", CodePhone.Until(() => ph4.Last("refused") is not null) && host.Pairing == PhoneHost.Pair.Refused && host.Code is null && kept.Count == 1);
+    }
+    const string KnownCode = "ecb6a851e572681b";
+}

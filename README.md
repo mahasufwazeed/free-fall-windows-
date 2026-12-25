@@ -2,7 +2,9 @@
 
 Talk. It clicks. Hold a key, say what you want, and Freefall looks at your screen and does it: it clicks, types, scrolls, opens apps, draws on the screen to show you things, and answers questions about what you see.
 
-This is a Windows desktop app for the open-source [Freefall](https://github.com/walidboulanouar/freefall) agent, which has its desktop app on the Mac. The agent itself (the "brain") is the original, unchanged, version 0.3.1; three small start files teach it Windows (`freefall_windows.py`, `freefall_windows_live.py`: the commands this app has, and the names Windows gives to buttons, fields, lists and tick boxes) and long tasks (`freefall_windows_agent.py`). Everything you see and everything that touches Windows is new.
+With [Freefall for Android](#from-your-phone) you can do the same from your phone, at home or on the way.
+
+This is a Windows desktop app for the open-source [Freefall](https://github.com/walidboulanouar/freefall) agent, which has its desktop app on the Mac. The agent itself (the "brain") is the original, unchanged, version 0.3.1; four small start files teach it Windows (`freefall_windows.py`, `freefall_windows_live.py`: the commands this app has, and the names Windows gives to buttons, fields, lists and tick boxes), long tasks (`freefall_windows_agent.py`) and to answer in English (`freefall_windows_english.py`). Everything you see and everything that touches Windows is new.
 
 ## Install
 
@@ -24,7 +26,41 @@ Freefall lives by the clock. Click the orange drop, or:
 
 You can change the first two in Settings > Shortcuts.
 
-**Long tasks** (new in 0.5.0)
+## From your phone
+
+Say on your phone what the PC should do, and it does it, in the same Wi-Fi or in any other network. (New in 0.6.0, for Android 8 or newer.)
+
+**Connect them once**
+
+1. On the phone, download [**Freefall-Android.apk**](https://github.com/mahasufwazeed/free-fall-windows-/releases/latest/download/Freefall-Android.apk) and open it. Android asks whether your browser may install apps, because this one is not from the Play Store.
+2. On the PC: Settings > Phone > **Connect a phone**.
+3. On the phone: **Scan the code**. Both show the same four digits. Choose **Allow** on the PC.
+
+**What it does**
+
+- **Talk or type**, in English or Tamil. "Open YouTube", "click Save" or a long task: everything you can ask for on the PC.
+- **You see each step** and the answer, and hear it read aloud if you like.
+- **It asks you on the phone** before anything risky: **Do it now** or **No**. You have a minute. No answer means no. With the phone in your pocket the question comes as a notification.
+- **Stop** ends the task. The screen button shows a picture of what the PC shows now.
+
+**What it needs**
+
+- The PC is on, awake and unlocked, and Freefall is running. *Keep this PC awake* is in Settings > Phone. A locked PC does only what needs no screen, such as "mute".
+- Both are on the internet and may use port 8883. Some company and hotel networks block it.
+- Your voice becomes text with the speech service of the phone. With Google's, that can happen at Google.
+- The camera is only for the code. The app reads it on the phone, keeps no picture and sends nobody statistics. Without the camera you can paste the code.
+
+**How they find each other**
+
+The two meet at a relay on the internet, so nothing has to be changed in your router. Without a setting these are two free public ones, `broker.emqx.io` and `broker.hivemq.com`. Nobody guarantees that they are always there; one of them is enough. You can use your own MQTT relay instead (Settings > Phone > Your own relay), such as `user:password@relay.example.com:8883`.
+
+- Everything is encrypted on the phone and on the PC (P-256, AES-256-GCM, new keys for each connection). A relay sees that something is sent, how much, when and from which address, never what.
+- The code on the PC is good for five minutes and one phone. After that the phone has a secret of its own, in the Android Keystore; the PC keeps its copy in Windows Credential Manager.
+- A phone that is connected can ask for anything you can ask for at the PC. If you lose it, choose **Remove** in Settings > Phone.
+
+## More of what it can do
+
+**Long tasks**
 
 Ask for something with several parts, such as "find the three cheapest flights to Berlin, put them in a table and mail it to Anna". Freefall works through it by itself. Two or three things in a row it simply does. A larger task gets a plan that you see in the panel; it does it part by part and looks at the result at the end.
 
@@ -67,6 +103,10 @@ Clear commands need no model and no internet. Windows understands them on this P
 - **Hands free** (Settings > Voice, off at first): say "Freefall, next tab" without touching a key. The microphone stays open, and Windows listens for the name on this PC.
 - **Longer sentences** can be written down by Google or OpenAI instead of Windows (Settings > Voice). They understand more. They get nothing before you agree. Commands that Windows recognises stay on this PC; one it does not recognise counts as a sentence and goes to them.
 
+**It answers in English**
+
+You can speak and write to it in other languages, such as Tamil; what Freefall tells you is always in English. What it types for you is in the language you ask for.
+
 **Four ways to work**
 
 - **Dry run** plans every step and does nothing.
@@ -87,7 +127,8 @@ Clear commands need no model and no internet. Windows understands them on this P
 - Nothing is sent to a company until you agree to that company by name.
 - Password fields and password managers are black in the screenshots.
 - *One app (Private)* in Settings > Privacy shares a single app's windows and nothing else.
-- It asks before it sends, deletes, pays or types a password, and before it closes, restarts or shuts down anything. Right before every click it also reads the name of the button under the pointer, so a model that aims wrong is stopped too. No answer means no.
+- It asks before it sends, deletes, pays or types a password, and before it closes, restarts or shuts down anything. Right before every click it also reads the name of the button under the pointer, so a model that aims wrong is stopped too. A yes is for the button it was about: if something else is there by then, it asks again. No answer means no.
+- Without a connected phone there is no connection to a relay, and nothing can reach this PC from outside.
 - Your voice is turned into text by Windows on this PC, unless you choose Google or OpenAI for longer sentences. Hands free listens for "Freefall" on this PC only. Freefall does not change your Windows speech profile.
 - The memory goes along only with your own requests, to the model you picked, and only the part that fits. Off means that nothing new is kept and nothing goes along.
 - Settings, history, memory, workflows and the log are in `%APPDATA%\Freefall`. Text that Freefall types is not written there, unless you put it into a workflow or tell the memory. The log says what Live searched, did and why it stopped, what was asked and answered, and why Freefall was closed.
@@ -111,6 +152,8 @@ sh tools/package.sh work dist    # make dist/FreefallSetup.exe
 
 Packaging takes the brain from an installed Freefall (`C:\Program Files\Freefall\brain`), or from the folder in `BRAIN`.
 
+The Android app is in `phone`. It needs the Android SDK and the Java of Android Studio: `gradlew :app:assembleRelease`, with `FREEFALL_PHONE_KEYS` set to a file with `store`, `password` and `alias` of your signing key.
+
 Tests are in `tests/Freefall.Tests`:
 
 ```
@@ -118,9 +161,12 @@ Freefall.Tests [lines_cases.json]        the parts without a screen; the file is
 Freefall.Tests pc                        the same, and volume, brightness and windows on this PC (it puts them back)
 Freefall.Tests capture <folder>          what a screenshot contains
 Freefall.Tests looks <folder>            a picture of every window, light and dark
-Freefall.Tests e2e <Freefall.exe> <folder> [background,drive,private,guide,asks,covered,live,closing,tools,flows,direct,web,enter,sentences,long,workflows,memory,tamil]
+Freefall.Tests e2e <Freefall.exe> <folder> [background,drive,private,guide,asks,covered,live,closing,tools,flows,direct,web,enter,sentences,long,workflows,memory,tamil,phone]
 Freefall.Tests e2e <Freefall.exe> <folder> real qwen3.5:4b
 Freefall.Tests e2e <Freefall.exe> <folder> reallong qwen3.5:4b
+Freefall.Tests e2e <Freefall.exe> <folder> android    the real Freefall for the Android app: the code is in <folder>/pair.png
+Freefall.Tests host [relays] [picture.jpg]            a PC without a Freefall, to try the Android app with
+Freefall.Tests relay <port>                           a small relay on this PC
 python -B tests/live_search.py <folder with the freefall package>
 python -B tests/long_tasks.py <folder with the freefall package>
 ```

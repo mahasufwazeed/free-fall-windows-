@@ -236,6 +236,90 @@ written = asyncio.run(broken_off())
 check("what is done in a run is written down on the way", written and "press #5 (ok); type (text) (ok)" in written[0]["notes"][-1] and "denied" not in str(written), written)
 check("never what was typed", "hunter" not in str(written))
 
+# Answers in English, whatever the language of the task
+path = here.with_name("freefall_windows_english.py")
+spec = importlib.util.spec_from_file_location("freefall_windows_english", path)
+english = sys.modules["freefall_windows_english"] = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(english)
+for text, want in {"சென்னை தமிழ்நாட்டின் தலைநகரம்": True, "Typed வணக்கம் into Notepad": False, "The capital is Chennai.": False, "नई दिल्ली": True, "": False, "42 €": False, "Das ist schön": False}.items():
+    check(f"another language: {text}", english.foreign(text) == want)
+
+
+def turned(text, *replies, task="task"):
+    s = Session(replies, [])
+    return asyncio.run(english.in_english(s.brain().provider, task, text)), len(s.asked_model)
+
+
+tamil = "சென்னை தான் தலைநகரம்"
+check("put into English", turned(tamil, '"Chennai is the capital."') == ("Chennai is the capital.", 1))
+check("English is left alone, without a call", turned("Chennai is the capital.", "x") == ("Chennai is the capital.", 0))
+for short, want in {"முடிந்தது": "Done", "முடிந்தது.": "Done", "வேலை  முடிந்தது!": "Done", "முடியவில்லை": "That did not work", "இல்லை": "No", "हो गया।": "Done", "ठीक है": "OK"}.items():
+    check(f"a short answer needs no model: {short}", turned(short, "Impossible") == (want, 0))
+check("not English yet: asked once more", turned(tamil, tamil, "Chennai is the capital.") == ("Chennai is the capital.", 2))
+for asked in ("translate good morning into Tamil", "how do you say hello in Hindi?", "write a poem in tamil", "good morning tamil la sollu", "இதை தமிழில் சொல்லு", "இத தமிழ்ல சொல்லு", "இதை மொழிபெயர்", "इसे हिंदी में बताओ"):
+    check(f"words in that language were asked for: {asked}", turned(tamil, "x", task=asked) == (tamil, 0))
+for asked in ("தமிழ்நாட்டோட தலைநகரம் எது?", "தமிழ் படம் எத்தனை மணிக்கு?", "chennai la innaiku weather epdi iruku", "indha window la enna iruku nu sollu", "is screen par kya hai", "open the Tamil news"):
+    check(f"asked in another language, answered in English: {asked}", turned(tamil, "Chennai.", task=asked) == ("Chennai.", 1))
+check("no answer from the model: as it was", turned(tamil, OSError("gone")) == (tamil, 1) and turned(tamil, "", "") == (tamil, 2) and turned(tamil, "தமிழ்", "தமிழ்") == (tamil, 2))
+s, m, end = mission("find the price and then write it to Anna and then tell me", ['step "One" until "x"\nstep "Two" until "y"', 'ask "எந்த அண்ணா?"', "Which Anna?"], [RunResult("failed", "no"), RunResult("failed", "no")])
+check("the question of a long task, too", "Which Anna?" in str(vars(end)) or "Which Anna?" in str(end), (end, s.sent))
+
+from freefall.brain import loop  # noqa: E402
+
+ran = []
+
+
+async def dispatch(self, cmd, *a):
+    ran.append((cmd.args["text"], cmd.raw))
+
+
+loop.Brain._dispatch, was = dispatch, loop.Brain._dispatch
+english.teach()
+for verb in ("done", "type"):
+    asyncio.run(loop.Brain._dispatch(NS(provider=Session(["Chennai."], []).brain().provider, task="t"), NS(verb=verb, args={"text": tamil}, raw=f'{verb} "{tamil}"'), None, None))
+check("the answer is English, what is typed stays", ran == [("Chennai.", 'done "Chennai."'), (tamil, f'type "{tamil}"')], ran)
+loop.Brain._dispatch = was
+
+# A yes counts, however long it took
+from freefall.server import dispatch as sending  # noqa: E402
+
+path = here.parent / "freefall_windows.py"
+spec = importlib.util.spec_from_file_location("freefall_windows", path)
+windows = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(windows)
+Frame = lambda jpeg, w=100, t=0.0: NS(width=w, height=100, meta={"display": 1}, jpeg=jpeg, t=t)  # noqa: E731
+click = lambda **more: NS(verb="click", args={"x": 50, "y": 50, "button": "left", **more})  # noqa: E731
+old_stale, old_small, old_finalize = sending.stale, loop.Brain._small_change, loop.Brain._finalize
+sending.stale = lambda cmd, frame, latest, now: frame.jpeg != latest.jpeg
+loop.Brain._small_change = lambda self, f, base=None: False
+seen = []
+
+
+async def gate_finalize(cmd, v):
+    return await gate.confirm(cmd, v)
+
+
+async def user(cmd, v):
+    seen.append(loop.Brain._small_change(brain, None))
+    return "yes"
+
+
+gate = NS(confirm=user, finalize=gate_finalize)
+brain = NS(gate=gate, cfg=NS(app_client=True))
+windows.patient()
+check("a changed point is no reason after a yes", not sending.stale(click(confirmed=True), Frame(b"a"), Frame(b"b"), 9))
+check("without a yes it is", sending.stale(click(), Frame(b"a"), Frame(b"b"), 9))
+check("nor for typing", sending.stale(NS(verb="type", args={"confirmed": True}), Frame(b"a"), Frame(b"b"), 9))
+check("another screen is one, also after a yes", sending.stale(click(confirmed=True), Frame(b"a"), Frame(b"a", 200), 9))
+check("nothing is watched before a question", not loop.Brain._small_change(brain, None))
+check("the answer comes back", asyncio.run(loop.Brain._finalize(brain, click(), None)) == "yes" and gate.confirm is user)
+check("a video next to a question does not end it", seen == [True] and loop.Brain._small_change(brain, None))
+brain._windows_asks = 0
+check("later it is watched again", not loop.Brain._small_change(brain, None))
+asyncio.run(loop.Brain._finalize(brain, NS(verb="type", args={}), None))
+check("a question about typing keeps the old rule", seen == [True, False])
+sending.stale, loop.Brain._small_change, loop.Brain._finalize = old_stale, old_small, old_finalize
+
 agent.teach()
 check("the brain takes it", server.Session.plan.__name__ == "planned" and server.MAX_MEMORY_CHARS == 4000)
 print(f"{passed} passed, {failed} failed")

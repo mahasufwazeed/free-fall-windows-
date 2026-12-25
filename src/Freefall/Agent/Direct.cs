@@ -155,7 +155,7 @@ public sealed partial class AppState
         _asked = q;
         Log.Write($"question: {q.Said}");
         Say(Status.Waiting, null);
-        Confirming = new(id, $"{q.Said}?", "", Math.Clamp(S.Countdown, 1, 60), DateTime.UtcNow);
+        Confirming = new(id, $"{q.Said}?", "", Patience(60), DateTime.UtcNow);
         while (!answer.Task.IsCompleted && Confirming?.Id == id) await System.Threading.Tasks.Task.Delay(25);
         return answer.Task.IsCompleted && answer.Task.Result;
     }

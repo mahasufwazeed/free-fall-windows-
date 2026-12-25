@@ -116,7 +116,7 @@ public sealed partial class AppState : Observable, ISessionHost
     public string ModeNote => Providers.Named(S.Provider).Scripted && S.Mode is Mode.Background or Mode.Drive ? "The Demo model only plans. Pick a real model to let it act." : Mode.Note();
     public string? PrivateAppName => !S.PrivateMode ? null : S.PrivateApp.Length == 0 ? "" : WindowList.Shareable().FirstOrDefault(a => a.Exe.Equals(S.PrivateApp, StringComparison.OrdinalIgnoreCase)).Name ?? S.PrivateApp;
     public List<string> Recipients => Disclosure.Recipients(S.Provider, S.Model, LiveOn || LiveStarting ? _liveNow.Spec : null, S.SpeechSpec, _info?.Decider);
-    public string Indicator => Disclosure.Indicator(S.PrivateMode, PrivateAppName, Recipients, _session?.Sending == true, S.VoiceLocal && !LiveOn);
+    public string Indicator => Disclosure.Indicator(S.PrivateMode, PrivateAppName, Recipients, _session?.Sending == true, S.VoiceLocal && !LiveOn) + (_phones?.AnyHere == true ? ". Your phone is connected" : "");
     public List<TaskRecord> Recent => [.. History.Tasks.Take(4)];
 
     public AppState()
@@ -150,6 +150,7 @@ public sealed partial class AppState : Observable, ISessionHost
         catch (InvalidOperationException e) { Log.Write(e.Message); }
         ApplyTolerance();
         WatchLock();
+        WatchPhones();
         _tick.Start();
         if (S.Onboarded) Connect();
         ListenAlong();
@@ -284,6 +285,7 @@ public sealed partial class AppState : Observable, ISessionHost
     public void Submit(string text, bool spoken = false, bool replay = false)
     {
         text = text.Trim();
+        _viaPhone = _phoneSpeaks;
         if (text.Length == 0 || (!replay && TryHere(text, spoken))) return;
         // Freefall asked something: this is the answer. The planner sees when it is not.
         if (!replay && Question is { } q) GoOn(q, text, spoken);
@@ -296,7 +298,8 @@ public sealed partial class AppState : Observable, ISessionHost
     /// The model plans it. `again`: a task that was not finished, or steps the user wrote down.
     void ToModel(string text, bool spoken, bool replay, Unfinished? again = null, string? answer = null)
     {
-        void Later() => _queued = again is null ? () => Submit(text, spoken, replay) : () => ToModel(text, spoken, replay, again, answer);
+        var phone = _viaPhone;
+        void Later() => _queued = () => { if (again is null) { _phoneSpeaks = phone; Submit(text, spoken, replay); _phoneSpeaks = false; } else ToModel(text, spoken, replay, again, answer); };
         if (!S.Covers(Recipients)) { Later(); NeedsConsent = true; FlyoutWanted?.Invoke(); return; }
         if (Providers.Named(S.Provider).KeyName is { } key && !KeyVault.Has(key) && S.AutoStartBrain)
         {
@@ -356,6 +359,7 @@ public sealed partial class AppState : Observable, ISessionHost
         Log.Write($"answer: {(yes ? "yes" : "no")} ({by}, after {(DateTime.UtcNow - c.At).TotalSeconds:0.0} s)");
         if (c.Id.StartsWith(DirectId)) _directAnswer?.TrySetResult(yes);
         Confirming = null;
+        _yesTo = yes ? c.Id : "";
         _session?.Reply(c.Id, yes);
         if (Steps.LastOrDefault(s => s.State == "waiting") is { } w) { w.State = yes ? "active" : "failed"; if (!yes) w.Time = "Cancelled"; }
         Say(yes ? Status.Working : Status.Thinking, yes ? null : "Cancelled");
@@ -614,20 +618,22 @@ public sealed partial class AppState : Observable, ISessionHost
     void ISessionHost.Withdraw(string id) => On(() => { if (Confirming?.Id == id) AnswerConfirm(false, "no longer needed"); });
     void ISessionHost.Confirm(string id, string summary, double seconds, string? why) => On(() =>
     {
-        var wait = Math.Clamp(Math.Min(seconds, S.Countdown), 1, 60);
+        var wait = Patience(seconds);
         var q = Describe.Question(summary);
         if (Steps.LastOrDefault() is { State: "active" } s) s.State = "waiting";
         else Steps.Add(new() { Text = q.Kept, State = "waiting", Record = new() { Text = q.Kept, CmdId = id } });
-        Log.Write($"question: {(q.Ask.StartsWith("Type ") ? q.Kept : q.Ask.TrimEnd('?'))}{((why ?? q.Why) is { Length: > 0 } w ? $" ({w})" : "")}");
+        Log.Write($"question{(id.StartsWith(Session.Own) ? "" : " of the brain")}: {(q.Ask.StartsWith("Type ") ? q.Kept : q.Ask.TrimEnd('?'))}{((why ?? q.Why) is { Length: > 0 } w ? $" ({w})" : "")}");
         Say(Status.Waiting, null);
         Confirming = new(id, q.Ask, why ?? q.Why, wait, DateTime.UtcNow) { HandsOnly = Risk.HandsOnly($"{summary} {why ?? q.Why}") };
     });
 
+    string _yesTo = "";
     void ISessionHost.StepStarted(string cmd, string line) => On(() =>
     {
         if (LineIsQuiet(line)) return;
         var text = Describe.Line(line);
-        if (Steps.LastOrDefault() is { } w && w.Record.CmdId == cmd) { w.State = "active"; w.Text = text; w.Record.Text = text; return; }
+        // The line itself, or what the user has just said yes to: that is one step, not two.
+        if (Steps.LastOrDefault() is { } w && (w.Record.CmdId == cmd || (w.State == "active" && _yesTo.Length > 0 && w.Record.CmdId == _yesTo))) { (w.State, w.Text, w.Record.Text, w.Record.CmdId, _yesTo) = ("active", text, text, cmd, ""); return; }
         Steps.Add(new() { Text = text, State = "active", Record = new() { Text = text, CmdId = cmd } });
         if (Steps.Count > 60) Steps.RemoveAt(0);
         Say(Status.Working, null);
@@ -703,6 +709,7 @@ public sealed partial class AppState : Observable, ISessionHost
         if (_until is { } u && DateTime.UtcNow > u) { _until = null; if (!IsBusy && !Talking) { Status = Status.Idle; Pill = null; } }
         if (Task is { Ended: null } t) Elapsed = Clock(t.Seconds);
         Timed();
+        TellPhones();
         if (Confirming is { } c)
         {
             // The clock stands still while the user speaks and until the words are there.
@@ -736,6 +743,7 @@ public sealed partial class AppState : Observable, ISessionHost
     public void Shutdown()
     {
         _tick.Stop();
+        _phones?.Dispose();
         Memory.Dispose();
         _session?.Dispose();
         _mic.Dispose();

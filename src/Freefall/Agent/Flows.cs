@@ -131,7 +131,7 @@ public sealed partial class AppState
     /// After a change by the user: the recogniser learns the new names.
     public void SaveFlows() { Workflows.Save(); _ = Speech.Relearn(); FlowsChanged?.Invoke(); Changed(nameof(Workflows)); }
 
-    bool Wanted(WorkflowTalk w, bool ta)
+    bool Wanted(WorkflowTalk w)
     {
         switch (w.What)
         {
@@ -150,14 +150,14 @@ public sealed partial class AppState
                 if (Workflows.Named(w.Name) is not null) { Reply($"There is already a workflow called “{w.Name}”. Change it in Settings > Workflows."); return true; }
                 Workflows.All.Add(new() { Name = w.Name, Steps = w.Steps });
                 SaveFlows();
-                Reply(ta ? $"“{w.Name}” சேமித்துவிட்டேன். “{w.Name} ரன் பண்ணு” என்று சொல்லுங்கள்." : $"Saved. Say “run {w.Name}”.");
+                Reply($"Saved. Say “run {w.Name}”.");
                 return true;
             case WorkflowTalk.Wish.Save:
                 if (StepsOf(History.Tasks.FirstOrDefault(t => !t.Live)) is not { Count: > 0 } steps) { Reply("There is nothing to save yet. Do it once, then say it again."); return true; }
                 if (Workflows.Named(w.Name) is not null) { Reply($"There is already a workflow called “{w.Name}”. Pick another name."); return true; }
                 Workflows.All.Add(new() { Name = w.Name, Steps = steps });
                 SaveFlows();
-                Reply((ta ? $"“{w.Name}” சேமித்துவிட்டேன்:" : $"Saved as “{w.Name}”:") + "\n" + string.Join("\n", steps.Select(x => "•  " + x)), ta ? "சேமித்துவிட்டேன்" : $"Saved. Say “run {w.Name}”");
+                Reply(($"Saved as “{w.Name}”:") + "\n" + string.Join("\n", steps.Select(x => "•  " + x)), $"Saved. Say “run {w.Name}”");
                 return true;
             default: return false;
         }

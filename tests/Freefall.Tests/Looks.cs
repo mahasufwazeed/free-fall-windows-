@@ -93,7 +93,12 @@ static class Looks
             typeof(AppState).GetProperty(nameof(AppState.Status))!.SetValue(app, Status.Idle);
 
             var set = new SettingsWindow(app);
-            foreach (var page in (string[])["General", "Voice", "Models", "Workflows", "Memory", "Safety", "Shortcuts", "Privacy", "About"]) { set.Go(page); Shoot(set, "settings-" + page, page is "Models" ? 1800 : page is "Voice" or "Privacy" ? 900 : 150); }
+            foreach (var page in (string[])["General", "Voice", "Models", "Workflows", "Memory", "Phone", "Safety", "Shortcuts", "Privacy", "About"]) { set.Go(page); Shoot(set, "settings-" + page, page is "Models" ? 1800 : page is "Voice" or "Privacy" ? 900 : 150); }
+            set.Go("Phone");
+            app.Phones.StartPairing("tcp://127.0.0.1:1");
+            Settle(900);
+            Shoot(set, "settings-Phone-code");
+            app.Phones.StopPairing();
             // The list of what you can say, opened
             set.Go("Voice");
             Settle(900);

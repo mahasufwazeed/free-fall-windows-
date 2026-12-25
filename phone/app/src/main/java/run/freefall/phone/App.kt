@@ -1,0 +1,163 @@
+package run.freefall.phone
+
+import android.app.Activity
+import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/** The line to the PC is open while the app is on the screen, and after that as long as a task runs. */
+class App : Application() {
+    val store by lazy { Store(this) }
+    private val main = Handler(Looper.getMainLooper())
+    private var link: Link? = null
+    private var pairing: Link? = null
+    private var shown = 0
+    private val later = Runnable { if (shown == 0 && !Watch.on) close() }
+
+    // What the screen shows. Written on the main thread only.
+    var pc by mutableStateOf<Pc?>(null)
+    var line by mutableStateOf(Link.Line.Looking)
+    var state by mutableStateOf<JsonObject?>(null)
+    var stateAt by mutableLongStateOf(0L)
+    /** Asked for, and not confirmed by the PC yet. */
+    var sending by mutableStateOf<Pair<String, String>?>(null)
+    var problem by mutableStateOf<String?>(null)
+    var picture by mutableStateOf<ByteArray?>(null)
+    var pictureProblem by mutableStateOf<String?>(null)
+    /** While a PC is being connected: its name, then the digits. */
+    var joining by mutableStateOf<Pc?>(null)
+    var digits by mutableStateOf<String?>(null)
+    var joinProblem by mutableStateOf<String?>(null)
+    val visible get() = shown > 0
+
+    override fun onCreate() {
+        super.onCreate()
+        pc = store.pc
+        Watch.channels(this)
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(a: Activity) { if (shown++ == 0) { main.removeCallbacks(later); open(); Watch.seen(this@App) } }
+            override fun onActivityStopped(a: Activity) { if (--shown == 0) main.postDelayed(later, 15_000) }
+            override fun onActivityCreated(a: Activity, b: Bundle?) {}
+            override fun onActivityResumed(a: Activity) {}
+            override fun onActivityPaused(a: Activity) {}
+            override fun onActivitySaveInstanceState(a: Activity, b: Bundle) {}
+            override fun onActivityDestroyed(a: Activity) {}
+        })
+        val nets = getSystemService(ConnectivityManager::class.java)
+        nets.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            var last: Network? = nets.activeNetwork
+            override fun onAvailable(n: Network) { if (last != n) main.post { link?.again(); pairing?.again() }; last = n }
+        })
+    }
+
+    private val phoneName: String get() = Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL ?: "Android phone"
+
+    fun open() {
+        val p = pc ?: return
+        if (link != null) return
+        line = Link.Line.Looking
+        lateinit var mine: Link
+        mine = Link(p, phoneName, object : Link.Told {
+            fun on(f: () -> Unit) { main.post { if (link === mine) f() } }
+            override fun line(now: Link.Line) = on { line = now; Watch.look(this@App) }
+            override fun said(o: JsonObject) = on { hear(o) }
+            override fun picture(jpeg: ByteArray) = on { picture = jpeg; pictureProblem = null }
+            override fun arrived(id: String) = on { if (sending?.first == id) sending = null }
+            override fun lost(what: JsonObject) = on {
+                if (sending?.first == what.text("id")) sending = null
+                when (what.text("t")) {
+                    "do" -> problem = "Not sent: ${p.name} did not answer. Is it on, and is Freefall running there?"
+                    "screen" -> pictureProblem = "${p.name} did not answer."
+                    "answer", "stop" -> problem = "That did not reach ${p.name}."
+                }
+                Watch.look(this@App)
+            }
+        })
+        link = mine
+    }
+
+    fun close() { link?.end(); link = null }
+
+    private fun hear(o: JsonObject) {
+        when (o.text("t")) {
+            "state" -> { state = o; stateAt = android.os.SystemClock.elapsedRealtime(); Aloud.look(this, o); Watch.look(this) }
+            "noscreen" -> pictureProblem = o.text("why")
+            "gone" -> forget("${pc?.name ?: "The PC"} removed this phone. Connect it again if that was not meant.")
+        }
+    }
+
+    // What the user wants
+
+    fun ask(text: String, spoken: Boolean) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        problem = null
+        open()
+        val id = link?.ask("do", mapOf("text" to JsonPrimitive(t), "spoken" to JsonPrimitive(spoken))) ?: return
+        sending = id to t
+        store.recent = listOf(t) + store.recent
+        Watch.begin(this)
+    }
+    fun answer(question: String, yes: Boolean) { open(); link?.ask("answer", mapOf("q" to JsonPrimitive(question), "yes" to JsonPrimitive(yes))) }
+    fun stop() { link?.ask("stop") }
+    fun clear() { problem = null; link?.ask("clear") }
+    fun look() { pictureProblem = null; link?.ask("screen") }
+
+    // Connecting a PC
+
+    fun join(code: String?) {
+        val p = code?.let { readCode(it) }
+        if (p == null) { joinProblem = "That is not the code of a PC. On the PC open Freefall, Settings, Phone, and choose “Connect a phone”."; return }
+        cancel()
+        joining = p
+        joinProblem = null
+        lateinit var mine: Link
+        mine = Link(p, phoneName, object : Link.Told {
+            fun on(f: () -> Unit) { main.post { if (pairing === mine) f() } }
+            override fun line(now: Link.Line) = on { joinProblem = when (now) { Link.Line.NoNet -> "No connection to the internet, or it blocks port 8883."; Link.Line.Silent -> "The PC does not answer. The code may be too old: make a new one."; else -> null } }
+            override fun digits(four: String) = on { digits = four }
+            override fun said(o: JsonObject) = on {
+                when (o.text("t")) {
+                    "paired" -> {
+                        val secret = bytes(o.text("secret"))
+                        if (secret?.size == Crypto.SECRET) {
+                            val own = Pc(o.text("id"), o.text("pc").ifBlank { p.name }, secret, p.relays)
+                            store.pc = own
+                            cancel()
+                            close()
+                            state = null
+                            pc = own
+                            open()
+                        }
+                    }
+                    "refused" -> { cancel(); joinProblem = "It was refused on the PC." }
+                }
+            }
+        })
+        pairing = mine
+    }
+    fun cancel() { pairing?.end(); pairing = null; joining = null; digits = null }
+
+    /** The PC forgets this phone too, when it can be reached. */
+    fun leave() { link?.ask("leave"); val l = link; link = null; main.postDelayed({ l?.end() }, 3000); forget(null) }
+    private fun forget(why: String?) {
+        close()
+        store.pc = null
+        pc = null
+        state = null
+        picture = null
+        joinProblem = why
+        Watch.end(this)
+    }
+}

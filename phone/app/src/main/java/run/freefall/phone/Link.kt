@@ -1,0 +1,159 @@
+package run.freefall.phone
+
+import android.util.Log
+import java.net.URLDecoder
+import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.put
+import kotlin.concurrent.thread
+
+/** The PC this phone belongs to. */
+class Pc(val id: String, val name: String, val secret: ByteArray, val relays: String)
+
+fun JsonObject.text(name: String) = (this[name] as? JsonPrimitive)?.contentOrNull ?: ""
+fun JsonObject.on(name: String) = (this[name] as? JsonPrimitive)?.booleanOrNull ?: false
+fun JsonObject.number(name: String) = (this[name] as? JsonPrimitive)?.doubleOrNull
+fun JsonObject.part(name: String) = this[name] as? JsonObject
+
+/** What the QR code says. */
+fun readCode(text: String): Pc? {
+    val s = text.trim()
+    if (!s.startsWith("freefall://pair?")) return null
+    val q = s.substringAfter('?').split('&').mapNotNull { p -> p.split('=', limit = 2).takeIf { it.size == 2 } }.associate { it[0] to runCatching { URLDecoder.decode(it[1].replace("+", "%2B"), "UTF-8") }.getOrDefault("") }
+    val secret = bytes(q["s"]) ?: return null
+    return if (secret.size == Crypto.SECRET) Pc("", q["n"].orEmpty().ifBlank { "Your PC" }, secret, q["r"].orEmpty()) else null
+}
+
+fun bytes(s: String?): ByteArray? = try { s?.let { java.util.Base64.getUrlDecoder().decode(it) } } catch (_: IllegalArgumentException) { null }
+
+/**
+ * The conversation with the PC: says hello, keeps in touch, sends again what did not arrive, and never does anything twice.
+ * Everything happens on one thread of its own.
+ */
+class Link(private val pc: Pc, private val phone: String, private val told: Told) {
+    enum class Line { NoNet, Looking, Silent, Here }
+
+    interface Told {
+        fun line(now: Line)
+        fun said(o: JsonObject)
+        fun picture(jpeg: ByteArray) {}
+        fun digits(four: String) {}
+        /** What was asked for did not reach the PC. */
+        fun lost(what: JsonObject) {}
+        fun arrived(id: String) {}
+    }
+
+    private class Waiting(val what: JsonObject, val since: Long, var sent: Long = 0)
+
+    private val work = Executors.newSingleThreadScheduledExecutor { Thread(it, "link").apply { isDaemon = true } }
+    private val to = Crypto.topic(pc.secret, "pc")
+    private val relays: List<Relay>
+    private val hellos = ArrayDeque<Crypto.Hello>()
+    private var session: Session? = null
+    private var began = now()
+    private var helloAt = 0L
+    private var pingAt = 0L
+    private var heard = 0L
+    private val waiting = LinkedHashMap<String, Waiting>()
+    private var line: Line? = null
+    private var over = false
+
+    init {
+        val topic = Crypto.topic(pc.secret, "phone")
+        relays = RelayAddress.all(pc.relays).map { a -> Relay(a, topic, { b -> later { got(b) } }, { later { if (up()) { helloAt = 0; pingAt = 0 }; look() } }) }
+        work.scheduleWithFixedDelay({ try { look() } catch (e: RuntimeException) { Log.w("Freefall", "look", e) } }, 200, 500, TimeUnit.MILLISECONDS)
+    }
+
+    private fun now() = System.nanoTime() / 1_000_000
+    private fun up() = relays.any { it.up }
+    private fun later(f: () -> Unit) { try { work.execute(f) } catch (_: RejectedExecutionException) { } }
+
+    /** Something for the PC to do. Returns the id under which `arrived` or `lost` tells what became of it. */
+    fun ask(kind: String, more: Map<String, JsonElement> = emptyMap()): String {
+        val id = UUID.randomUUID().toString().replace("-", "")
+        val o = JsonObject(mapOf<String, JsonElement>("t" to JsonPrimitive(kind), "id" to JsonPrimitive(id)) + more)
+        later { waiting[id] = Waiting(o, now()); look() }
+        return id
+    }
+
+    fun again() { thread(isDaemon = true) { relays.forEach { it.again() } } }
+
+    fun end() {
+        later {
+            if (over) return@later
+            session?.let { post(it, buildJsonObject { put("t", "bye") }) }
+            over = true
+            work.schedule({ relays.forEach { it.end() }; work.shutdown() }, 300, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    private fun out(p: ByteArray) = relays.forEach { it.send(to, p) }
+    private fun post(s: Session, o: JsonObject) = out(s.pack(byteArrayOf(0) + o.toString().toByteArray()))
+
+    private fun look() {
+        if (over) return
+        val t = now()
+        val s = session
+        if (up()) {
+            if (s == null || t - heard > GONE) {
+                if (t - helloAt > 3500 || helloAt == 0L) {
+                    helloAt = t
+                    val h = Crypto.hello(pc.secret, buildJsonObject { put("name", phone); put("v", 1) }.toString().toByteArray())
+                    hellos.addLast(h)
+                    if (hellos.size > 4) hellos.removeFirst()
+                    out(h.packet)
+                }
+            }
+            if (s != null) {
+                // One that was not answered is repeated soon; otherwise now and then.
+                if (pingAt == 0L || t - pingAt > (if (heard >= pingAt) 12_000 else 3_000)) { pingAt = t; post(s, buildJsonObject { put("t", "ping") }) }
+                for (w in waiting.values) if (w.sent == 0L || t - w.sent > 3000) { w.sent = t; post(s, w.what) }
+            }
+        }
+        val old = waiting.values.filter { t - it.since > 25_000 }
+        for (w in old) { waiting.remove(w.what.text("id")); told.lost(w.what) }
+        val l = when {
+            s != null && t - heard < GONE && up() -> Line.Here
+            !up() -> if (t - began > 6000) Line.NoNet else Line.Looking
+            t - maxOf(heard, began) > 9000 -> Line.Silent
+            else -> Line.Looking
+        }
+        if (l != line) { line = l; told.line(l) }
+    }
+
+    private fun got(p: ByteArray) {
+        if (over) return
+        if (Crypto.isWelcome(p)) {
+            val (s, _) = hellos.firstNotNullOfOrNull { Crypto.welcomed(pc.secret, it, p) } ?: return
+            if (session?.id.contentEquals(s.id)) return
+            if (session != null && now() - heard < GONE) return // an answer to an older hello
+            session = s
+            hellos.clear()
+            heard = now()
+            pingAt = 0
+            for (w in waiting.values) w.sent = 0
+            told.digits(Crypto.digits(s))
+            look()
+            return
+        }
+        val plain = session?.unpack(p) ?: return
+        heard = now()
+        if (plain.isEmpty()) return
+        if (plain[0] == 1.toByte()) { told.picture(plain.copyOfRange(1, plain.size)); return }
+        val o = try { Json.parseToJsonElement(String(plain, 1, plain.size - 1)) as? JsonObject } catch (_: IllegalArgumentException) { null } ?: return
+        if (o.text("t") == "got") { if (waiting.remove(o.text("id")) != null) told.arrived(o.text("id")) } else told.said(o)
+        look()
+    }
+
+    private companion object { const val GONE = 20_000L }
+}

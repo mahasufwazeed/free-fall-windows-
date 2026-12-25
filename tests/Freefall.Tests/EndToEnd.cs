@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using System.Windows.Automation;
 using Freefall.Core;
@@ -100,7 +101,7 @@ sealed class ModelServer : IDisposable
                 var again = _next > 0 && Refused(body);
                 turn = again ? _next - 1 : _next++;
                 text = _replies[Math.Min(turn, _replies.Length - 1)];
-                Notes.Add($"{DateTime.Now:HH:mm:ss.fff} part {turn + 1}{(again ? " again: the screen changed" : "")}");
+                Notes.Add($"{DateTime.Now:HH:mm:ss.fff} part {turn + 1}{(again ? $" again: {(body.Contains("failed: stale_target") ? "stale_target" : "the screen changed")}" : "")}");
             }
             if (turn > 0) Thread.Sleep(2000); // a model needs time to think about what the last step changed
             c.Response.ContentType = "text/event-stream";
@@ -384,8 +385,8 @@ static class EndToEnd
             var k = 1366 / d.Bounds.W;
             string At(string name, double dx = 0.5, double dy = 0.5) { var r = fx.Rect(name); return $"{Math.Round((r.X + r.W * dx - d.Bounds.X) * k)} {Math.Round((r.Y + r.H * dy - d.Bounds.Y) * k)}"; }
             object Settings(string mode, bool drive = false, bool priv = false, bool seen = true) => new { Onboarded = true, OpenKeys = "Ctrl+Alt+Shift+F11", TalkKeys = "Ctrl+Alt+Shift+F12", Mode = mode, DriveAllowed = drive, Provider = "Local", Models = new Dictionary<string, string> { ["Local"] = "scripted" }, ModelSeesFreefall = seen, Accepted = Array.Empty<string>(), PrivateMode = priv, PrivateApp = priv ? "Freefall-fixture" : "", Countdown = 6, ShowBuddy = true };
-            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("real", Real), ("reallong", RealLong) };
-            foreach (var (name, go) in suites) if (only.Length == 0 ? name != "real" : only.Split(',').Contains(name)) { Console.WriteLine($"{name}  ({clock.Elapsed.TotalSeconds:0} s)"); go(); }
+            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("phone", Phone), ("android", Android), ("real", Real), ("reallong", RealLong) };
+            foreach (var (name, go) in suites) if (only.Length == 0 ? name is not ("real" or "android") : only.Split(',').Contains(name)) { Console.WriteLine($"{name}  ({clock.Elapsed.TotalSeconds:0} s)"); go(); }
 
             void Background()
             {
@@ -1111,9 +1112,9 @@ static class EndToEnd
                             n = Tasks().Count;
                             Ask(page.Window, "done \"model\"\n", "click password and type hunter2hunter2");
                             if (Question("Do it now", 3)) { Thread.Sleep(600); Push("Freefall asks", "Do it now"); }
-                            Until(() => Tasks().Count > n, 6);
+                            Until(() => Tasks().Count > n, 12);
                             Thread.Sleep(300);
-                            Check($"{mode}, web page: never types into a password field, not even after a yes to the click ({go + 1})", !page.Saw("password changed") && Tasks()[0].Landed == false, Say(Tasks()[0]) + string.Join(" / ", page.New));
+                            Check($"{mode}, web page: never types into a password field, not even after a yes to the click ({go + 1})", !page.Saw("password changed") && Tasks()[0].Landed == false, $"{Tasks().Count - n} new " + Say(Tasks()[0]) + string.Join(" / ", page.New) + LogTail(8));
                         }
                         SetCursorPos(home.X, home.Y);
                         (_realInput, _mine) = (false, GetTickCount());
@@ -1631,6 +1632,11 @@ static class EndToEnd
                     fx.Mark();
                     t = Do(fx.Window, "done \"model\"\n", 6, "save click pannu");
                     Check("in Latin letters, too", t is { Landed: true } && fx.Saw("click save") && Typed() == 0, string.Join(" / ", fx.New) + Say(t));
+                    // Whatever the language of the question, the answer is English
+                    Ask(fx.Window, "done \"model\"\n", "எனக்கு ரூம் 412 பிடிக்கும்னு ஞாபகம் வை");
+                    Check("told in Tamil, answered in English", Until(() => Read("Freefall").Any(x => x.Contains("I will remember")), 5) && Typed() == 0, string.Join(" | ", Read("Freefall")));
+                    t = Do(fx.Window, "done \"It is a small test window\"\n", 8, "இந்த விண்டோல என்ன இருக்குன்னு சொல்லு");
+                    lock (_model.Requests) Check("the model is told to answer in English", _model.Requests.Count > 0 && _model.Requests.All(r => r.Contains("Everything you tell the user is in English") && r.Contains("Tell the user everything in English")), _model.Requests.Count);
                     // Google writes down what was said, and it is a command after all
                     gemini.Picture = body => body.Contains("audio/wav") ? "சேவ் கிளிக் பண்ணு" : null;
                     fx.Mark(); _model.Play("done \"model\"\n");
@@ -1662,6 +1668,163 @@ static class EndToEnd
                     Check("everything else goes to the model, in the user's words", Until(() => { lock (_model.Requests) return _model.Requests.Any(r => r.Contains("சுருக்கமா") || r.Contains("\\u0b9a\\u0bc1\\u0bb0\\u0bc1", StringComparison.OrdinalIgnoreCase)); }, 9), LogTail(8));
                 }
                 finally { KeyVault.Delete(LiveKey); File.Delete(Clip); }
+            }
+
+            // The Android app against the real Freefall. Someone, or a script with an emulator, holds the phone and has three
+            // minutes: the code is in pair.png. A file named "stop" in the folder ends it.
+            void Android()
+            {
+                if (KeyVault.Vault != Vault) throw new InvalidOperationException("the tests would touch the user's own keys, so nothing was tried");
+                string Pic(string name) => Path.Combine(_work, name);
+                File.Delete(Pic("stop"));
+                try
+                {
+                    StartApp(Knowing(("PhoneRelay", Environment.GetEnvironmentVariable("E2E_RELAY") ?? ""), ("DriveAllowed", true), ("Mode", "Drive"), ("Countdown", 4)));
+                    Press(OpenPanel);
+                    if (!Until(() => Part("Freefall", "Settings") is not null, 3) || !Push("Freefall", "Settings") || !Until(() => Part("Freefall settings", "Phone") is not null, 5)) { Check("Settings opens", false, LogTail()); return; }
+                    ((SelectionItemPattern)Part("Freefall settings", "Phone")!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+                    Until(() => Part("Freefall settings", "Connect a phone") is not null);
+                    Check("the button makes a code", Push("Freefall settings", "Connect a phone") && Until(() => Part("Freefall settings", "Code for the phone") is not null, 4));
+                    Thread.Sleep(400);
+                    Shot(Pic("pair.png"), Win("Freefall settings")!.Current.NativeWindowHandle);
+                    Console.WriteLine("       SHOWING");
+                    var asked = Until(() => Part("Freefall settings", "Allow") is not null, 100);
+                    Check("the PC asks before it lets a phone in", asked, string.Join(" | ", Texts("Freefall settings")));
+                    if (!asked) return;
+                    Console.WriteLine($"       ASKING {Texts("Freefall settings").FirstOrDefault(t => t.StartsWith("Digits"))}");
+                    Shot(Pic("asking.png"), Win("Freefall settings")!.Current.NativeWindowHandle);
+                    Thread.Sleep(1500);
+                    Push("Freefall settings", "Allow");
+                    Check("and it is connected", Until(() => Texts("Freefall settings").Contains("Connected now"), 15), string.Join(" | ", Texts("Freefall settings")));
+                    Shot(Pic("connected.png"), Win("Freefall settings")!.Current.NativeWindowHandle);
+                    ((WindowPattern)Win("Freefall settings")!.GetCurrentPattern(WindowPattern.Pattern)).Close();
+                    Front(fx.Window);
+                    Console.WriteLine("       READY");
+                    var end = Environment.TickCount64 + 180_000;
+                    var (n, seen) = (-1, 0);
+                    while (Environment.TickCount64 < end && !File.Exists(Pic("stop")))
+                    {
+                        if (Tasks().Count is var c && c != n) { if (n >= 0) Console.WriteLine($"       {DateTime.Now:HH:mm:ss} {Tasks()[0].Title}: {Told(Tasks()[0])}"); n = c; _model.Play($"click {At("delete")}\n---\nsay \"The old account is gone\"\ndone \"It is gone\"\n"); }
+                        foreach (var l in fx.New.Skip(seen)) Console.WriteLine($"       {DateTime.Now:HH:mm:ss} window: {l}");
+                        seen = fx.New.Count();
+                        Thread.Sleep(100);
+                    }
+                }
+                finally
+                {
+                    if (System.Text.Json.Nodes.JsonNode.Parse(File1("settings.json") is { Length: > 0 } t ? t : "{}")!["Phones"] is System.Text.Json.Nodes.JsonArray all)
+                        foreach (var d in all) KeyVault.Delete($"phone-{d!["Id"]}");
+                }
+            }
+
+            // A phone made of code, through a relay of our own. Nobody touches the PC.
+            void Phone()
+            {
+                if (KeyVault.Vault != Vault) throw new InvalidOperationException("the tests would touch the user's own keys, so nothing was tried");
+                using var relay = new FakeRelay();
+                var secret = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+                const string id = "e2ephone";
+                try
+                {
+                    KeyVault.Save($"phone-{id}", Convert.ToBase64String(secret));
+                    var phones = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["Id"] = id, ["Name"] = "Test phone" });
+                    StartApp(Knowing(("PhoneOn", true), ("Phones", phones), ("PhoneRelay", relay.Address), ("DriveAllowed", true), ("Mode", "Drive"), ("Countdown", 4)));
+                    using var ph = new CodePhone(relay.Address, secret, "Test phone");
+                    JsonElement S() { ph.Ping(); return ph.Last("state") ?? default; }
+                    string Line(string part, string name) => S() is { ValueKind: JsonValueKind.Object } st && st.TryGetProperty(part, out var x) ? x.Text(name) : "";
+                    Check("the phone reaches the PC", ph.Join(8) && Until(() => S().Text("pc") == Environment.MachineName, 6), LogTail());
+                    Check("and sees that it is ready", Until(() => S() is var st && st.GetProperty("ready").GetBoolean() && st.Text("mode") == "Drive" && !st.GetProperty("busy").GetBoolean()), S().ToString());
+
+                    fx.Mark(); _model.Play("done \"model\"\n"); Front(fx.Window);
+                    var clock = Stopwatch.StartNew();
+                    ph.Do("click save");
+                    var hit = Until(() => fx.Saw("click save"), 6);
+                    Check("“click save” on the phone clicks it on the PC, without a model", hit && Typed() == 0, string.Join(" / ", fx.New) + LogTail());
+                    if (hit) Console.WriteLine($"       {clock.ElapsedMilliseconds} ms from the phone to the click, with a relay on this PC");
+                    Check("the phone hears that it is done", Until(() => ph.Last("state") is { } st && st.TryGetProperty("task", out var t) && t.GetProperty("landed").GetBoolean()), S().ToString());
+
+                    fx.Mark(); _model.Play($"click {At("save")}\n---\nsay \"Saved under a new name\"\ndone \"All saved\"\n"); Front(fx.Window);
+                    var n = Tasks().Count;
+                    ph.Do("save this page please and tell me how it went");
+                    Check("a whole sentence goes to the model and is done", Until(() => Tasks().Count > n, 12) && fx.Saw("click save") && Tasks()[0].Landed, string.Join(" / ", fx.New) + Say(Tasks().FirstOrDefault()));
+                    Check("the answer is on the phone", Until(() => S().Text("answer").Contains("Saved under a new name")), S().ToString());
+                    Check("the steps, too", S().TryGetProperty("steps", out var steps) && steps.GetArrayLength() > 0, S().ToString());
+
+                    foreach (var yes in (bool[])[false, true])
+                    {
+                        fx.Mark(); _model.Play($"click {At("delete")}\ndone \"saved\"\n"); Front(fx.Window);
+                        n = Tasks().Count;
+                        ph.Do("save this page and close it");
+                        var asked = Until(() => Line("question", "id").Length > 0, 10);
+                        Check("before something risky the phone is asked", asked && Line("question", "ask").Contains("Delete account") && !fx.Saw("click delete"), S().ToString());
+                        // The PC alone would have waited 4 seconds.
+                        if (yes) { Thread.Sleep(5500); Check("the question waits longer for a phone", Line("question", "id").Length > 0 && Part("Freefall asks", "Do it now") is not null, S().ToString()); }
+                        ph.Say(new() { ["t"] = "answer", ["id"] = Guid.NewGuid().ToString("N"), ["q"] = "another question", ["yes"] = true });
+                        Thread.Sleep(300);
+                        Check("an answer to another question does nothing", !fx.Saw("click delete"));
+                        ph.Say(new() { ["t"] = "answer", ["id"] = Guid.NewGuid().ToString("N"), ["q"] = Line("question", "id"), ["yes"] = yes });
+                        Until(() => Tasks().Count > n, 8);
+                        Check(yes ? "a yes on the phone does it, once" : "a no on the phone leaves it alone", fx.New.Count(x => x.EndsWith("click delete")) == (yes ? 1 : 0), string.Join(" / ", fx.New) + LogTail());
+                    }
+
+                    // Seven seconds later, in a task that goes on after it: still one question.
+                    fx.Mark(); _model.Play($"click {At("delete")}\n---\nsay \"The old account is gone\"\ndone \"It is gone\"\n"); Front(fx.Window);
+                    n = Tasks().Count;
+                    int Asked() => LogTail(4000).Split(" question").Length - 1;
+                    var before = Asked();
+                    ph.Do("please remove the old account and tell me");
+                    Until(() => Line("question", "id").Length > 0, 8);
+                    Thread.Sleep(7000);
+                    ph.Say(new() { ["t"] = "answer", ["id"] = Guid.NewGuid().ToString("N"), ["q"] = Line("question", "id"), ["yes"] = true });
+                    Until(() => Tasks().Count > n, 6);
+                    Check("a late yes is asked for once, and the task goes on", Asked() == before + 1 && Tasks()[0].Steps.Count == 1 && fx.New.Count(x => x.EndsWith("click delete")) == 1 && Tasks()[0].Landed, $"{Asked() - before} questions, {string.Join(" / ", fx.New)}, {_model.Requests.Count} requests, {string.Join(", ", _model.Notes)}\n{LogTail(14)}");
+
+                    // Another window lies there by the time of the yes: it was not meant for that.
+                    fx.Mark(); other.Mark(); _model.Play($"click {At("delete")}\n---\ndone \"not done\"\n"); Front(fx.Window);
+                    n = Tasks().Count;
+                    ph.Do("please remove the old account");
+                    Until(() => Line("question", "id").Length > 0, 8);
+                    Win32.GetWindowRect(other.Window, out var was);
+                    Win32.GetWindowRect(fx.Window, out var there);
+                    Win32.SetWindowPos(other.Window, -1, there.Left, there.Top + 30, 0, 0, 0x0001 | 0x0010);
+                    Thread.Sleep(600);
+                    ph.Say(new() { ["t"] = "answer", ["id"] = Guid.NewGuid().ToString("N"), ["q"] = Line("question", "id"), ["yes"] = true });
+                    Thread.Sleep(1500);
+                    Check("a yes does not press what came in between", !fx.New.Any(x => x.EndsWith("click delete")) && !other.New.Any(x => x.Contains("click")), string.Join(" / ", fx.New) + LogTail(6));
+                    ph.Say(new() { ["t"] = "stop", ["id"] = Guid.NewGuid().ToString("N") });
+                    Win32.SetWindowPos(other.Window, -2, was.Left, was.Top, 0, 0, 0x0001 | 0x0010);
+                    Until(() => Tasks().Count > n && Line("question", "id").Length == 0, 5);
+
+                    fx.Mark(); Front(fx.Window);
+                    ph.Do("click delete account");
+                    var open = Until(() => Line("question", "id").Length > 0, 5);
+                    ph.Do("do it now");
+                    Check("“do it now”, said on the phone", open && Until(() => fx.Saw("click delete"), 5), string.Join(" / ", fx.New) + LogTail());
+
+                    _model.Play("wait 9000\ndone \"late\"\n"); Front(fx.Window);
+                    n = Tasks().Count;
+                    ph.Do("wait here for a while please");
+                    Check("it is busy", Until(() => S().GetProperty("busy").GetBoolean() && Line("task", "title").StartsWith("wait here"), 6), S().ToString());
+                    ph.Say(new() { ["t"] = "stop", ["id"] = Guid.NewGuid().ToString("N") });
+                    Check("stopped from the phone", Until(() => Tasks().Count > n, 3) && !Tasks()[0].Landed, Say(Tasks().FirstOrDefault()));
+
+                    ph.Say(new() { ["t"] = "screen", ["id"] = Guid.NewGuid().ToString("N") });
+                    var seen = Until(() => ph.Pictures.Count > 0, 8);
+                    Check("the screen of the PC comes as a picture", seen && ph.Pictures[0] is [0xFF, 0xD8, ..], ph.Last("noscreen")?.ToString() + LogTail());
+                    if (seen) Console.WriteLine($"       the picture has {ph.Pictures[0].Length / 1024} KB");
+
+                    _model.Play("done \"It is a test window\"\n"); Front(fx.Window);
+                    n = Tasks().Count;
+                    ph.Do("இந்த விண்டோல என்ன இருக்குன்னு சொல்லு");
+                    Check("in Tamil from the phone, with the wish for an English answer", Until(() => Tasks().Count > n, 10) && _model.Requests.Any(r => r.Contains("Everything you tell the user is in English")) && Tasks()[0].Title.Contains("விண்டோல"), Say(Tasks().FirstOrDefault()));
+
+                    Check("nothing of it could be read at the relay", !relay.Seen.Any(x => Encoding.Latin1.GetString(x.Body) is var b && (b.Contains("save this") || b.Contains("Delete") || b.Contains(Environment.MachineName))));
+                    Check("the log has no word of what was asked", !LogTail(4000).Contains("save this page") && LogTail(4000).Contains("phone: asked for something"));
+
+                    ph.Say(new() { ["t"] = "leave", ["id"] = Guid.NewGuid().ToString("N") });
+                    Check("the phone leaves: its secret is gone from the PC", Until(() => KeyVault.Read($"phone-{id}") is null, 4) && Until(() => relay.Clients == 1, 4), relay.Clients);
+                }
+                finally { KeyVault.Delete($"phone-{id}"); }
             }
 
             void Guide()

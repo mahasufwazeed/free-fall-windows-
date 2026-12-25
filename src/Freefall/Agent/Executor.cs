@@ -73,7 +73,12 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         double x, y;
         try { (x, y) = map.ToScreen(at.X, at.Y); } catch (LineException) { return summary; }
         overlay.FlyTo(x, y);
-        if (cut > 0) return summary;
+        var hit = NameAt(x, y);
+        _askedOn = (x, y, hit?.Name, TopAt(x, y), hit is null ? Look?.Invoke(x, y) : null);
+        return cut > 0 || hit is null ? summary : $"{summary} ({hit.Role} \"{hit.Name.Trim().Replace('"', '\'')}\")";
+    }
+    UiNode? NameAt(double x, double y)
+    {
         var look = Task.Run(() =>
         {
             var n = uia.At(x, y);
@@ -82,9 +87,27 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
                 else if (!string.IsNullOrWhiteSpace(n.Name)) return n;
             return null;
         });
-        try { if (look.Wait(700) && look.Result is { } hit) return $"{summary} ({hit.Role} \"{hit.Name.Trim().Replace('"', '\'')}\")"; }
-        catch (AggregateException) { }
-        return summary;
+        try { return look.Wait(700) ? look.Result : null; } catch (AggregateException) { return null; }
+    }
+    /// Not equality: the same thing is never compressed twice in the same way.
+    internal static bool Differs(byte[]? a, byte[]? b) => a is not null && b is not null && (a.Length != b.Length || a.Zip(b, (x, y) => Math.Abs(x - y)).Average() > 10);
+    nint TopAt(double x, double y) => Win32.WindowFromPoint(new POINT { X = (int)Math.Floor(x), Y = (int)Math.Floor(y) }) is not 0 and var h && !Mine(h) ? Win32.GetAncestor(h, 2) : 0;
+
+    /// Grey points of the last picture around a place on the screen. Set by the session.
+    public Func<double, double, byte[]?>? Look;
+    /// What the brain's last question was about: the place, the name of what is there, its window, and how it looked when
+    /// it has no name.
+    (double X, double Y, string? Name, nint Window, byte[]? Look)? _askedOn;
+    /// A yes is for what the question named, however long it took. Something else is there now: ask the model again.
+    void SameAsAsked(double x, double y)
+    {
+        if (_askedOn is not { } q || Math.Abs(q.X - x) + Math.Abs(q.Y - y) > 4) return;
+        _askedOn = null;
+        for (var i = 0; (q.Window != 0 && TopAt(x, y) is not 0 and var w && w != q.Window) || (q.Name is not null ? NameAt(x, y)?.Name != q.Name : Differs(q.Look, Look?.Invoke(x, y))); i++)
+        {
+            if (i == 4) throw new LineException("stale_target");
+            Thread.Sleep(80);
+        }
     }
 
     static JsonObject Via(string via) => new() { ["via"] = via };
@@ -439,6 +462,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
     {
         MakeWay(events);
         GuardSecure(c, l, uia.FocusIsSecure);
+        if (c.Confirmed && l.Verb is (Verb.Click or Verb.Double)) SameAsAsked(events[0].X, events[0].Y);
         if (Presses(l)) GuardPress(c, () => uia.At(events[0].X, events[0].Y));
         else if (PressesFocus(l)) GuardPress(c, uia.Focused);
         else if (TypesPress(l)) GuardPress(c, Button);
@@ -566,6 +590,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         var pid = WindowList.OwnerOf(top).Pid;
         _acted = (pid, top);
         if (l.Verb == Verb.Move) return Via("noop");
+        if (c.Confirmed && l.Verb is (Verb.Click or Verb.Double)) SameAsAsked(x, y);
         if (Presses(l)) GuardPress(c, () => uia.At(x, y));
         if (_ctrl)
         {

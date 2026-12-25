@@ -92,7 +92,7 @@ public sealed class Session : IDisposable
     {
         (Cfg, _host) = (cfg, host);
         _uia = new Uia();
-        _exec = new Executor(cfg, _uia, overlay) { AskUser = AskUser };
+        _exec = new Executor(cfg, _uia, overlay) { AskUser = AskUser, Look = Around };
         _ws.Text += Received;
         _ws.Binary += b => { if (Media.TryUnpack(b, out var k, out _, out var p) && k == MediaKind.VoicePcm) _host.Voice(p.ToArray()); };
         _ws.Closed += why => End(why);
@@ -391,7 +391,7 @@ public sealed class Session : IDisposable
         });
     }
     // Questions this app asks itself. The brain never hears of them; it waits up to 30 seconds for a step.
-    const string Own = "own-";
+    public const string Own = "own-";
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, TaskCompletionSource<bool>> _questions = new();
     int _asked;
     bool AskUser(string line, string? why)
@@ -481,12 +481,37 @@ public sealed class Session : IDisposable
         }
     }
 
+    /// For the user's own phone: smaller, with the same things left out as for the model.
+    public byte[] Picture()
+    {
+        var secrets = new SecretFields(new Uia());
+        var cap = new Capturer(() => Now) { MaxEdge = 1280, Quality = 55, Secrets = () => secrets.Look(Cfg.PrivateMode ? _exec.Target?.Pid : null) };
+        if (!Cfg.PrivateMode) return cap.Screen(Displays.UnderPointer()).Jpeg;
+        return cap.App(_exec.Target ?? throw new CaptureException("Private mode is on, and no app is shared yet.")).Jpeg;
+    }
+
+    volatile CapturedFrame? _lastFrame;
+    /// 32 by 32 grey points of the last picture around a place on the screen.
+    byte[]? Around(double x, double y)
+    {
+        const int n = 32;
+        if (_lastFrame is not { } f || f.Width < n || f.Height < n) return null;
+        int px = (int)((x - f.Region.X) * f.Width / f.Region.W), py = (int)((y - f.Region.Y) * f.Height / f.Region.H);
+        if (px < 0 || py < 0 || px >= f.Width || py >= f.Height) return null;
+        var o = new byte[n * n];
+        var all = new System.Windows.Media.Imaging.JpegBitmapDecoder(new System.IO.MemoryStream(f.Jpeg), System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames[0];
+        new System.Windows.Media.Imaging.FormatConvertedBitmap(all, System.Windows.Media.PixelFormats.Gray8, null, 0)
+            .CopyPixels(new System.Windows.Int32Rect(Math.Clamp(px - n / 2, 0, f.Width - n), Math.Clamp(py - n / 2, 0, f.Height - n), n, n), o, n, 0);
+        return o;
+    }
+
     void SendFrame(CapturedFrame f, Uia uia)
     {
         if (_end.IsCancellationRequested) return;
         var seq = ++_frameSeq;
         var map = new Mapping(f.Region, f.Width, f.Height);
         _exec.AddFrame(seq, map);
+        _lastFrame = f;
         _ws.Send(Media.Pack(MediaKind.Screen, Now, seq, f.Jpeg));
         var meta = new JsonObject
         {

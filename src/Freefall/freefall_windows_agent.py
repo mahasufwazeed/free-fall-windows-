@@ -20,6 +20,7 @@ import contextvars
 import json
 import os
 import re
+import sys
 import time
 from dataclasses import dataclass
 
@@ -51,7 +52,7 @@ Rules:
 - Plan only what the user asked for. No steps that only check, no passwords, no payment details: the user enters those.
 - Never plan again what is done. What was sent, posted, bought or deleted is never repeated.
 - Prefer the shortest way: open "https://..." reaches a website and open "Name" an app or a folder, without searching for them.
-- Write what the user will read in the language of the task.
+- Write steps, questions and answers in English, whatever language the task is in. Names, search words and text to type stay as the user gave them.
 
 Example of a whole plan, for "Read the total of the last order in Shop and send it to Mira, then do the same for Stock":
 step "Open Shop, find the last order and note its total" until "the last order with its total"
@@ -318,6 +319,8 @@ class Mission:
         if answer is None:
             return False
         kind, what = answer
+        if kind != "steps" and (english := sys.modules.get("freefall_windows_english")):
+            what = await english.in_english(self.b.provider, self.goal, what)
         if kind == "ask":
             raise Over("asked", what)
         if kind == "stuck":

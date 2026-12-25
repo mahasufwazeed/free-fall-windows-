@@ -5,12 +5,16 @@ using Freefall.Core;
 using Freefall.Native;
 
 Freefall.Tests.Pictures.SetProcessDpiAwarenessContext(-4); // real pixels, as the app uses
+if (Environment.GetEnvironmentVariable("FREEFALL_VAULT") is null) Environment.SetEnvironmentVariable("FREEFALL_VAULT", "FreefallTest"); // never the user's own keys
 if (args is ["fixture", ..]) return Freefall.Tests.Fixture.Run(args[1..]);
 if (args is ["select", var place2]) return Freefall.Tests.Lists.Select(place2);
 if (args is ["lists", ..]) return Freefall.Tests.Lists.Run(args[1..]);
 if (args is ["e2e", ..]) return Freefall.Tests.EndToEnd.Run(args[1..]);
 if (args is ["press", var place]) return Freefall.Tests.Pictures.Press(place);
 if (args is ["looks", var album]) return Freefall.Tests.Looks.Run(album);
+if (args is ["qr", var words, var to]) return Freefall.Tests.Phones.Code(words, to);
+if (args is ["relay", var number]) return Freefall.Tests.Phones.Serve(int.Parse(number));
+if (args is ["host", ..]) return Freefall.Tests.Phones.Host(args.ElementAtOrDefault(1) ?? "", args.ElementAtOrDefault(2));
 if (args is ["windows"]) return Freefall.Tests.Pictures.Windows();
 if (args is ["capture", var folder]) return Freefall.Tests.Pictures.Run(folder);
 
@@ -124,6 +128,10 @@ Check("OK in a harmless dialog does not", !Risk.Press("OK", "The file was saved.
 Same("a refused step says so", "You did not allow it", Describe.Failure("bad_command: not allowed by the user"));
 
 // Screenshots and slow models
+byte[] look = [.. Enumerable.Range(0, 1024).Select(i => (byte)(i * 7))];
+Check("the same place, compressed again, is the same", !Freefall.Agent.Executor.Differs(look, [.. look.Select((b, i) => (byte)Math.Clamp(b + i % 7 - 3, 0, 255))]));
+Check("another picture is not", Freefall.Agent.Executor.Differs(look, [.. look.Select(b => (byte)(255 - b))]));
+Check("without pictures nothing is said", !Freefall.Agent.Executor.Differs(null, look) && !Freefall.Agent.Executor.Differs(look, null));
 var book = new FrameBook();
 for (var i = 1u; i <= 5000; i++) book.Add(i, new(new(i, 0, 100, 100), 100, 100));
 Check("a screenshot from minutes ago is still known", book.Find(5000 - 8 * 300) is { } old && old.Region.X == 5000 - 8 * 300);
@@ -225,6 +233,7 @@ LastEnd.Begin("9.9.9", null);
 Check("ended without a reason", LastEnd.Before?.StartsWith("ended without a reason") == true, LastEnd.Before);
 LastEnd.Say("Quit"); LastEnd.Say("something later");
 Check("a known end leaves nothing to explain", !File.Exists(note) && Log.Tail(3).Any(x => x.EndsWith("closing: Quit")) && !Log.Tail(3).Any(x => x.Contains("something later")), string.Join(" / ", Log.Tail(3)));
+Freefall.Tests.Phones.Run(Check);
 try { Directory.Delete(Paths.Data, true); } catch (IOException) { }
 Console.WriteLine($"{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

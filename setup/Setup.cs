@@ -22,12 +22,12 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Freefall for Windows Setup")]
 [assembly: AssemblyProduct("Freefall for Windows")]
 [assembly: AssemblyCopyright("Freefall contributors, MIT License")]
-[assembly: AssemblyVersion("0.5.0.0")]
-[assembly: AssemblyFileVersion("0.5.0.0")]
+[assembly: AssemblyVersion("0.6.0.0")]
+[assembly: AssemblyFileVersion("0.6.0.0")]
 
 static class Setup
 {
-    public const string Name = "Freefall for Windows", Version = "0.5.0", Marker = "freefall-files.txt";
+    public const string Name = "Freefall for Windows", Version = "0.6.0", Marker = "freefall-files.txt";
     const string AppKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\FreefallForWindows";
 
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();

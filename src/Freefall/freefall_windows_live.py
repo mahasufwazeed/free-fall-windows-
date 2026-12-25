@@ -756,6 +756,7 @@ def teach_live(agent, session, decide, resolve):
     if "press enter" in agent.LIVE_PROMPT and "\n- find(target)" in agent.LIVE_PROMPT:
         text = re.sub(r'(\n    type "text".*)', lambda m: m.group(1) + "\n" + MORE_LINES, agent.LIVE_PROMPT, count=1)
         agent.LIVE_PROMPT = text.replace("\n- find(target)", "\n" + MORE_TOOLS + "\n- find(target)", 1)
+    agent.LIVE_PROMPT += "\n\nThe user may talk in Tamil or any other language. You always answer in English, spoken and written. Only text you type for them, names and search words stay as they said them."
     agent.TOOLS += [
         ToolSpec("controls", "List the controls of the current window with their state (checked, selected, greyed out).", {"type": "object", "properties": {"kind": {"type": "string", "description": "button, field, checkbox, row, link, tab..."}, "name": {"type": "string", "description": "Part of the name."}}}),
         ToolSpec("flow", 'Select list items, set tick boxes and press the button after them, checked step by step. Steps: select "A" "B", also select "C", unselect "A", tick "A", untick "B", press "Save".', {"type": "object", "properties": {"steps": {"type": "array", "items": {"type": "string"}, "description": f"At most {STEP_LIMIT} steps."}}, "required": ["steps"]}),
