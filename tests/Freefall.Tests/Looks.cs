@@ -77,6 +77,14 @@ static class Looks
 
             var set = new SettingsWindow(app);
             foreach (var page in (string[])["General", "Voice", "Models", "Safety", "Shortcuts", "Privacy", "About"]) { set.Go(page); Shoot(set, "settings-" + page, page is "Models" ? 1800 : page is "Voice" or "Privacy" ? 900 : 150); }
+            // The list of what you can say, opened
+            set.Go("Voice");
+            Settle(900);
+            static IEnumerable<DependencyObject> All(DependencyObject d) { for (var i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) { var c = VisualTreeHelper.GetChild(d, i); yield return c; foreach (var x in All(c)) yield return x; } }
+            All(set).OfType<System.Windows.Controls.Button>().First(b => b.Content as string == "Show the list").RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Settle(900);
+            All(set).OfType<System.Windows.Controls.ScrollViewer>().First(v => v.ScrollableHeight > 0).ScrollToVerticalOffset(330);
+            Shoot(set, "settings-Voice-list");
             set.Close();
             var his = new HistoryWindow(app);
             his.Fill();

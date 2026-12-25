@@ -73,17 +73,18 @@ public sealed class BrainProcess : IDisposable
         if (Port == 0) throw new InvalidOperationException($"Port {wanted} and the next 10 are used by other programs, so the brain could not start. Set another port in Settings > Models.");
         Token = Owner.NewToken();
         var args = new List<string> { "serve", "--host", "127.0.0.1", "--port", $"{Port}", "--only-named-hosted", "--provider", Providers.Spec(s.Provider, s.Model) };
-        args.AddRange(["--stt", s.VoiceLocal ? "off" : "openai:gpt-4o-mini-transcribe"]);
+        args.AddRange(["--stt", s.SpeechSpec ?? "off"]);
         if (s.Language.Length > 0) args.AddRange(["--stt-language", s.Language.Split('-')[0]]);
         var info = Command(args);
         var given = new List<string>();
-        foreach (var name in Providers.BrainKeys(s.Provider, Providers.LiveFor(s.LiveSpec, KeyVault.Has).Spec, !s.VoiceLocal))
+        foreach (var name in Providers.BrainKeys(s.Provider, Providers.LiveFor(s.LiveSpec, KeyVault.Has).Spec, s.SpeechKey))
             if (KeyVault.Read(name) is { Length: > 0 } key) { info.Environment[name] = key; given.Add(name); lock (Log.Secrets) Log.Secrets.Add(key); }
         info.Environment["FREEFALL_APP_KEYS"] = string.Join(',', given.Order());
         info.Environment["FREEFALL_EXIT_WITH_APP"] = "1";
         // When Windows does not list a control, Live looks for it in the picture. The brain's own choice for that is a
         // Gemini model. Without a Gemini key the model picked for tasks does it; it gets the pictures anyway.
         if (!given.Contains("GEMINI_API_KEY") && given.Count > 0 && Providers.Named(s.Provider) is { Scripted: false, KeyName: not null }) info.Environment["FREEFALL_GROUNDER"] = Providers.Spec(s.Provider, s.Model);
+        if (!s.AskBeforeEnter) info.Environment["FREEFALL_ENTER"] = "free";
         info.Environment[Owner.TokenEnv] = Token;
         var p = _p = Process.Start(info) ?? throw new InvalidOperationException("The brain did not start.");
         ChildJob.Add(p);

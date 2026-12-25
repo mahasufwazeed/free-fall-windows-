@@ -44,13 +44,14 @@ public static class Providers
     public static string? LiveOf(string provider) => Named(provider).KeyName is { } key ? Live.FirstOrDefault(l => l.Key == key).Spec : null;
 
     /// Only the keys this setup needs are handed to the brain.
-    public static List<string> BrainKeys(string provider, string liveSpec, bool cloudSpeech)
+    public static List<string> BrainKeys(string provider, string liveSpec, string? speechKey)
     {
         var o = new List<string>();
         void Add(string? k) { if (k is not null && !o.Contains(k)) o.Add(k); }
         Add(Named(provider).KeyName);
         Add(Live.FirstOrDefault(l => l.Spec == liveSpec).Key);
-        if (cloudSpeech || Named(provider).Vendor == "openai") Add("OPENAI_API_KEY");
+        Add(speechKey);
+        if (Named(provider).Vendor == "openai") Add("OPENAI_API_KEY");
         return o;
     }
 

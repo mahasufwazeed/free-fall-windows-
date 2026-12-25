@@ -177,7 +177,7 @@ public sealed class OnboardingWindow : Window
     {
         Say("Let Freefall see, hear and act", "Windows needs no special permissions for this, so Freefall sets its own limits.");
         _body.Children.Add(Point("\uE7B3", "See", "It takes screenshots only while it works for you."));
-        _body.Children.Add(Point("\uE720", "Hear", "The microphone is open only while you hold the talk keys, or while Live is on."));
+        _body.Children.Add(Point("\uE720", "Hear", "The microphone is open only while you hold the talk keys, or while Live is on. Hands free is off until you turn it on."));
         _body.Children.Add(Point("\uE962", "Act", "Background mode works inside apps and leaves your mouse alone. It asks before sending, deleting or paying."));
         _body.Children.Add(Point("\uE71A", "Stop", "Press Esc twice, any time, in any app. Everything stops."));
         var allow = new CheckBox { IsChecked = S.DriveAllowed };

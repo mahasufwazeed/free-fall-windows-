@@ -40,6 +40,28 @@ public static class Risk
         return Match(n) || Match(b) || Match(Read(n)) || Match(Read(b));
     }
 
+    static readonly Regex Sends = new(@"\b(?:message|messages|reply|replies|comment|chat|post|tweet|send|compose|caption|prompt|ask)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    static readonly HashSet<string> Messengers = new(StringComparer.OrdinalIgnoreCase) { "whatsapp", "telegram", "slack", "teams", "ms-teams", "discord", "signal", "messenger", "skype", "viber", "wechat", "line" };
+    /// Enter in this field most likely sends what is in it.
+    public static bool EnterSends(string field, string app) => Messengers.Contains(app) || app.StartsWith("whatsapp", StringComparison.OrdinalIgnoreCase) || Sends.IsMatch(field);
+
+    // Passwords and codes, signing in, signatures, and money: the brain's always-ask kinds (freefall/safety/gate.py), and any amount.
+    static readonly Regex Hands = new(string.Join('|',
+        @"\bpass(?:word|code|phrase|wort|key)s?\b|\bpwd\b|\b(?:user ?name|log ?in|logon|sign ?in|credentials?|apple ?id|otp|2fa)\b|one[- ]time|two[- ]factor|verification code|auth\w* code|digit code|(?:api|secret|private|access) (?:key|token)|(?:seed|recovery) phrase|secure",
+        @"signatur|\be-?sign|\bsign(?:ing|ed)?\b(?!\s*-?\s*(?:up|out|on|off)\b)|autograph|\binitials?\b",
+        @"\bpay|\bbuy|purchas|check[- ]?out|\border|\bsubscri|\btrial\b|\bupgrade\b|\brent\b|\bdonat|\bbook\b|\bbooking|\btransfer|\btip\b|\bpledge|\bbid\b|\breserve\b|(?:credit|debit|bank) ?card|card ?(?:number|holder)|\bcv[vc]|security code|\biban\b|\bexpir|\bwithdraw|\bdeposit|\binvest|\bsell\b|\btrade\b",
+        @"[$€£¥₹₽₩₺]\s*\d|\d\s*[$€£¥₹₽₩₺]|\b(?:usd|eur|gbp|jpy|inr|pkr|rs\.?|rub|chf|cad|aud|dollars?|euros?|pounds?|rupees?)\b",
+        @"kennw|wachtw|contrase|\bsenha|mot de passe|iniciar sesi|connecter|anmeld|einlogg|unterschr|\bfirm(?:ar|a|e)\b|assin(?:ar|e)|kaufen|bezahl|bestell|acheter|payer|command(?:er|e)|compr(?:ar|a)|pag(?:ar|a|o)\b|acquist",
+        "парол|войти|вход|подпис|оплат|купить|заказ|كلمة المرور|كلمة السر|تسجيل الدخول|توقيع|دفع|ادفع|شراء|اشتر|حوالة|पासवर्ड|लॉग|भुगतान|खरीद|हस्ताक्षर|پاس ورڈ|ادائیگی|خرید|密码|密碼|登录|登入|支付|付款|购买|購買|签名|パスワード|ログイン|支払|購入|署名|비밀번호|로그인|결제|구매|서명"), Quick);
+    static readonly Regex Pin = new(@"\bPIN\b");
+    /// A yes that was only heard is not enough for these: a video, another person or a mistake could have said it.
+    public static bool HandsOnly(string question)
+    {
+        var n = Normal(question);
+        var split = Normal(Regex.Replace(question, "(?<=[a-z0-9])(?=[A-Z])|[-]", " "));
+        return Pin.IsMatch(question) || Hands.IsMatch(n) || Hands.IsMatch(Bare(n)) || Hands.IsMatch(Read(n)) || Hands.IsMatch(split);
+    }
+
     /// Whether pressing the control called `name` needs a yes. `dialog` is the text of the dialog it is in, if any:
     /// OK under "Delete Report 12?" asks, Cancel there does not.
     public static bool Press(string name, string? dialog = null)

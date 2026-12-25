@@ -16,6 +16,8 @@ public sealed record SessionConfig(Mode Mode)
     public bool DrawingOn { get; init; }
     public bool DrawVisible { get; init; }
     public bool Confirm { get; init; } = true;
+    /// Ask before Enter where it most likely sends what was typed.
+    public bool AskEnter { get; init; } = true;
     public bool AppNotes { get; init; } = true;
     public int MaxEdge { get; init; } = 1366;
     public string? OwnerToken { get; init; }
@@ -313,6 +315,35 @@ public sealed class Session : IDisposable
         if (replay) d["replay"] = true;
         Send("input.text.append", d);
     });
+
+    /// Does one of the user's direct commands here, without the brain. Null: the model should do it.
+    public Task<string?> Direct(Quick q, bool first)
+    {
+        var o = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Interlocked.Increment(ref _pending);
+        Post(() =>
+        {
+            var gen = Volatile.Read(ref _generation);
+            try
+            {
+                if (first) _exec.NewTask();
+                _exec.Poster.Cancelled = () => gen != Volatile.Read(ref _generation) || _end.IsCancellationRequested;
+                o.TrySetResult(_exec.Direct(q));
+            }
+            catch (LineException e) { _exec.LetGo(); _exec.Poster.Release(true); o.TrySetException(e); }
+            catch (Exception e) when (e is UiaException or System.Runtime.InteropServices.COMException or InvalidCastException or System.ComponentModel.Win32Exception)
+            {
+                Log.Write($"direct: {e.GetType().Name}: {e.Message}");
+                o.TrySetException(new LineException("bad_command: that app did not answer"));
+            }
+            finally { Interlocked.Decrement(ref _pending); _stateSoon.Set(); }
+        });
+        return o.Task;
+    }
+    /// The names of what can be pressed in the window in front, for the recogniser.
+    public Task<List<string>> Names() => Task.Run(_exec.Names);
+    public nint Worked() => _exec.Worked();
+    public bool Asleep => _exec.Asleep;
 
     public void Audio(byte[] pcm) { if (_open) _ws.Send(Media.Pack(MediaKind.MicPcm, Now, ++_audioSeq, pcm)); }
     public void AudioEnd() => Post(() => { _dropUntilPause = false; _exec.NewTask(); FreshFrame(1500); SendState(true); Send("input.audio.end", new()); });

@@ -18,6 +18,7 @@ import sys
 
 START_LINE = "- Press win to open Start, ctrl+l for the browser address bar, ctrl+t for a new tab and alt+tab to switch apps."
 OPEN_LINES = """- To open an app, a folder or a website, or to switch to an app, write open "Name" (open "Notepad", open "Downloads", open "https://example.com"). Never use the Start menu (win) or alt+tab for that: system-wide shortcuts do not reach the app you are working in.
+- The PC's own controls work the same way: open "system volume 40", "system mute", "system brightness 70", "system play", "system pause", "system minimise", "system maximise", "system snap left", "system close window", "system show desktop", "system screenshot", "system battery", "system settings bluetooth", "system lock", "system sleep", "system restart", "system shut down". Freefall asks the user itself where that is needed.
 - Prefer keyboard shortcuts inside an app: ctrl+l focuses a browser address bar, ctrl+t opens a new tab, ctrl+n a new window or document.
 - To pick several items of a list: click the first, then hold ctrl, click each other one, release ctrl.
 - Look at a tick box before you click it, and click only when its state must change. The note after a click says its new state ("Agree" is now checked): then it is done, do not click it again."""

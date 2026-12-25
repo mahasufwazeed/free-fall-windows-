@@ -33,10 +33,14 @@ public sealed class StepView : Observable
     public StepRecord Record { get; init; } = new();
 }
 
-public sealed record Confirmation(string Id, string Summary, string Why, double Seconds, DateTime At);
+public sealed record Confirmation(string Id, string Summary, string Why, double Seconds, DateTime At)
+{
+    /// Passwords, signing in, signatures and payments: a yes that was only heard is not enough.
+    public bool HandsOnly { get; init; }
+}
 
 /// Everything the windows show, and everything they can ask for. Lives on the UI thread.
-public sealed class AppState : Observable, ISessionHost
+public sealed partial class AppState : Observable, ISessionHost
 {
     public Settings S { get; } = Settings.Load();
     public History History { get; } = History.Load();
@@ -105,11 +109,11 @@ public sealed class AppState : Observable, ISessionHost
     /// Waiting for the user to agree to who receives the screen.
     public bool NeedsConsent { get => _consent; private set => Set(ref _consent, value); }
     Confirmation? _confirm;
-    public Confirmation? Confirming { get => _confirm; private set { _asking = value is not null; if (value is null) Volatile.Write(ref _graceUntil, Environment.TickCount64 + 900); Set(ref _confirm, value); ConfirmChanged?.Invoke(); } }
+    public Confirmation? Confirming { get => _confirm; private set { _asking = value is not null; if (value is null) Volatile.Write(ref _graceUntil, Environment.TickCount64 + 900); Set(ref _confirm, value); ListenForAnswer(); ConfirmChanged?.Invoke(); } }
     public Mode Mode => S.EffectiveMode;
     public string ModeNote => Providers.Named(S.Provider).Scripted && S.Mode is Mode.Background or Mode.Drive ? "The Demo model only plans. Pick a real model to let it act." : Mode.Note();
     public string? PrivateAppName => !S.PrivateMode ? null : S.PrivateApp.Length == 0 ? "" : WindowList.Shareable().FirstOrDefault(a => a.Exe.Equals(S.PrivateApp, StringComparison.OrdinalIgnoreCase)).Name ?? S.PrivateApp;
-    public List<string> Recipients => Disclosure.Recipients(S.Provider, S.Model, LiveOn || LiveStarting ? _liveNow.Spec : null, S.VoiceLocal ? null : "openai:", _info?.Decider);
+    public List<string> Recipients => Disclosure.Recipients(S.Provider, S.Model, LiveOn || LiveStarting ? _liveNow.Spec : null, S.SpeechSpec, _info?.Decider);
     public string Indicator => Disclosure.Indicator(S.PrivateMode, PrivateAppName, Recipients, _session?.Sending == true, S.VoiceLocal && !LiveOn);
     public List<TaskRecord> Recent => [.. History.Tasks.Take(4)];
 
@@ -118,7 +122,13 @@ public sealed class AppState : Observable, ISessionHost
         _tick = new(DispatcherPriority.Background, _ui) { Interval = TimeSpan.FromMilliseconds(200) };
         _tick.Tick += (_, _) => Tick();
         _mic.Chunk += OnMic;
-        Speech.Finished += () => { };
+        Speech.Called += t => On(() => Called(t));
+        Speech.Woke += () => On(() => { _ = TellNames(); if (Talking || LiveOn) return; if (!IsBusy) Say(Status.Listening, null, 6); });
+        Speech.Asked += pcm => On(() =>
+        {
+            if (Talking || LiveOn || LiveStarting) return;
+            if (pcm.Length > 0) _ = Sentence(pcm); else if (Status == Status.Listening) Say(Status.Idle, null);
+        });
         _brain.Happened += e => On(() => Happened(e));
         _brain.Exited += why => On(() => { if (_session is null && Link != Link.Connecting) return; Log.Write("the brain stopped"); Lost($"The brain stopped. {why}"); });
     }
@@ -137,6 +147,7 @@ public sealed class AppState : Observable, ISessionHost
         ApplyTolerance();
         _tick.Start();
         if (S.Onboarded) Connect();
+        ListenAlong();
     }
 
     void ApplyTolerance() => _arbiter.MovesToTakeOver = S.Tolerance switch { Tolerance.Relaxed => 8, Tolerance.Strict => 1, _ => 3 };
@@ -216,7 +227,7 @@ public sealed class AppState : Observable, ISessionHost
             var cfg = new SessionConfig(Mode)
             {
                 Url = url, OwnerToken = _brain.Running ? _brain.Token : null, DriveAllowed = S.DriveAllowed, PrivateMode = S.PrivateMode, PrivateExe = S.PrivateApp,
-                HidePasswordManagers = S.HidePasswordManagers, DrawingOn = S.DrawingOn && !S.PrivateMode, DrawVisible = S.DrawingsVisible, Confirm = S.ConfirmRisky,
+                HidePasswordManagers = S.HidePasswordManagers, DrawingOn = S.DrawingOn && !S.PrivateMode, DrawVisible = S.DrawingsVisible, Confirm = S.ConfirmRisky, AskEnter = S.AskBeforeEnter,
                 MaxEdge = S.Speed < 0.25 ? 1600 : S.Speed > 0.75 ? 1280 : 1366,
             };
             var session = await System.Threading.Tasks.Task.Run(() => new Session(cfg, this, _overlay), cts.Token);
@@ -228,6 +239,7 @@ public sealed class AppState : Observable, ISessionHost
             if (_attempt > 0) Say(Status.Idle, "Back online", 2);
             _attempt = 0;
             Link = Link.Connected;
+            if (Commandable && !_session!.Asleep) _ = _session.Names(); // the first look at a window is the slowest
             Refresh();
         }
         catch (OperationCanceledException) { }
@@ -248,7 +260,7 @@ public sealed class AppState : Observable, ISessionHost
         if (hadTask) Finish(false, "Lost the brain while working");
         Confirming = null;
         if (LiveOn || LiveStarting) EndLive("the brain was lost");
-        _mic.Close();
+        CloseMic();
         var final = why == Session.AnotherFreefall || why.StartsWith("Open the app you want") || why.StartsWith("The brain is missing");
         if (final || _attempt >= Delays.Length) { (Link, Problem) = (Link.Problem, why.Length > 0 ? why : "Can't reach the brain"); Say(Status.Idle, null); return; }
         (Link, Problem) = (Link.Connecting, _attempt == 0 ? "Lost the brain. Reconnecting" : why);
@@ -265,7 +277,13 @@ public sealed class AppState : Observable, ISessionHost
     public void Submit(string text, bool spoken = false, bool replay = false)
     {
         text = text.Trim();
-        if (text.Length == 0) return;
+        if (text.Length == 0 || (!replay && TryDirect(text, spoken))) return;
+        ToModel(text, spoken, replay);
+    }
+
+    /// The model plans it.
+    void ToModel(string text, bool spoken, bool replay)
+    {
         if (!S.Covers(Recipients)) { _queued = text; NeedsConsent = true; FlyoutWanted?.Invoke(); return; }
         if (Providers.Named(S.Provider).KeyName is { } key && !KeyVault.Has(key) && S.AutoStartBrain)
         {
@@ -325,6 +343,7 @@ public sealed class AppState : Observable, ISessionHost
     {
         if (Confirming is not { } c) return;
         Log.Write($"answer: {(yes ? "yes" : "no")} ({by}, after {(DateTime.UtcNow - c.At).TotalSeconds:0.0} s)");
+        if (c.Id.StartsWith(DirectId)) _directAnswer?.TrySetResult(yes);
         Confirming = null;
         _session?.Reply(c.Id, yes);
         if (Steps.LastOrDefault(s => s.State == "waiting") is { } w) { w.State = yes ? "active" : "failed"; if (!yes) w.Time = "Cancelled"; }
@@ -339,6 +358,7 @@ public sealed class AppState : Observable, ISessionHost
     {
         S.Save();
         ApplyTolerance();
+        ListenAlong();
         SettingsChanged?.Invoke();
         if ((session || brain) && S.Onboarded) { if (IsBusy) StopAll(); Reconnect(brain); }
         Refresh();
@@ -366,9 +386,10 @@ public sealed class AppState : Observable, ISessionHost
         if (Talking || LiveOn || LiveStarting) return;
         GetReady();
         if (!S.Covers(Recipients)) { NeedsConsent = true; FlyoutWanted?.Invoke(); return; }
-        if (!S.VoiceLocal && _session is not { Open: true }) { Say(Status.Error, "The brain is not ready yet", 3); return; }
         Speech.Stop();
         lock (_talk) _talk.SetLength(0);
+        _commanding = Commandable && Speech.CanCommand;
+        if (_commanding) { Speech.Begin(Confirming is not null); _naming = TellNames(); }
         try { _mic.Open(S.Microphone); }
         catch (InvalidOperationException e) { Trouble = e.Message; Say(Status.Error, "The microphone did not open", 5); FlyoutWanted?.Invoke(); return; }
         _talkStart = DateTime.UtcNow;
@@ -382,26 +403,57 @@ public sealed class AppState : Observable, ISessionHost
         if (Talking)
         {
             lock (_talk) if (_talk.Length < 60 * Media.SampleRate * 2) _talk.Write(pcm);
-            if (!S.VoiceLocal) _session?.Audio(pcm);
+            if (_commanding) Speech.Pcm(pcm);
         }
-        else if (LiveOn && (S.Headphones || !_player.Speaking)) _session?.Audio(pcm); // half duplex, so it does not hear itself
+        else if (_along && !LiveOn && !LiveStarting) { if (!Speech.Speaking) { if (_answering) Speech.Answer(pcm); Speech.Hands(pcm); } }
+        else if (LiveOn && (S.Headphones || !_player.Speaking)) { _session?.Audio(pcm); if (_answering) Speech.Answer(pcm); } // half duplex, so it does not hear itself
         On(() => Level = level);
     }
 
-    void CancelTalk() { _mic.Close(); (Talking, Level) = (false, 0); lock (_talk) _talk.SetLength(0); }
+    void CancelTalk() { CloseMic(); (Talking, Level) = (false, 0); if (_commanding) Speech.Drop(); lock (_talk) _talk.SetLength(0); }
 
     public async void TalkUp()
     {
         if (!Talking) return;
-        _mic.Close();
+        CloseMic();
         (Talking, Level) = (false, 0);
         byte[] pcm;
         lock (_talk) pcm = _talk.ToArray();
-        if ((DateTime.UtcNow - _talkStart).TotalSeconds < 0.35) { Say(Status.Idle, $"Hold {S.TalkKeys} while you talk", 3); return; }
+        if ((DateTime.UtcNow - _talkStart).TotalSeconds < 0.35) { if (_commanding) Speech.Drop(); Say(Status.Idle, $"Hold {S.TalkKeys} while you talk", 3); return; }
         _lastTalk = pcm;
-        Say(Status.Thinking, null);
-        if (!S.VoiceLocal) { _session?.AudioEnd(); return; }
-        await Transcribe(pcm);
+        // Right after the start the recogniser may still be learning the commands. What was said is kept for it: nothing
+        // goes to a company before it is known not to be a command.
+        if (!_commanding && Commandable && SpeechHelper.Available)
+        {
+            Say(Status.Thinking, null);
+            await System.Threading.Tasks.Task.WhenAny(Speech.Ready(), System.Threading.Tasks.Task.Delay(6000));
+            if (Talking) return;
+            if (_commanding = Speech.CanCommand) { Speech.Begin(Confirming is not null); Speech.Pcm(pcm); _naming = TellNames(); }
+        }
+        // The names on the screen decide what "click ..." means: right after the start, or in a big window, they may still be on their way.
+        if (_commanding && !_naming.IsCompleted) await System.Threading.Tasks.Task.WhenAny(_naming, System.Threading.Tasks.Task.Delay(900));
+        if (Talking) return; // the user started again
+        _talkNumber++;
+        var (clock, named) = (System.Diagnostics.Stopwatch.StartNew(), _naming.IsCompleted);
+        if (_commanding && await Speech.End() is { Length: > 0 } command)
+        {
+            Caption = $"“{command}”";
+            if (TryDirect(command, true)) return;
+        }
+        Log.Write($"voice: {pcm.Length / 48000.0:0.0} s that are no command ({(!_commanding ? "not looked for" : $"{clock.ElapsedMilliseconds} ms{(named ? "" : ", without the names on the screen")}")})");
+        await Sentence(pcm);
+    }
+
+    /// A whole sentence: Windows writes it down here, or the company the user chose does. Nothing is sent before this,
+    /// and nothing at all when it was a command.
+    async System.Threading.Tasks.Task Sentence(byte[] pcm)
+    {
+        Say(Confirming is null ? Status.Thinking : Status.Waiting, null);
+        if (S.VoiceLocal || Confirming is not null) { await Transcribe(pcm); return; }
+        if (_session is not { Open: true } s) { Say(Status.Error, "The brain is not ready yet", 3); return; }
+        _lastTalk = pcm;
+        for (var i = 0; i < pcm.Length; i += 9600) s.Audio(pcm[i..Math.Min(pcm.Length, i + 9600)]);
+        s.AudioEnd();
     }
 
     async System.Threading.Tasks.Task Transcribe(byte[] pcm)
@@ -409,6 +461,9 @@ public sealed class AppState : Observable, ISessionHost
         try
         {
             var (text, sure) = await Speech.Listen(pcm, S.Language);
+            Log.Write($"heard: {text.Length} characters, {sure:P0} sure"); // never the words
+            // While a question waits, only an answer counts. Anything unclear leaves it open.
+            if (Confirming is not null) { if (text.Length == 0 || Quick.Parse(text, Quick_Around()) is not [{ What: Do.Yes or Do.No or Do.Stop }] || !TryDirect(text, true)) Say(Status.Waiting, "Say yes, no or do it now"); return; }
             if (text.Length == 0) { Say(Status.Error, "I could not hear that. Try again", 3.5); return; }
             if (sure < 0.45)
             {
@@ -447,11 +502,11 @@ public sealed class AppState : Observable, ISessionHost
         s.StartLive(_liveNow.Spec, S.LiveSpeaks);
     }
     /// Consent for Live names its company too.
-    public List<string> AskedRecipients => Disclosure.Recipients(S.Provider, S.Model, _wantLive ? _liveNow.Spec : null, S.VoiceLocal ? null : "openai:");
+    public List<string> AskedRecipients => Disclosure.Recipients(S.Provider, S.Model, _wantLive ? _liveNow.Spec : null, S.SpeechSpec);
 
     void EndLive(string? problem = null)
     {
-        _mic.Close();
+        CloseMic();
         _player.Flush();
         (LiveOn, LiveStarting, Level) = (false, false, 0);
         Changed(nameof(Indicator));
@@ -528,7 +583,7 @@ public sealed class AppState : Observable, ISessionHost
         else Steps.Add(new() { Text = q.Kept, State = "waiting", Record = new() { Text = q.Kept, CmdId = id } });
         Log.Write($"question: {(q.Ask.StartsWith("Type ") ? q.Kept : q.Ask.TrimEnd('?'))}{((why ?? q.Why) is { Length: > 0 } w ? $" ({w})" : "")}");
         Say(Status.Waiting, null);
-        Confirming = new(id, q.Ask, why ?? q.Why, wait, DateTime.UtcNow);
+        Confirming = new(id, q.Ask, why ?? q.Why, wait, DateTime.UtcNow) { HandsOnly = Risk.HandsOnly($"{summary} {why ?? q.Why}") };
     });
 
     void ISessionHost.StepStarted(string cmd, string line) => On(() =>
@@ -615,7 +670,7 @@ public sealed class AppState : Observable, ISessionHost
             if (!ConfirmHeld) _confirmLeft -= 0.2;
             if (Math.Abs((c.At - _confirmFor).TotalMilliseconds) > 0) (_confirmFor, _confirmLeft) = (c.At, c.Seconds);
             Changed(nameof(ConfirmLeft));
-            if (_confirmLeft <= 0) AnswerConfirm(false, "no answer in time"); // no answer means no
+            if (_confirmLeft <= 0) { AnswerConfirm(false, "no answer in time"); _missed = (c.Id.StartsWith(DirectId) ? _asked : null, Environment.TickCount64); } // no answer means no
         }
         var sending = _session?.Sending == true;
         if (sending != _wasSending) { _wasSending = sending; Changed(nameof(Indicator)); }

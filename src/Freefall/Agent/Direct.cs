@@ -1,0 +1,214 @@
+using System.IO;
+using Freefall.Core;
+using Freefall.Native;
+
+namespace Freefall.Agent;
+
+/// Clear commands, spoken or typed, are carried out here at once: no model, no screenshot, no waiting. See Core/Quick.cs
+/// for what counts as one. Everything else goes on to the model.
+public sealed partial class AppState
+{
+    const string DirectId = "direct-";
+    System.Threading.Tasks.TaskCompletionSource<bool>? _directAnswer;
+    int _direct;
+    volatile bool _commanding, _along;
+
+    /// The commands are in English.
+    bool Commandable => S.FastCommands && (S.Language.Length == 0 || S.Language.StartsWith("en", StringComparison.OrdinalIgnoreCase));
+
+    /// What the user has in front of them, for commands such as "next tab".
+    Around Quick_Around()
+    {
+        var h = _session?.Worked() ?? WindowList.Front()?.Hwnd ?? 0;
+        var exe = h == 0 ? "" : Processes.Exe(WindowList.OwnerOf(h).Pid);
+        return new(Quick.HasTabs(exe), Quick.IsBrowser(exe), Confirming is not null, Opener.Known, SystemControl.RunningApp);
+    }
+
+    /// True when it was a command: it is being done, or was answered.
+    bool TryDirect(string text, bool spoken)
+    {
+        if (!Commandable) return false;
+        if (Confirming is null && Quick.Answers(text))
+        {
+            // Too late for the last question, or there was none.
+            var late = _missed is { } m && Environment.TickCount64 - m.At < 60_000 ? _missed : null;
+            _missed = null;
+            if (late?.Q is { } q && Quick.Parse(text, Quick_Around() with { Asking = true }) is [{ What: Do.Yes }]) { _ = RunDirect([q with { Now = true }], spoken, false); return true; }
+            Say(Status.Idle, late is null ? "Nothing is waiting for your answer" : "That question ran out. Please ask again", 3);
+            return true;
+        }
+        if (Quick.Parse(text, Quick_Around()) is not { Count: > 0 } all) return false;
+        switch (all[0].What)
+        {
+            case Do.Yes or Do.No:
+                if (Confirming is not { } c) return false;
+                if (all[0].What == Do.Yes && c.HandsOnly) { Log.Write("answer: a spoken yes is not enough for a password or a payment"); Say(Status.Waiting, "Click Allow or press the key for this"); return true; }
+                AnswerConfirm(all[0].What == Do.Yes, spoken ? "you, by voice" : "you");
+                return true;
+            case Do.Stop:
+                if (!IsBusy && !LiveOn && Confirming is null) { Say(Status.Idle, "Nothing is running", 2); return true; }
+                StopAll("you said stop");
+                return true;
+        }
+        // The PC's own controls work in every mode. What touches an app needs a mode that may act, and a session to act in.
+        var apps = all.Any(q => !q.System);
+        if (apps && (S.PrivateMode || Mode == Mode.Guide || _session is not { Open: true })) return false;
+        // While a question waits, "next tab" is no answer to it.
+        if (Confirming is not null && !all.All(q => q.Beside)) return false;
+        _ = RunDirect(all, spoken, all.All(q => q.Beside) && (Task is { Ended: null } || LiveOn));
+        return true;
+    }
+
+    async System.Threading.Tasks.Task RunDirect(List<Quick> all, bool spoken, bool beside)
+    {
+        var t = new TaskRecord { Id = $"{DirectId}{++_direct}", Title = string.Join(", then ", all.Select(q => q.Said)), ModeName = Mode.Title() };
+        if (!beside)
+        {
+            // One task at a time, as with any other request.
+            if (Task is { Ended: null }) { Confirming = null; _session?.Stop("user-input"); _replacedAt = Environment.TickCount64; Finish(false, "Replaced by a new request"); }
+            (Answer, Trouble) = (null, null);
+            Steps.Clear();
+            Task = t;
+            Say(Status.Working, null);
+        }
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var said = "";
+        string? wrong = null;
+        for (var i = 0; i < all.Count && wrong is null; i++)
+        {
+            var q = all[i];
+            // Both sound the same to the recogniser: unmuting what is not muted means mute.
+            if (spoken && q.What == Do.Unmute) try { if (!SystemControl.Muted) q = q with { What = Do.Mute }; } catch (LineException) { }
+            var step = new StepView { Text = q.Said, State = "active", Record = new() { Text = q.Said, CmdId = t.Id } };
+            if (!beside) Steps.Add(step);
+            var began = clock.Elapsed.TotalMilliseconds;
+            try
+            {
+                if (Mode == Mode.DryRun) said = $"Planned: {q.Said}";
+                else
+                {
+                    _missed = null;
+                    if (q.Asks && !q.Now && !await AskDirect(q, step)) throw new LineException("bad_command: " + Executor.NotAllowed);
+                    if (!beside && !ReferenceEquals(Task, t)) return; // replaced or stopped meanwhile
+                    var h = _session?.Worked() ?? WindowList.Front()?.Hwnd ?? 0;
+                    var done = q.System ? await System.Threading.Tasks.Task.Run(() => SystemControl.Run(q, h)) : q.What == Do.CloseApp ? await System.Threading.Tasks.Task.Run(() => SystemControl.CloseApp(q.Text))
+                        : _session is { Open: true } s ? await s.Direct(q, i == 0) : throw new LineException("no_target_app");
+                    if (done is null)
+                    {
+                        if (all.Count > 1) throw new LineException($"open_not_found: there is no single “{q.Text}” to click");
+                        // Nothing of exactly that name: the model looks at the screen instead.
+                        if (ReferenceEquals(Task, t)) { Task = null; Steps.Clear(); ToModel($"Click “{q.Text}”", spoken, false); }
+                        return;
+                    }
+                    said = done;
+                }
+                step.Record.Ms = clock.Elapsed.TotalMilliseconds - began;
+                (step.State, step.Record.Status, step.Time) = ("done", "done", $"{step.Record.Ms / 1000:0.0} s");
+            }
+            catch (LineException e)
+            {
+                wrong = e.Message.StartsWith("open_failed: ") ? char.ToUpperInvariant(e.Message[13]) + e.Message[14..] : e.Message.StartsWith("open_not_found: ") ? char.ToUpperInvariant(e.Message[16]) + e.Message[17..] : Describe.Failure(e.Message);
+                (step.State, step.Record.Status, step.Time) = ("failed", "failed", "");
+            }
+            t.Steps.Add(step.Record);
+            Log.Write($"command: {q.Said}: {(wrong is null ? "done" : "failed, " + wrong)} ({(spoken ? "voice" : "typed")}, {step.Record.Ms:0} ms)");
+        }
+        if (beside)
+        {
+            (t.Ended, t.Landed, t.Problem) = (DateTime.UtcNow, wrong is null, wrong);
+            History.Add(t);
+            Changed(nameof(Recent));
+            Caption = wrong ?? said;
+            if (!IsBusy) Say(wrong is null ? Status.Done : Status.Error, Notice.Fit(wrong ?? said), 2.5);
+            return;
+        }
+        if (!ReferenceEquals(Task, t) || t.Ended is not null) return;
+        if (all is [{ What: Do.Battery or Do.Time or Do.Date or Do.Network }] && wrong is null) { Answer = said; if (S.SpeakReplies) SayAloud(said); }
+        Trouble = wrong;
+        Finish(wrong is null, wrong);
+        if (wrong is null) Say(Status.Done, Notice.Fit(said), 2.5);
+    }
+
+    async System.Threading.Tasks.Task<bool> AskDirect(Quick q, StepView step)
+    {
+        var id = $"{DirectId}{_direct}-{Environment.TickCount64}";
+        var answer = _directAnswer = new(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+        step.State = "waiting";
+        _asked = q;
+        Log.Write($"question: {q.Said}");
+        Say(Status.Waiting, null);
+        Confirming = new(id, $"{q.Said}?", "", Math.Clamp(S.Countdown, 1, 60), DateTime.UtcNow);
+        while (!answer.Task.IsCompleted && Confirming?.Id == id) await System.Threading.Tasks.Task.Delay(25);
+        return answer.Task.IsCompleted && answer.Task.Result;
+    }
+    /// A question that ran out. If it was about a direct command, "do it now" within a minute still means it.
+    (Quick? Q, long At)? _missed;
+    Quick? _asked;
+
+    /// While a question waits and the microphone is open anyway (Live, hands free), "do it now" and "no" answer it.
+    volatile bool _answering;
+    void ListenForAnswer()
+    {
+        var on = Confirming is { HandsOnly: false } && Commandable && SpeechHelper.Available && (LiveOn || _along);
+        if (on == _answering) return;
+        _answering = on;
+        Speech.Answers(on);
+    }
+
+    // The recogniser's side
+
+    System.Threading.Tasks.Task _naming = System.Threading.Tasks.Task.CompletedTask;
+    int _talkNumber;
+    async System.Threading.Tasks.Task TellNames()
+    {
+        var mine = ++_talkNumber;
+        List<string> names = [];
+        try { if (_session is { Open: true } s && !S.PrivateMode && Mode is Mode.Background or Mode.Drive) names = await s.Names().WaitAsync(TimeSpan.FromMilliseconds(1700)); }
+        catch (TimeoutException) { }
+        if (mine == _talkNumber) Speech.OnScreen(names);
+    }
+
+    /// The microphone is open and waits for "Freefall".
+    public bool HearsName => _along;
+
+    /// Gets the recogniser ready, and the microphone too when the user wants to talk without touching a key.
+    async void ListenAlong()
+    {
+        if (!S.Onboarded || !Commandable || !SpeechHelper.Available) { if (_along) { _along = false; if (!Talking && !LiveOn && !LiveStarting) CloseMic(); Speech.HandsFree(false); Changed(nameof(HearsName)); } return; }
+        try
+        {
+            await System.Threading.Tasks.Task.Run(Speech.Ready);
+            var on = S.HandsFree && Commandable;
+            Speech.HandsFree(on);
+            if (on == _along) return;
+            _along = on;
+            Log.Write($"hands free: {(on ? "listening for “Freefall” on this PC" : "off")}");
+            if (on) _mic.Open(S.Microphone); else if (!Talking && !LiveOn && !LiveStarting) CloseMic();
+            Changed(nameof(HearsName));
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
+        {
+            _along = false;
+            Log.Write($"hands free: {e.Message}");
+            if (S.HandsFree) { Trouble = e.Message; Say(Status.Error, "Hands free did not start", 4); }
+        }
+    }
+    /// Closed, unless it is still needed to hear "Freefall".
+    void CloseMic() { if (!_along || !S.HandsFree) _mic.Close(); }
+
+    void Called(string text)
+    {
+        // An answer to the question on the screen. Everything else needs "Freefall" first, or Live.
+        if (Confirming is { } c && Quick.Answers(text) | text.StartsWith("stop") | text.StartsWith("don't") | text.StartsWith("no "))
+        {
+            if (!_answering || (DateTime.UtcNow - c.At).TotalSeconds < 0.5) return;
+            Caption = $"“{text}”";
+            AnswerConfirm(text.StartsWith("yes") || text is "do it now" or "go ahead", "you, by voice");
+            return;
+        }
+        if (Talking || LiveOn || LiveStarting) return;
+        Caption = $"“{text}”";
+        if (!TryDirect(text, true)) Say(Status.Idle, "I heard you, but not what to do", 2.5);
+    }
+    void SayAloud(string text) { try { Speech.Say(text, S.Voice, S.VoiceRate); } catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception) { Log.Write($"voice: {e.Message}"); } }
+}

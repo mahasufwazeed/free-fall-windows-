@@ -1,3 +1,4 @@
+using System.IO;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using Freefall.Core;
@@ -59,7 +60,9 @@ public sealed class Microphone : IDisposable
     }
 
     /// `FREEFALL_MICROPHONE=silent`: silence in place of the real microphone, so that tests never record anyone.
-    static readonly bool Silent = Environment.GetEnvironmentVariable("FREEFALL_MICROPHONE") == "silent";
+    static readonly string Stand = Environment.GetEnvironmentVariable("FREEFALL_MICROPHONE") ?? "";
+    static readonly bool Silent = Stand.Length > 0;
+    static readonly string? Clip = Stand is "" or "silent" ? null : Stand;
 
     public void Open(string device)
     {
@@ -67,7 +70,20 @@ public sealed class Microphone : IDisposable
         if (Silent)
         {
             _run = true;
-            _thread = new(() => { while (_run) { Thread.Sleep(40); Chunk?.Invoke(new byte[ChunkBytes], 0); } }) { IsBackground = true, Name = "freefall-mic" };
+            // A test can put a recording in its place: whatever file is there when the microphone opens or while it is open.
+            _thread = new(() =>
+            {
+                byte[] say = [];
+                var at = 0;
+                while (_run)
+                {
+                    Thread.Sleep(40);
+                    var b = new byte[ChunkBytes];
+                    if (at >= say.Length && Clip is { } c && File.Exists(c)) try { (say, at) = (File.ReadAllBytes(c), 0); File.Delete(c); } catch (IOException) { say = []; }
+                    if (at < say.Length) { var n = Math.Min(b.Length, say.Length - at); Array.Copy(say, at, b, 0, n); at += n; }
+                    Chunk?.Invoke(b, Loudness(b));
+                }
+            }) { IsBackground = true, Name = "freefall-mic" };
             _thread.Start();
             return;
         }

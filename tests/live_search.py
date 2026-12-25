@@ -240,6 +240,59 @@ async def flows():
     check("says when the app keeps its selection to itself", err is None and "does not say" in done[0], (done, err))
 
 
+def lines():
+    for said, meant in {
+        'click "+ New"': 'click @"+ New"', "click “Save”": 'click @"Save"', 'click @"Save"': 'click @"Save"', 'click @"+ New" "+ New"': 'click @"+ New"', 'click @"Send" @center': 'click @"Send"',
+        "click @'Save'": 'click @"Save"', "click the Save button": 'click @"the Save button"', 'click on "Reply"': 'click @"Reply"', "click [Inbox]": 'click @"Inbox"', 'right-click "Report"': 'click @"Report" right',
+        'click "Report" right': 'click @"Report" right', "click Item 3": 'click @"Item 3"', 'double click "Report"': 'double @"Report"', '1. click "Save"': 'click @"Save"', "- click `Save`": 'click @"Save"',
+        'click @t3': "click @t3", "click 10 20": "click 10 20", "click 10 20 right": "click 10 20 right", 'scroll "Messages" down': 'scroll @"Messages" 0 5', 'scroll @"list" 0 5': 'scroll @"list" 0 5', "scroll the list up": 'scroll @"the list" 0 -5',
+        'press "enter"': "press enter", "press ctrl+a": "press ctrl+a", "open 'Notepad'": 'open "Notepad"', 'open "https://example.com/a?b=c"': 'open "https://example.com/a?b=c"', 'open "system volume 40"': 'open "system volume 40"',
+        'drag "Report" "Archive"': 'drag @"Report" @"Archive"', "wait 300": "wait 300", "nonsense here": "nonsense here", "": "",
+        # What is typed stays as it is, whatever it looks like.
+        'type "click “Save” now"': 'type "click “Save” now"', "type “hello”": "type “hello”", 'type "it’s fine"': 'type "it’s fine"', 'type "press enter"': 'type "press enter"',
+    }.items():
+        try:
+            got = live.tidy(said)
+        except ValueError as exc:
+            got = f"refused: {exc}"
+        check(f"{said!r} is read as it was meant", got == meant, got)
+    for said, word in {'type "my secret plan" enter': "press enter", 'type "hello" and press Enter': "press enter", 'click "Item 1" "Item 2"': "flow"}.items():
+        try:
+            got = live.tidy(said)
+        except ValueError as exc:
+            got = str(exc)
+        check(f"{said!r} says what to write instead", word in got and "secret" not in got, got)
+    els = [el("button", "Save draft"), el("button", "Send"), el("field", "Subject"), el("text", "Save"), el("link", "Inbox (3)"), el("button", "Gone", w=0), el("button", "Discard")]
+    got = live.nearest("save the draft", els)
+    check("names what comes closest", got[0] == "Save draft" and "Gone" not in got, got)
+    check("and something when nothing is close", live.nearest("zzzz", els)[:2] == ["Save draft", "Send"], live.nearest("zzzz", els))
+
+
+async def waits():
+    class Ring:
+        changes = 0
+
+    async def changing(ring, *at):
+        t = 0
+        for a in at:
+            await asyncio.sleep(a - t)
+            t = a
+            ring.changes += 1
+
+    async def took(ms, *at):
+        ring = Ring()
+        c = asyncio.create_task(changing(ring, *at))
+        n = await live.settle(ring, ms)
+        c.cancel()
+        return n
+
+    still, short, page, busy = await asyncio.gather(took(5000), took(450), took(6000, 0.3, 0.6, 1.0), took(2500, *[0.2 * i for i in range(1, 13)]))
+    check("a wait on a still screen ends early", 1400 <= still <= 1800, still)
+    check("a short wait is kept", 430 <= short <= 600, short)
+    check("a page that loaded ends the wait", 1600 <= page <= 2100, page)
+    check("a busy page gets all of its time", 2450 <= busy <= 2800, busy)
+
+
 async def modes():
     class Module:
         QUEUED_AFTER_DENY = ""
@@ -252,6 +305,8 @@ async def modes():
         check(f"{mode} clicks nothing", got["ok"] is ok and not a.sent, got)
 
 
+lines()
+asyncio.run(waits())
 asyncio.run(modes())
 asyncio.run(flows())
 print(f"{passed} passed, {failed} failed")

@@ -24,6 +24,25 @@ Freefall lives by the clock. Click the orange drop, or:
 
 You can change the first two in Settings > Shortcuts.
 
+**Say it and it happens** (new in 0.4.0, the Master Edition)
+
+Clear commands need no model and no internet. Windows understands them on this PC, and Freefall does them the moment you let go of the keys:
+
+| | For example |
+| --- | --- |
+| Apps and websites | "open Notepad", "switch to WhatsApp", "open YouTube", "search YouTube for piano" |
+| In the app in front | "click Save", "press Enter", "type hello", "scroll down", "select all", "copy", "undo" |
+| In the browser | "new tab", "next tab", "close tab", "go back", "refresh" |
+| Windows | "maximise this window", "snap left", "take a screenshot", "lock the screen", "open Wi-Fi settings" |
+| Sound and screen | "volume 40", "mute", "brightness 60", "next song", "pause" |
+
+"Click Save" works with the names of the buttons, links and fields in the window in front. Anything that is not a clear command goes to your model as before. The commands are in English. Settings > Voice has the whole list, and you can type them too.
+
+- **It asks first** before it closes a window or an app, sends, deletes, restarts, shuts down or signs out. Say "do it now" or "yes" to go ahead, "no" to leave it. "Restart the computer, do it now" skips the question.
+- **Passwords, signing in and payments need your click.** A spoken yes is not enough, because anyone in the room could say it.
+- **Hands free** (Settings > Voice, off at first): say "Freefall, next tab" without touching a key. The microphone stays open, and Windows listens for the name on this PC.
+- **Longer sentences** can be written down by Google or OpenAI instead of Windows (Settings > Voice). They understand more. They get nothing before you agree. Commands that Windows recognises stay on this PC; one it does not recognise counts as a sentence and goes to them.
+
 **Four ways to work**
 
 - **Dry run** plans every step and does nothing.
@@ -44,14 +63,15 @@ You can change the first two in Settings > Shortcuts.
 - Nothing is sent to a company until you agree to that company by name.
 - Password fields and password managers are black in the screenshots.
 - *One app (Private)* in Settings > Privacy shares a single app's windows and nothing else.
-- It asks before it sends, deletes, pays or types a password. Right before every click it also reads the name of the button under the pointer, so a model that aims wrong is stopped too. No answer means no.
-- Your voice is turned into text by Windows on this PC, unless you choose OpenAI.
+- It asks before it sends, deletes, pays or types a password, and before it closes, restarts or shuts down anything. Right before every click it also reads the name of the button under the pointer, so a model that aims wrong is stopped too. No answer means no.
+- Your voice is turned into text by Windows on this PC, unless you choose Google or OpenAI for longer sentences. Hands free listens for "Freefall" on this PC only. Freefall does not change your Windows speech profile.
 - Settings, history and the log are in `%APPDATA%\Freefall`. Text that Freefall types is not written there. The log says what Live searched, did and why it stopped, what was asked and answered, and why Freefall was closed.
 
 ## What is different from the Mac app
 
 - Speech to text uses the speech recognition that is part of Windows. It knows the languages installed in Windows and is less accurate than the Mac app's own voice models, which are not included. When it is unsure, it shows you the words first.
-- Freefall cannot act in apps that run as administrator, and never locks or signs out of Windows.
+- Freefall cannot act in apps that run as administrator, or answer the Windows permission prompt.
+- Commands are recognised in English. With a noisy room or an unusual name on a button, use the keys and say it again, or type it.
 - Some apps (many games, and a few that draw their own controls) ignore Background mode. Use Drive there.
 
 ## Build it yourself
@@ -70,9 +90,10 @@ Tests are in `tests/Freefall.Tests`:
 
 ```
 Freefall.Tests [lines_cases.json]        the parts without a screen; the file is from the Freefall repository
+Freefall.Tests pc                        the same, and volume, brightness and windows on this PC (it puts them back)
 Freefall.Tests capture <folder>          what a screenshot contains
 Freefall.Tests looks <folder>            a picture of every window, light and dark
-Freefall.Tests e2e <Freefall.exe> <folder> [background,drive,private,guide,asks,covered,live,closing,tools,flows]
+Freefall.Tests e2e <Freefall.exe> <folder> [background,drive,private,guide,asks,covered,live,closing,tools,flows,direct,web,enter,sentences]
 Freefall.Tests e2e <Freefall.exe> <folder> real qwen3.5:4b
 python -B tests/live_search.py <folder with the freefall package>
 ```

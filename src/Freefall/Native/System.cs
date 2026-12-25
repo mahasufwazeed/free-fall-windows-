@@ -96,6 +96,8 @@ public static class Opener
         ["windows settings"] = "Settings", ["terminal"] = "Terminal", ["cmd"] = "Command Prompt", ["powershell"] = "Windows PowerShell", ["store"] = "Microsoft Store",
         ["calc"] = "Calculator", ["word"] = "Word", ["excel"] = "Excel", ["powerpoint"] = "PowerPoint", ["textedit"] = "Notepad", ["mail"] = "Outlook",
     };
+    /// Short names people say for apps with longer ones.
+    public static IEnumerable<string> Short => Aliases.Keys.Concat(Folders.Keys).Append("downloads");
     static List<(string Name, string Id)>? _apps;
     static DateTime _read;
 
@@ -133,6 +135,22 @@ public static class Opener
         var apps = Apps().Where(a => !a.Name.StartsWith("Uninstall", StringComparison.OrdinalIgnoreCase)).ToList();
         (string, string)? First(Func<string, bool> f) { var h = apps.Where(a => f(Norm(a.Name))).OrderBy(a => a.Name.Length).FirstOrDefault(); return h.Name is null ? null : h; }
         return First(a => a == want) ?? First(a => a.StartsWith(want + " ")) ?? First(a => a.EndsWith(" " + want)) ?? (want.Length >= 4 ? First(a => a.Contains(want)) : null);
+    }
+
+    /// What a direct "open X" means, by a name that leaves no doubt: an app, a folder, an open window, a well-known site
+    /// or a web address. Null leaves it to the model.
+    public static string? Known(string name)
+    {
+        var n = Norm(name);
+        if (n.Length < 2) return null;
+        if (System.Text.RegularExpressions.Regex.IsMatch(name, @"^(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/\S*)?$")) return "https://" + name;
+        if (Folders.ContainsKey(n) || n == "downloads") return n;
+        var want = Norm(Aliases.GetValueOrDefault(n, n));
+        var apps = Apps().Where(a => !a.Name.StartsWith("Uninstall", StringComparison.OrdinalIgnoreCase)).Select(a => a.Name).OrderBy(a => a.Length).ToList();
+        if (apps.FirstOrDefault(a => Norm(a) == want) is { } exact) return exact;
+        if (Quick.Sites.TryGetValue(n, out var url)) return url;
+        if (Titled(name, true) is not null || Titled(name, false) is not null) return name;
+        return apps.FirstOrDefault(a => Norm(a).StartsWith(want + " ")) ?? apps.FirstOrDefault(a => Norm(a).EndsWith(" " + want));
     }
 
     static string? Folder(string name)

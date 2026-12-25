@@ -5,10 +5,15 @@
 //   listen <culture or -> <base64 of 16-bit mono 24 kHz PCM>
 //   say <rate -10..10> <base64 voice or -> <base64 text>
 //   stop
-//   names <base64 of app names, one per line>   (so "open <app>" is heard right)
 //   info
+// Commands ("volume up", "open Notepad", "click Save") are listened for while the user is still talking:
+//   words <base64 of lines "kind TAB words">    kinds: phrase, ends (may be followed by "do it now"), opener, name, level, page
+//   begin [answer]; screen <base64 names on the screen>; pcm <base64>...; end or drop
+//   hands on|off; hpcm <base64>...              all the time, for "Freefall, ..."
+//   answer on|off; apcm <base64>...             while a question waits and the microphone is open anyway
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -17,16 +22,17 @@ using System.Speech.AudioFormat;
 using System.Speech.Recognition;
 using System.Speech.Synthesis;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 [assembly: AssemblyTitle("Freefall speech helper")]
 [assembly: AssemblyProduct("Freefall for Windows")]
-[assembly: AssemblyVersion("0.3.4.0")]
+[assembly: AssemblyVersion("0.4.0.0")]
 
 static class FreefallSpeech
 {
     static readonly object Out = new object();
     static SpeechSynthesizer voice;
-    static string[] names = new string[0];
 
     static string Q(string s)
     {
@@ -53,32 +59,11 @@ static class FreefallSpeech
         return all.FirstOrDefault(r => r.Culture.Name == ui.Name) ?? all.FirstOrDefault(r => r.Culture.TwoLetterISOLanguageName == ui.TwoLetterISOLanguageName) ?? all.FirstOrDefault();
     }
 
-    static readonly string[] Verbs = { "open", "close", "click", "press", "scroll down", "scroll up", "go back", "search for", "type", "switch to", "show me", "find", "stop", "play", "pause", "zoom in", "zoom out", "new tab", "copy", "paste", "undo" };
-
-    /// One pass over the recording. `commands`: the short phrases people actually say come first.
-    static string Pass(RecognizerInfo info, byte[] pcm, bool commands, out double confidence)
+    /// One pass over a recording, as free speech.
+    static string Pass(RecognizerInfo info, byte[] pcm, out double confidence)
     {
         using (var e = new SpeechRecognitionEngine(info))
         {
-            if (commands)
-            {
-                e.LoadGrammar(new Grammar(new GrammarBuilder(new Choices(Verbs)) { Culture = info.Culture }) { Name = "verb", Priority = 1 });
-                var g = new GrammarBuilder(new Choices(Verbs)) { Culture = info.Culture };
-                g.AppendDictation();
-                e.LoadGrammar(new Grammar(g) { Name = "command", Priority = 1 });
-                if (names.Length > 0)
-                {
-                    var how = new Choices("open", "start", "launch", "switch to", "go to", "close");
-                    var app = new GrammarBuilder(how) { Culture = info.Culture };
-                    app.Append(new Choices(names));
-                    e.LoadGrammar(new Grammar(app) { Name = "app", Priority = 3, Weight = 1 });
-                    var then = new GrammarBuilder(how) { Culture = info.Culture };
-                    then.Append(new Choices(names));
-                    then.Append(new Choices("and", "and type", "and search for", "and click", "and write", "then"));
-                    then.AppendDictation();
-                    e.LoadGrammar(new Grammar(then) { Name = "app and more", Priority = 3, Weight = 1 });
-                }
-            }
             e.LoadGrammar(new DictationGrammar { Name = "free" });
             e.InitialSilenceTimeout = e.BabbleTimeout = TimeSpan.FromSeconds(12);
             e.EndSilenceTimeout = TimeSpan.FromMilliseconds(600);
@@ -86,7 +71,7 @@ static class FreefallSpeech
             string guess = null;
             float sure = 0;
             e.SpeechRecognitionRejected += (s, r) => { if (r.Result != null) { guess = r.Result.Text; sure = r.Result.Confidence; } };
-            e.SetInputToAudioStream(new MemoryStream(pcm), new SpeechAudioFormatInfo(24000, AudioBitsPerSample.Sixteen, AudioChannel.Mono));
+            e.SetInputToAudioStream(new MemoryStream(pcm), Ear.Format);
             var parts = new List<string>();
             double sum = 0;
             for (var i = 0; i < 40; i++)
@@ -96,12 +81,27 @@ static class FreefallSpeech
                 try { r = e.Recognize(); } catch (InvalidOperationException) { break; }
                 var text = r != null ? r.Text : guess;
                 if (string.IsNullOrEmpty(text)) { if (r == null) break; continue; }
-                parts.Add(text);
+                parts.Add(text.Replace("\t", " tab"));
                 sum += r != null ? r.Confidence : sure;
             }
             confidence = parts.Count == 0 ? 0 : sum / parts.Count;
             return string.Join(" ", parts);
         }
+    }
+
+    /// British and American English side by side: whichever is surer. Other languages have one.
+    public static List<RecognizerInfo> Ears(string culture)
+    {
+        var first = Pick(culture);
+        var o = new List<RecognizerInfo>();
+        if (first == null) return o;
+        o.Add(first);
+        if (first.Culture.TwoLetterISOLanguageName == "en")
+        {
+            var other = SpeechRecognitionEngine.InstalledRecognizers().FirstOrDefault(r => r.Culture.TwoLetterISOLanguageName == "en" && r.Culture.Name != first.Culture.Name);
+            if (other != null) o.Add(other);
+        }
+        return o;
     }
 
     static bool HasSound(byte[] pcm)
@@ -112,21 +112,247 @@ static class FreefallSpeech
 
     static void Listen(string culture, byte[] pcm)
     {
-        var info = Pick(culture);
-        if (info == null) { Say("{\"kind\":\"heard\",\"error\":\"no_language\"}"); return; }
+        var ears = Ears(culture);
+        if (ears.Count == 0) { Say("{\"kind\":\"heard\",\"error\":\"no_language\"}"); return; }
         double sure = 0;
-        var text = "";
+        string text = "", language = ears[0].Culture.Name;
         if (HasSound(pcm))
         {
-            text = Pass(info, pcm, true, out sure);
-            if (text.Length == 0 || sure < 0.35)
-            {
-                double other;
-                var free = Pass(info, pcm, false, out other);
-                if (text.Length == 0 || (free.Length > 0 && other > sure)) { text = free; sure = other; }
-            }
+            var heard = ears.Select(i => Task.Run(() => { double c; var t = Pass(i, pcm, out c); return Tuple.Create(t, c, i.Culture.Name); })).ToArray();
+            Task.WaitAll(heard);
+            var best = heard.Select(h => h.Result).OrderByDescending(h => h.Item1.Length > 0).ThenByDescending(h => h.Item2).First();
+            text = best.Item1; sure = best.Item2; language = best.Item3;
         }
-        Say("{\"kind\":\"heard\",\"text\":" + Q(text) + ",\"language\":" + Q(info.Culture.Name) + ",\"confidence\":" + sure.ToString("0.00", CultureInfo.InvariantCulture) + "}");
+        Say("{\"kind\":\"heard\",\"text\":" + Q(text) + ",\"language\":" + Q(language) + ",\"confidence\":" + sure.ToString("0.00", CultureInfo.InvariantCulture) + "}");
+    }
+
+    // Commands, while the user is still talking
+
+    static List<Ear> ears, hands, answers;
+    /// Without a key held down, a bare "yes" could be anyone's. These are not said by accident.
+    static readonly string[] Yes = { "do it now", "yes do it", "yes do it now", "yes go ahead", "go ahead" }, No = { "no", "no don't", "don't do it", "cancel", "stop", "stop it" };
+    static List<KeyValuePair<string, string>> words = new List<KeyValuePair<string, string>>();
+    static Timer starter;
+    static readonly object Turn = new object();
+    static int turn;
+
+    /// Only answers, and nothing else to choose from: a short "no" is easily lost among everything else that could be said.
+    static List<Ear> asks;
+    static bool asking;
+    static readonly string[] Yeses = { "yes", "yes please", "okay", "do it", "do it now", "yes do it", "yes do it now", "go ahead", "yes go ahead" }, Noes = { "no", "no no", "no thanks", "don't", "don't do it", "no don't", "cancel", "stop", "never mind", "not now" };
+
+    /// Said while a question waits, but no answer. They are listed so that they are not taken for one.
+    static readonly string[] Later = { "yesterday", "do it later", "do it tomorrow", "do it again", "wait", "wait what", "hold on", "hold on a second", "not yet", "what is it", "what is that", "who is it from", "who is that", "what does it do", "show me", "show me first", "why", "let me see", "I do not know", "know what it is first", "yes but", "do I" };
+
+    static void Begin(bool answer)
+    {
+        lock (Turn)
+        {
+            turn++;
+            asking = answer;
+            if (answer)
+            {
+                if (asks == null) asks = Ears("en-US").Where(i => i.Culture.TwoLetterISOLanguageName == "en").Select(i => new Ear(i, Yeses.Concat(Noes).Concat(Later).Select(w => new KeyValuePair<string, string>("phrase", w)).ToList(), Hear.Only)).ToList();
+                foreach (var e in asks) { e.Open(); e.Start(null); }
+            }
+            if (ears == null) ears = Ears("en-US").Where(i => i.Culture.TwoLetterISOLanguageName == "en").Select(i => new Ear(i, words, Hear.Held)).ToList();
+            foreach (var e in ears) e.Open();
+            Talk.Clear();
+            // The names on the screen come within a moment. Without them it starts anyway.
+            var mine = turn;
+            if (starter != null) starter.Dispose();
+            starter = new Timer(_ => { lock (Turn) if (mine == turn) foreach (var e in ears) e.Start(null); }, null, 400, Timeout.Infinite);
+        }
+    }
+    static void Screen(string[] names) { lock (Turn) { shown = names; if (ears != null) foreach (var e in ears) e.Start(names); } }
+    static string[] shown;
+
+    static void End()
+    {
+        List<Ear> all;
+        int mine;
+        lock (Turn) { all = ears; mine = turn; }
+        if (all == null) { Say("{\"kind\":\"command\",\"text\":\"\",\"confidence\":0}"); return; }
+        var t = Stopwatch.StartNew();
+        lock (Turn) foreach (var e in all) { e.Start(null); e.Close(); }
+        double span;
+        lock (Turn) span = Talk.Seconds();
+        var best = Decide(all.Select(e => e.Wait(1500, span)).ToList());
+        if (asking && asks != null)
+        {
+            foreach (var e in asks) e.Close();
+            best = Answered(best, asks.Select(e => e.Wait(1500, span)).Where(h => h.Text.Length > 0).ToList());
+        }
+        Say("{\"kind\":\"command\",\"text\":" + Q(best.Text) + ",\"confidence\":" + best.Sure.ToString("0.00", CultureInfo.InvariantCulture) + ",\"ms\":" + t.ElapsedMilliseconds + "}");
+    }
+
+    /// Two that agree need less than one alone, and one alone needs more when the other heard no command at all. Several
+    /// commands in one breath need the most. Talk that is no command is squeezed into one now and then, and gives itself
+    /// away: one of its words does not fit at all (`Weakest`). The numbers come from 372 recordings, a third of them sentences.
+    public static Heard Decide(List<Heard> heard)
+    {
+        var ok = heard.Where(h => h.Text.Length > 0).OrderByDescending(h => h.Sure).ToList();
+        if (ok.Count == 0) return new Heard("", 0);
+        // Questions to the model begin like this too. As a sentence, "what is the date" is still answered.
+        if (ok[0].Text.Contains("what ") && ok[0].Sure < 0.9) return new Heard("", ok[0].Sure);
+        // Numbers fit to a lot of talk.
+        if ((ok[0].Text.Contains("volume ") || ok[0].Text.Contains("brightness ")) && ok[0].Text.Split(' ').Length > 2 && ok[0].Sure < 0.85) return new Heard("", ok[0].Sure);
+        if (ok.Count > 1 && Same(ok[0].Text) == Same(ok[1].Text) && ok[0].Sure >= 0.5 && Math.Max(ok[0].Weakest, ok[1].Weakest) >= 0.3) return new Heard(ok[0].Text, Math.Max(ok[0].Sure, 0.8));
+        var other = heard.Any(h => h.Talk);
+        return ok.FirstOrDefault(h => h.Text.Contains(", then ") ? h.Sure >= 0.9 && h.Weakest >= 0.85 : other ? h.Sure >= 0.9 && h.Weakest >= 0.85 : h.Sure >= 0.8 && h.Weakest >= 0.4) ?? new Heard("", ok[0].Sure);
+    }
+    /// A yes counts when it won against everything else that could be said, and again among the answers. A no is
+    /// believed much sooner: nothing happens then.
+    static Heard Answered(Heard best, List<Heard> among)
+    {
+        bool yes = among.Count > 0 && among.All(h => Yeses.Contains(h.Text)) && among.Any(h => h.Sure >= 0.4), no = among.Any(h => Noes.Contains(h.Text) && h.Sure >= 0.5) || among.Count(h => Noes.Contains(h.Text) && h.Sure >= 0.2) > 1;
+        // "yes" alone is short, and the start of other words ("yesterday").
+        if (best.Text == "yes" && best.Sure < 0.85) yes = false;
+        if (Yeses.Contains(best.Text)) return yes ? new Heard("do it now", best.Sure) : new Heard("", best.Sure);
+        if (Noes.Contains(best.Text)) return no ? new Heard("no", best.Sure) : new Heard("", best.Sure);
+        return best.Text.Length == 0 && no && !yes ? new Heard("no", 0.5) : best;
+    }
+    /// Different words for the same, which are easily mixed up. For "mute" and "unmute" the app knows which one makes sense.
+    static string Same(string t)
+    {
+        switch (t) { case "unmute": return "mute"; case "save it": case "save this": return "save"; case "stop it": return "stop"; case "undo that": return "undo"; case "copy that": return "copy"; case "paste it": return "paste"; }
+        return t;
+    }
+
+    /// How long the user talked, without the silence around it and the click of the keys.
+    static class Talk
+    {
+        static readonly List<int> Peaks = new List<int>();
+        const int Window = 240; // 10 ms
+        public static void Clear() { Peaks.Clear(); }
+        public static void Add(byte[] b) { for (var i = 0; i + 1 < b.Length; i += Window * 2) { var p = 0; for (var k = i; k + 1 < b.Length && k < i + Window * 2; k += 2) p = Math.Max(p, Math.Abs((int)BitConverter.ToInt16(b, k))); Peaks.Add(p); } }
+        public static double Seconds()
+        {
+            if (Peaks.Count < 10) return 0;
+            var o = Peaks.OrderBy(x => x).ToList();
+            int floor = o[o.Count / 5], top = o[o.Count * 98 / 100], least = Math.Max(300, floor + (top - floor) / 10);
+            // Runs of sound with short gaps joined; one that is very short and stands alone is a click.
+            var runs = new List<int[]>();
+            for (var i = 0; i < Peaks.Count; i++)
+                if (Peaks[i] < least) continue;
+                else if (runs.Count > 0 && i - runs[runs.Count - 1][1] <= 20) runs[runs.Count - 1][1] = i;
+                else runs.Add(new[] { i, i });
+            if (runs.Count > 1) runs.RemoveAll(x => x[1] - x[0] < 7);
+            return runs.Count == 0 ? 0 : (runs[runs.Count - 1][1] - runs[0][0] + 1) / 100.0;
+        }
+    }
+
+    // Without keys: one recogniser listens for the name alone. What follows goes to the same ones as with the keys held.
+
+    static readonly List<byte[]> Room = new List<byte[]>();
+    static long heardAll, dropped, quiet;
+    static bool following;
+    static long from, since;
+    const int PerSecond = 48000;
+
+    static void Hands(bool on)
+    {
+        if (hands != null) foreach (var e in hands) e.Dispose();
+        hands = null;
+        lock (Turn) { Room.Clear(); heardAll = dropped = quiet = 0; following = false; }
+        if (!on) return;
+        // American English hears this name best. One is enough: what follows is checked by both.
+        var info = Ears("en-US").Where(i => i.Culture.TwoLetterISOLanguageName == "en").OrderByDescending(i => i.Culture.Name == "en-US").FirstOrDefault();
+        if (info == null) return;
+        hands = new List<Ear> { new Ear(info, words, Hear.Name) };
+        foreach (var e in hands) { e.Named += Named; e.Open(); e.Start(null); }
+    }
+    static byte[] After(long at) { var m = new MemoryStream(); var p = dropped; foreach (var b in Room) { if (p + b.Length > at) { var o = (int)Math.Max(0, at - p); m.Write(b, o, b.Length - o); } p += b.Length; } return m.ToArray(); }
+    static int Peak(byte[] b, int o, int n) { var p = 0; for (var k = o; k + 1 < b.Length && k < o + n; k += 2) p = Math.Max(p, Math.Abs((int)BitConverter.ToInt16(b, k))); return p; }
+    static int Loud()
+    {
+        var p = new List<int>();
+        foreach (var b in Room) for (var i = 0; i < b.Length; i += 960) p.Add(Peak(b, i, 960));
+        p.Sort();
+        return p.Count == 0 ? 300 : Math.Max(300, p[p.Count / 5] * 3);
+    }
+
+    /// Someone said the name. It counts only as the first word: "we were in free fall" is not a call.
+    static void Named(double at)
+    {
+        lock (Turn)
+        {
+            if (following) return;
+            var start = Math.Max(dropped, (long)(at * PerSecond) / 2 * 2);
+            var before = After(Math.Max(dropped, start - PerSecond * 45 / 100)).Take((int)Math.Min(PerSecond * 45 / 100, start)).ToArray();
+            int least = Loud(), loud = 0;
+            for (var i = 0; i < before.Length - PerSecond / 20; i += 960) if (Peak(before, i, 960) > least) loud++;
+            if (loud > 8) return;
+            following = true;
+            from = start; since = heardAll; quiet = 0;
+            shown = null;
+            Begin(false);
+            var sofar = After(from);
+            Hear1(sofar);
+        }
+        Say("{\"kind\":\"wake\"}");
+    }
+    static void Hear1(byte[] pcm)
+    {
+        Talk.Add(pcm);
+        foreach (var e in ears) e.Add(pcm);
+        var least = Loud();
+        for (var i = 0; i < pcm.Length; i += 960) quiet = Peak(pcm, i, 960) > least ? 0 : quiet + Math.Min(960, pcm.Length - i);
+    }
+    static void InRoom(byte[] pcm)
+    {
+        lock (Turn)
+        {
+            Room.Add(pcm); heardAll += pcm.Length;
+            while (Room.Count > 0 && heardAll - dropped > PerSecond * 20L) { dropped += Room[0].Length; Room.RemoveAt(0); }
+            if (!following) return;
+            Hear1(pcm);
+            var over = heardAll - from > PerSecond * 16L;
+            if (quiet < PerSecond / 2 && !over) return;
+            foreach (var e in ears) { e.Start(null); e.Close(); }
+            var span = Talk.Seconds();
+            var best = Decide(ears.Select(e => e.Wait(1500, span)).ToList());
+            if (best.Text.Length > 0 && !Names.Contains(best.Text)) { following = false; Say("{\"kind\":\"called\",\"text\":" + Q(best.Text) + ",\"confidence\":" + best.Sure.ToString("0.00", CultureInfo.InvariantCulture) + "}"); return; }
+            if (span > 1.15 || over) { following = false; Say("{\"kind\":\"asked\",\"pcm\":\"" + Convert.ToBase64String(After(from)) + "\"}"); return; }
+            // Only the name so far: wait for the rest.
+            if (heardAll - since > PerSecond * 5L) { following = false; Say("{\"kind\":\"asked\",\"pcm\":\"\"}"); return; }
+            quiet = 0;
+            Begin(false);
+            foreach (var e in ears) e.Start(shown);
+            Hear1(After(from));
+            quiet = 0;
+        }
+    }
+    public static readonly string[] Names = { "freefall", "free fall", "hey freefall", "okay freefall" };
+
+    static void Answer(bool on)
+    {
+        if (answers != null) foreach (var e in answers) e.Dispose();
+        answers = null;
+        if (!on) return;
+        var w = Yes.Concat(No).Concat(Later).Select(t => new KeyValuePair<string, string>("phrase", t)).ToList();
+        answers = Ears("en-US").Where(i => i.Culture.TwoLetterISOLanguageName == "en").Select(i => new Ear(i, w, Hear.Answers)).ToList();
+        foreach (var e in answers) { e.Caught += Caught; e.Open(); e.Start(null); }
+    }
+    static readonly List<Heard> Calls = new List<Heard>();
+    static Timer judge;
+    static void Caught(Heard h)
+    {
+        lock (Calls)
+        {
+            Calls.Add(h);
+            if (judge != null) judge.Dispose();
+            judge = new Timer(_ => Judge(), null, 160, Timeout.Infinite);
+        }
+    }
+    static void Judge()
+    {
+        List<Heard> all;
+        lock (Calls) { all = Calls.ToList(); Calls.Clear(); }
+        if (all.Any(h => Later.Contains(h.Text) && h.Sure > 0.4)) return;
+        var best = Decide(all);
+        if (Yes.Contains(best.Text) && best.Sure < 0.85) return;
+        if (best.Text.Length > 0) Say("{\"kind\":\"called\",\"text\":" + Q(best.Text) + ",\"confidence\":" + best.Sure.ToString("0.00", CultureInfo.InvariantCulture) + "}");
     }
 
     static int Main()
@@ -157,7 +383,23 @@ static class FreefallSpeech
                             if (a[2] != "-") try { voice.SelectVoice(Text(a[2])); } catch (ArgumentException) { }
                             voice.SpeakAsync(Text(a[3]));
                             break;
-                        case "names": names = Text(a[1]).Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).Distinct().Take(400).ToArray(); break;
+                        case "words":
+                            words = Text(a[1]).Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split('\t')).Where(l => l.Length == 2 && l[1].Trim().Length > 0).Select(l => new KeyValuePair<string, string>(l[0], l[1].Trim())).Distinct().ToList();
+                            lock (Turn) { if (ears != null) foreach (var e in ears) e.Dispose(); ears = null; }
+                            // Ready before the first word is spoken.
+                            Begin(true); lock (Turn) { turn++; foreach (var e in ears.Concat(asks)) { e.Start(null); e.Close(); } }
+                            if (hands != null) Hands(true);
+                            Say("{\"kind\":\"ready\"}");
+                            break;
+                        case "begin": lock (Turn) following = false; Begin(a.Length > 1 && a[1] == "answer"); break;
+                        case "screen": Screen(a.Length > 1 && a[1].Length > 0 ? Text(a[1]).Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries) : new string[0]); break;
+                        case "pcm": { var pcm = Convert.FromBase64String(a[1]); lock (Turn) { Talk.Add(pcm); if (ears != null) foreach (var e in ears) e.Add(pcm); if (asking && asks != null) foreach (var e in asks) e.Add(pcm); } break; }
+                        case "end": End(); break;
+                        case "drop": lock (Turn) { turn++; if (ears != null) foreach (var e in ears) { e.Start(null); e.Close(); } if (asks != null) foreach (var e in asks) e.Close(); } break;
+                        case "hands": Hands(a[1] == "on"); break;
+                        case "answer": Answer(a[1] == "on"); break;
+                        case "apcm": if (answers != null) { var pcm = Convert.FromBase64String(a[1]); foreach (var e in answers) e.Add(pcm); } break;
+                        case "hpcm": if (hands != null) { var pcm = Convert.FromBase64String(a[1]); foreach (var e in hands) e.Add(pcm); InRoom(pcm); } break;
                         case "stop": if (voice != null) voice.SpeakAsyncCancelAll(); break;
                         case "info":
                             using (var s = new SpeechSynthesizer())
@@ -166,9 +408,208 @@ static class FreefallSpeech
                             break;
                     }
                 }
-                catch (Exception e) { Say("{\"kind\":" + Q(a[0] == "listen" ? "heard" : "error") + ",\"error\":" + Q(e.Message) + "}"); }
+                catch (Exception e) { Say("{\"kind\":" + Q(a[0] == "listen" ? "heard" : a[0] == "end" ? "command" : "error") + ",\"error\":" + Q(e.Message) + "}"); }
             }
         }
         return 0;
     }
+}
+
+/// What one recogniser made of it.
+sealed class Heard
+{
+    public readonly string Text; public readonly double Sure, Weakest;
+    /// It was talk, not a command.
+    public bool Talk;
+    public Heard(string text, double sure, double weakest = 1) { Text = text; Sure = sure; Weakest = weakest; }
+}
+
+/// Sound that is still arriving: reading waits for more, until it is closed.
+sealed class Pipe : Stream
+{
+    readonly Queue<byte[]> _q = new Queue<byte[]>();
+    int _at;
+    long _read;
+    bool _done;
+    public void Add(byte[] b) { lock (_q) { if (_done) return; _q.Enqueue(b); Monitor.PulseAll(_q); } }
+    public void Finish() { lock (_q) { _done = true; Monitor.PulseAll(_q); } }
+    public override int Read(byte[] b, int o, int n)
+    {
+        lock (_q)
+        {
+            var got = 0;
+            while (got < n)
+            {
+                while (_q.Count == 0 && !_done) Monitor.Wait(_q);
+                if (_q.Count == 0) break;
+                var f = _q.Peek();
+                var k = Math.Min(n - got, f.Length - _at);
+                Buffer.BlockCopy(f, _at, b, o + got, k);
+                got += k; _at += k; _read += k;
+                if (_at == f.Length) { _q.Dequeue(); _at = 0; }
+            }
+            return got;
+        }
+    }
+    public override bool CanRead { get { return true; } }
+    public override bool CanSeek { get { return false; } }
+    public override bool CanWrite { get { return false; } }
+    public override long Length { get { return -1; } }
+    public override long Position { get { return _read; } set { } }
+    public override long Seek(long o, SeekOrigin w) { return _read; }
+    public override void SetLength(long v) { }
+    public override void Write(byte[] b, int o, int n) { }
+    public override void Flush() { }
+}
+
+/// What a recogniser is for: commands with the keys held, answers and nothing else, answers in an open microphone, or its name.
+enum Hear { Held, Only, Answers, Name }
+
+/// One Windows recogniser that knows only Freefall's commands, plus "something else" so that ordinary talk does not
+/// have to be squeezed into one of them.
+sealed class Ear : IDisposable
+{
+    public static readonly SpeechAudioFormatInfo Format = new SpeechAudioFormatInfo(24000, AudioBitsPerSample.Sixteen, AudioChannel.Mono);
+    const string Other = "other", OnScreen = "screen";
+    readonly SpeechRecognitionEngine _e;
+    readonly CultureInfo _c;
+    readonly Hear _for;
+    readonly ManualResetEvent _over = new ManualResetEvent(true);
+    readonly List<RecognitionResult> _got = new List<RecognitionResult>();
+    Grammar _screen;
+    Pipe _pipe;
+    bool _on;
+    public event Action<Heard> Caught;
+    public event Action<double> Named;
+
+    public Ear(RecognizerInfo info, List<KeyValuePair<string, string>> words, Hear what)
+    {
+        _c = info.Culture;
+        _for = what;
+        _e = new SpeechRecognitionEngine(info);
+        _e.UpdateRecognizerSetting("CFGConfidenceRejectionThreshold", 0); // every guess comes with how sure it is
+        // It must hear tomorrow what it hears today, and leave the user's own Windows speech profile as it is.
+        foreach (var learns in new[] { "AdaptationOn", "PersistedBackgroundAdaptation" }) try { _e.UpdateRecognizerSetting(learns, 0); } catch (Exception x) { if (!(x is KeyNotFoundException || x is ArgumentException || x is InvalidOperationException)) throw; }
+        var open = what == Hear.Name || what == Hear.Answers;
+        _e.EndSilenceTimeout = TimeSpan.FromMilliseconds(open ? 250 : 450);
+        _e.EndSilenceTimeoutAmbiguous = TimeSpan.FromMilliseconds(what == Hear.Name ? 300 : open ? 450 : 700);
+        if (what == Hear.Name) Listen();
+        else
+        {
+            Func<string, string[]> of = k => words.Where(w => w.Key == k).Select(w => w.Value).Distinct().ToArray();
+            Load("phrase", of("phrase"));
+            Load("ends", of("ends"));
+            Load("open", of("opener"), of("name"));
+            Load("close", new[] { "close", "quit" }, of("name"));
+            Load("level", of("level"), Enumerable.Range(0, 21).Select(i => Number(i * 5)).ToArray(), new[] { "percent" });
+            Load("page", new[] { "open" }, of("page"), new[] { "settings" });
+            if (what != Hear.Only) { var o = Start(); o.AppendWildcard(); _e.LoadGrammar(new Grammar(o) { Name = Other }); }
+        }
+        _e.SpeechRecognized += (s, r) => Got(r.Result);
+        _e.RecognizeCompleted += (s, r) => { _on = false; _over.Set(); };
+    }
+
+    /// The name, alone or with anything after it, against everything else and against words that sound close to it.
+    void Listen()
+    {
+        var alone = new GrammarBuilder(new Choices(FreefallSpeech.Names)) { Culture = _c };
+        var more = new GrammarBuilder(new Choices(FreefallSpeech.Names)) { Culture = _c };
+        more.AppendWildcard();
+        var near = new GrammarBuilder(new Choices("free", "for all", "three four", "feel", "fall", "free for all", "open", "before", "careful", "real", "reform", "football", "refill", "three")) { Culture = _c };
+        near.AppendWildcard();
+        var any = new GrammarBuilder { Culture = _c };
+        any.AppendWildcard();
+        foreach (var g in new[] { alone, more }) _e.LoadGrammar(new Grammar(g) { Name = "name" });
+        foreach (var g in new[] { near, any }) _e.LoadGrammar(new Grammar(g) { Name = Other });
+    }
+
+    GrammarBuilder Start()
+    {
+        var g = new GrammarBuilder { Culture = _c };
+        // The name may come first with the keys held too.
+        if (_for == Hear.Held) g.Append(new GrammarBuilder(new Choices(FreefallSpeech.Names)) { Culture = _c }, 0, 1);
+        return g;
+    }
+    /// The last part may be left out when there are three ("volume forty [percent]").
+    void Load(string name, params string[][] parts)
+    {
+        if (parts.Any(p => p.Length == 0)) return;
+        var g = Start();
+        for (var i = 0; i < parts.Length; i++) if (name == "level" && i == 2) g.Append(new GrammarBuilder(new Choices(parts[i])) { Culture = _c }, 0, 1); else g.Append(new Choices(parts[i]));
+        if (name == "close" || name == "ends") Now(g);
+        _e.LoadGrammar(new Grammar(g) { Name = name });
+    }
+    void Now(GrammarBuilder g) { g.Append(new GrammarBuilder("do it now") { Culture = _c }, 0, 1); }
+    static string Number(int n)
+    {
+        string[] o = { "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen" },
+            t = { "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety" };
+        return n == 100 ? "one hundred" : n < 20 ? o[n] : t[n / 10] + (n % 10 > 0 ? " " + o[n % 10] : "");
+    }
+
+    public void Open()
+    {
+        if (_on) { Close(); _over.WaitOne(1000); }
+        lock (_got) _got.Clear();
+        _pipe = new Pipe();
+    }
+    /// Starts to listen, once per turn. Until then the sound is kept, and it catches up faster than anyone talks.
+    public void Start(string[] names)
+    {
+        if (_on || _pipe == null) return;
+        if (_screen != null) { _e.UnloadGrammar(_screen); _screen = null; }
+        if (names != null && names.Length > 0)
+        {
+            var g = Start();
+            g.Append(new Choices("click", "click on", "press"));
+            g.Append(new Choices(names));
+            Now(g);
+            try { _e.LoadGrammar(_screen = new Grammar(g) { Name = OnScreen }); } catch (Exception e) { if (!(e is FormatException || e is InvalidOperationException || e is ArgumentException)) throw; _screen = null; }
+        }
+        _over.Reset();
+        _on = true;
+        _e.SetInputToAudioStream(_pipe, Format);
+        _e.RecognizeAsync(RecognizeMode.Multiple);
+    }
+    public void Add(byte[] pcm) { var p = _pipe; if (p != null) p.Add(pcm); }
+    public void Close() { var p = _pipe; if (p != null) p.Finish(); }
+
+    void Got(RecognitionResult r)
+    {
+        if (r == null || r.Grammar == null || string.IsNullOrEmpty(r.Text)) return;
+        if (_for == Hear.Held || _for == Hear.Only) { lock (_got) _got.Add(r); return; }
+        if (r.Grammar.Name == Other) return;
+        if (_for == Hear.Answers) { if (Caught != null) Caught(new Heard(r.Text, r.Confidence, Weakest(r))); return; }
+        var name = r.Words.FirstOrDefault(w => w.Text.StartsWith("free")) ;
+        if (Named != null && r.Audio != null && name != null && name.Confidence >= 0.9) Named(r.Audio.AudioPosition.TotalSeconds);
+    }
+
+    /// The words of the command itself. A clearly spoken "Freefall" says nothing about what came after it.
+    static List<RecognizedWordUnit> Said(RecognitionResult r)
+    {
+        var w = r.Words.ToList();
+        var name = w.FindIndex(x => x.Text.StartsWith("free"));
+        return name < 0 || name > 1 ? w : w.Skip(name + (name + 1 < w.Count && w[name].Text == "free" && w[name + 1].Text == "fall" ? 2 : 1)).ToList();
+    }
+    static double Weakest(RecognitionResult r) { var w = Said(r); return w.Count == 0 ? 0 : w.Min(x => (double)x.Confidence); }
+    static double Sure(RecognitionResult r) { var w = Said(r); return w.Count == r.Words.Count || w.Count == 0 ? r.Confidence : Math.Min(r.Confidence, w.Average(x => (double)x.Confidence)); }
+    static int Syllables(string t) { return t.Split(' ').Sum(w => Math.Max(1, System.Text.RegularExpressions.Regex.Matches(System.Text.RegularExpressions.Regex.Replace(w, "(?<=[^aeiouy])e$", ""), "[aeiouy]+").Count)); }
+
+    /// Everything that was said, if all of it was commands. `span`: how long the user talked. A command that covers only
+    /// a part of that, or that nobody says that slowly, was not what was said.
+    public Heard Wait(int ms, double span)
+    {
+        _over.WaitOne(ms);
+        lock (_got)
+        {
+            if (_got.Any(r => r.Grammar.Name == Other)) return new Heard("", 0) { Talk = true };
+            // Several in one breath are mostly talk that was cut into pieces. "Do it now" may follow after a pause.
+            if (_got.Count == 0 || _got.Count > 2 || (_got.Count == 2 && _got[1].Text != "do it now")) return new Heard("", 0);
+            var text = string.Join(", then ", _got.Select(r => r.Text));
+var pause = 0.5 * (_got.Count - 1) + (text.Contains("free") ? 0.7 : 0);
+            if (_got.Sum(r => r.Audio == null ? 0 : r.Audio.Duration.TotalSeconds) < span * 0.85 - (pause > 0 ? 0.4 : 0) || span > 0.7 + 0.3 * Syllables(text) + pause) return new Heard("", 0);
+            return new Heard(text, _got.Min(r => Sure(r)), _got.Min(r => Weakest(r)));
+        }
+    }
+    public void Dispose() { Close(); _over.WaitOne(500); _e.Dispose(); }
 }

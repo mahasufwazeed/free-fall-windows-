@@ -309,7 +309,7 @@ public sealed class ConfirmPill : FloatingWindow
     {
         _n.Text = _app.ConfirmLeft.ToString();
         var why = _app.Confirming is { Why.Length: > 0 } c ? c.Why + "\n" : "";
-        _sub.Text = why + (_app.ConfirmHeld ? "Paused while you decide" : "Skipped if you do not answer. Esc cancels.");
+        _sub.Text = why + (_app.ConfirmHeld ? "Paused while you decide" : _app.Confirming is { HandsOnly: true } ? "Needs your click. Skipped if you do not answer." : "Click, or say “do it now” or “no”. Skipped if you do not answer.");
     }
 
     void Refresh()

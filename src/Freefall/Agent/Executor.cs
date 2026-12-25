@@ -46,7 +46,16 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
     const string BackgroundFocus = "background_focus: that app is not in front, and focusing it would take the keyboard from you; click it with coordinates, or use Drive mode";
 
     public void AddFrame(uint seq, Mapping m) => _frames.Add(seq, m);
-    public Mapping? Frame(uint? seq) => _frames.Find(seq);
+    public Mapping? Frame(uint? seq) => seq == Here ? Whole() : _frames.Find(seq);
+    /// For direct commands: a "picture" that is the desktop itself, one pixel to one pixel. No screenshot is needed.
+    const uint Here = uint.MaxValue;
+    static Mapping Whole()
+    {
+        var all = Displays.All();
+        double x = all.Min(d => d.Bounds.X), y = all.Min(d => d.Bounds.Y);
+        int w = (int)(all.Max(d => d.Bounds.Right) - x), h = (int)(all.Max(d => d.Bounds.Bottom) - y);
+        return new(new(x, y, w, h), w, h);
+    }
     public Mapping? Latest => _frames.Latest;
     /// A new list comes only when the controls changed. A window that changes all the time makes several a second.
     public void AddTable(string id, List<ElementRow> rows, Mapping m) { lock (_gate) { _tables.AddLast((id, rows, m)); while (_tables.Count > 60) _tables.RemoveFirst(); } }
@@ -105,7 +114,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
             if (cfg.Mode == Mode.Drive && !cfg.DriveAllowed) throw new LineException(Bad + "drive needs consent");
         }
         if (cfg.PrivateMode && (Target is not { } b || !Processes.Alive(b))) throw new LineException("no_target_app");
-        if (l.IsElement) return Element(c, l, dry);
+        if (l.IsElement) { var e = Element(c, l, dry); _pressed = (double.NaN, double.NaN, Environment.TickCount64); return e; }
         if (l.Verb == Verb.Release && l.Keys[0] == "all")
         {
             if (dry) return Planned(["release all"]);
@@ -126,7 +135,10 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         }
         if (dry) return Planned(events.Where(e => e.Kind != EventKind.Sleep).Select(e => e.ToString()));
         if (l.Verb is Verb.Press or Verb.Hold && Keys.IsSessionChord(l.Keys)) throw new LineException("that shortcut locks or signs out of Windows; Freefall never presses it");
-        return cfg.Mode == Mode.Drive ? Drive(c, l, events) : Background(c, l, events);
+        var o = cfg.Mode == Mode.Drive ? Drive(c, l, events) : Background(c, l, events);
+        if (Presses(l)) _pressed = (events[0].X, events[0].Y, Environment.TickCount64);
+        else if (l.Verb == Verb.Press) _pressed = (double.NaN, double.NaN, Environment.TickCount64); // Tab, or a shortcut that opens a search box
+        return o;
     }
 
     static JsonArray Strings(IEnumerable<string> s) => new([.. s.Select(x => (JsonNode?)JsonValue.Create(x))]);
@@ -155,22 +167,159 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
 
     JsonObject Open(string name, bool dry)
     {
+        if (Quick.FromLine(name) is { } q) return System(q, dry);
         if (cfg.PrivateMode && dry) return Planned([$"open {name}"]);
         if (dry) return new() { ["via"] = "dry-run", ["planned"] = Strings([$"open {Opener.Kind(name)}"]) };
-        var before = Win32.GetForegroundWindow();
-        var (kind, what) = Opener.Open(name, cfg.PrivateMode ? Target : null);
-        for (var i = 0; i < 60 && !Poster.Cancelled(); i++)
+        // The same page twice in a moment is a second try because the first looked slow. One tab is enough.
+        if (!cfg.PrivateMode && name == _page.Url && Environment.TickCount64 - _page.At < 15_000 && Win32.IsWindow(_page.Window))
         {
-            Thread.Sleep(50);
+            Win32.Activate(_page.Window);
+            return new() { ["via"] = "noop", ["open"] = "url", ["opened_app"] = "already open", ["front"] = Win32.Title(_page.Window) };
+        }
+        var before = Win32.GetForegroundWindow();
+        var title = Win32.Title(before);
+        var (kind, what) = Opener.Open(name, cfg.PrivateMode ? Target : null);
+        nint front = 0;
+        for (var i = 0; i < 100 && !Poster.Cancelled(); i++)
+        {
+            Thread.Sleep(30);
             var f = Win32.GetForegroundWindow();
-            if (f == 0 || (f == before && i < 20)) continue;
+            if (f == 0) continue;
             var pid = WindowList.OwnerOf(f).Pid;
             if (pid == Processes.Self) continue;
+            // It was in front already: an app is ready at once, a page once the window shows another title.
+            if (f == before && i < 40 && !(kind == "app" ? Processes.Name(pid) == what : kind == "url" && Win32.Title(f) != title)) continue;
             (_acted, _field, _clicked) = ((pid, f), null, null);
             LastFront = (pid, f);
+            front = f;
             break;
         }
-        return new() { ["via"] = "hid-events", ["open"] = kind, ["opened_app"] = what };
+        if (kind == "url" && front != 0) _page = (name, front, Environment.TickCount64);
+        return new() { ["via"] = "hid-events", ["open"] = kind, ["opened_app"] = what, ["front"] = Win32.Title(front) };
+    }
+    (string Url, nint Window, long At) _page = ("", 0, 0);
+
+    /// `open "system volume 40"`: the model's way to the PC's own controls. What closes or ends something, or locks the
+    /// user out, asks every time: a page the model reads could have talked it into that.
+    JsonObject System(Quick q, bool dry)
+    {
+        if (cfg.PrivateMode) throw new LineException("off_target_app");
+        if (dry) return Planned([q.Said]);
+        if ((q.Asks || q.What == Do.Lock) && AskUser?.Invoke(q.Said, "Freefall always asks before this") != true) throw new LineException(Bad + NotAllowed);
+        return new() { ["via"] = "hid-events", ["open"] = "system", ["opened_app"] = q.Said, ["said"] = SystemControl.Run(q, Worked()) };
+    }
+    /// The window the user or the agent works in, never one of Freefall's own.
+    public nint Worked() => WindowList.Front() is { } f && f.Pid != Processes.Self ? f.Hwnd : LastFront is { } l && Win32.IsWindow(l.Hwnd) ? l.Hwnd : WindowList.Behind()?.Hwnd ?? 0;
+
+    // Direct commands: what the user said word for word, with the same guards as the model's lines
+
+    /// Does one command that needs an app. Null: there is nothing of that name to click, so the model should look.
+    public string? Direct(Quick q)
+    {
+        _now = q.Now;
+        try { return Directly(q); } finally { _now = false; }
+    }
+    string? Directly(Quick q)
+    {
+        // The line as the model would write it, so that a question about it reads the same.
+        JsonObject Do1(Line l) => Act(new("direct", l.Verb switch { Verb.Press => $"press {string.Join('+', l.Keys)}", Verb.Type => $"type {JsonValue.Create(l.Text)?.ToJsonString()}", Verb.Scroll => $"scroll {l.X} {l.Y} 0 {l.Y2}", _ => $"click {l.X} {l.Y}" }, Here, null, null, null, false, false, null), l);
+        // The talk keys may still be on their way up.
+        for (var i = 0; i < 75 && Keys.ModifierVks.Any(v => Win32.GetAsyncKeyState(v) < 0); i++) Thread.Sleep(20);
+        switch (q.What)
+        {
+            case Do.Open or Do.Search: return Open(q.Text, cfg.Mode == Mode.DryRun)["front"]?.ToString() is { Length: > 0 } t ? t : q.Said;
+            case Do.Keys:
+                if (q.Text == "enter" && cfg is { Confirm: true, AskEnter: true } && uia.Focused() is { } at && (at.Password || (at.IsField && Risk.EnterSends(at.Name, Processes.Exe(at.Pid)))) && (at.Password || !_now)
+                    && AskUser?.Invoke($"press enter ({(at.Password ? "secure field" : at.Role)} \"{at.Name.Replace('"', '\'')}\")", null) != true) throw new LineException(Bad + NotAllowed);
+                Do1(new(Verb.Press) { Keys = q.Text.Split('+') });
+                return q.Said;
+            case Do.Type:
+                for (var i = 0; i < 40 && uia.Focused() is not { IsField: true }; i++) Thread.Sleep(30); // an app that just opened
+                Do1(new(Verb.Type) { Text = q.Text });
+                return q.Said;
+            case Do.Scroll:
+            {
+                var map = Whole();
+                Win32.GetCursorPos(out var p);
+                var h = Worked();
+                if (h != 0 && Win32.GetWindowRect(h, out var r) && !(p.X > r.Left && p.X < r.Right && p.Y > r.Top && p.Y < r.Bottom && Lands(h, p.X, p.Y))) p = new() { X = (r.Left + r.Right) / 2, Y = (r.Top + r.Bottom) / 2 };
+                Do1(new(Verb.Scroll) { X = p.X - (long)map.Region.X, Y = p.Y - (long)map.Region.Y, Y2 = q.N * 120 });
+                return q.Said;
+            }
+            case Do.Click:
+            {
+                if (Named(Awake(o => Named(o, q.Text) is not null), q.Text) is not { } n) return null;
+                var map = Whole();
+                Do1(new(Verb.Click) { X = (long)(n.Rect.X + n.Rect.W / 2 - map.Region.X), Y = (long)(n.Rect.Y + n.Rect.H / 2 - map.Region.Y) });
+                return $"Clicked “{n.Name}”";
+            }
+        }
+        throw new LineException(Bad + "not a direct command");
+    }
+
+    bool _now;
+
+    /// The controls that can be seen and pressed in the window in front.
+    List<UiNode> Shown()
+    {
+        var o = new List<UiNode>();
+        if (Within() is not { } from) return o;
+        foreach (var (w, _) in from)
+            if (uia.Window(w.OwnerHwnd) is { } root) Walk(root, w.Hwnd);
+        return o;
+        void Walk(UiNode n, nint window)
+        {
+            if (n.Password || o.Count > 600) return;
+            if ((n.Role is "field" or "combobox" || (Pressable.Contains(n.Role) && n.Role is not "group")) && n.Name.Length is > 0 and < 80 && !n.Offscreen && n.Rect is { W: > 2, H: > 2 } && Lands(window, n.Rect.X + n.Rect.W / 2, n.Rect.Y + n.Rect.H / 2)) o.Add(n);
+            foreach (var c in n.Children) Walk(c, window);
+        }
+    }
+    /// Browsers, and apps built like one, describe a page only once somebody asks, and need a moment for it the first time.
+    readonly System.Collections.Concurrent.ConcurrentDictionary<nint, bool> _awake = new();
+    public bool Asleep => Worked() is var h && h != 0 && !_awake.ContainsKey(h) && WindowList.All().Any(w => w.Hwnd == h && (w.Class.StartsWith("Chrome_WidgetWin") || w.Class.StartsWith("Mozilla")));
+    List<UiNode> Awake(Func<List<UiNode>, bool> enough)
+    {
+        var (asleep, h) = (Asleep, Worked());
+        var o = Shown();
+        if (!asleep) return o;
+        var t = global::System.Diagnostics.Stopwatch.StartNew();
+        // Done once the list has grown and stands still, or when nothing more comes.
+        for (int first = o.Count, same = 0; !enough(o) && same < (o.Count > first ? 2 : 6) && t.ElapsedMilliseconds < 1500;)
+        {
+            Thread.Sleep(90);
+            var more = Shown();
+            same = more.Count == o.Count ? same + 1 : 0;
+            o = more;
+        }
+        _awake[h] = true;
+        return o;
+    }
+    /// The one control of that name. Null when there is none, or when it could be several.
+    public static UiNode? Named(IReadOnlyList<UiNode> shown, string name)
+    {
+        var want = Quick.Plain(name);
+        if (want.Length == 0) return null;
+        int Fits(UiNode n)
+        {
+            var has = Quick.Plain(n.Name);
+            return has == want ? 3 : has.StartsWith(want + " ") && has.Length < want.Length + 24 ? 2 : want.Length > 2 && $" {has} ".Contains($" {want} ") && has.Split(' ').Length <= want.Split(' ').Length + 3 ? 1 : 0;
+        }
+        var fit = shown.Where(n => n.Enabled).Select(n => (N: n, F: Fits(n))).Where(x => x.F > 0).ToList();
+        if (fit.Count == 0) return null;
+        List<UiNode> Best(IEnumerable<(UiNode N, int F)> of) => of.GroupBy(x => x.F).MaxBy(g => g.Key)?.Select(x => x.N).ToList() ?? [];
+        var best = Best(fit);
+        // The words "Name" next to the field "Name *": the field is meant.
+        if (best.All(n => n.Role is "text" or "image") && Best(fit.Where(x => x.N.IsField)) is [var field]) return field;
+        // A button and the text on it are one thing.
+        var controls = best.Where(n => n.Role is not ("text" or "image")).ToList();
+        if (controls.Count > 0) best = controls;
+        return best.Count == 1 || best.Skip(1).All(n => n.Rect.Intersect(best[0].Rect) is not null) ? best[0] : null;
+    }
+    /// The names a voice command could mean right now.
+    public List<string> Names()
+    {
+        try { return [.. Awake(_ => false).Where(n => n.Enabled && n.Role is not ("text" or "image" or "cell")).Select(n => Quick.Plain(n.Name)).Where(n => n.Length is > 1 and <= 40 && n.Split(' ').Length <= 5).Distinct().Take(150)]; }
+        catch (Exception e) when (e is UiaException or global::System.Runtime.InteropServices.COMException or InvalidCastException) { return []; }
     }
 
     JsonObject Copy(WireCommand c, bool dry)
@@ -203,9 +352,29 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         return false;
     }
 
+    (double X, double Y, long At)? _pressed;
+    /// An app moves the keyboard a moment after a click, in its own time. Text that follows at once must be judged by
+    /// where the keyboard will be: a click on the word "Password" puts it in the field beside it.
+    void Settle()
+    {
+        if (_pressed is not { } p) return;
+        _pressed = null;
+        long Age() => Environment.TickCount64 - p.At;
+        if (Age() > 1500) return;
+        var on = double.IsNaN(p.X) ? null : Soon(() => uia.At(p.X, p.Y));
+        var wary = on is not null && (on.Password || Risk.HandsOnly(on.Name));
+        while (Age() < (wary ? 1200 : 250))
+        {
+            var f = Soon(uia.Focused);
+            if (f is { Password: true } || (!wary && f is { IsField: true } && on is not null && f.Rect.Contains(p.X, p.Y))) return;
+            Thread.Sleep(20);
+        }
+    }
+
     void GuardSecure(WireCommand c, Line l, Func<bool> secure)
     {
         if (c.Confirmed) return;
+        if (IntoField(l)) Settle();
         if (LeavesFieldThenTypes(l) || (IntoField(l) && secure())) throw new LineException(SecureField);
     }
 
@@ -219,12 +388,15 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         if (!cfg.Confirm || c.Confirmed) return;
         (string Role, string Name, string? Dialog)? Look()
         {
-            var look = Task.Run(() => { try { return uia.Meaning(under()); } catch (Exception e) when (e is UiaException or System.Runtime.InteropServices.COMException or InvalidCastException) { return null; } });
+            var look = Task.Run(() => { try { return uia.Meaning(under()); } catch (Exception e) when (e is UiaException or global::System.Runtime.InteropServices.COMException or InvalidCastException) { return null; } });
             return look.Wait(2500) ? look.Result : null;
         }
         if (Look() is not { } on || !Risk.Press(on.Name, on.Dialog)) return;
         var why = Risk.Press(on.Name) ? null : on.Dialog;
-        if (AskUser?.Invoke($"{c.Raw} ({on.Role} \"{on.Name.Replace('"', '\'')}\")", why) != true) throw new LineException(Bad + NotAllowed);
+        var ask = $"{c.Raw} ({on.Role} \"{on.Name.Replace('"', '\'')}\")";
+        // "Click Send, do it now" has its yes already. Not for passwords, signatures and money.
+        if (_now && !Risk.HandsOnly($"{on.Name} {why}")) return;
+        if (AskUser?.Invoke(ask, why) != true) throw new LineException(Bad + NotAllowed);
         // The screen may have changed while the question was open: the yes was for this control only.
         if (Look() is not { } now || now.Name != on.Name) throw new LineException("stale_target");
     }
@@ -278,7 +450,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
     /// What Windows can say within a moment, or null: a slow app must not hold up the work.
     static T? Soon<T>(Func<T?> read, int ms = 400) where T : class
     {
-        var t = Task.Run(() => { try { return read(); } catch (Exception e) when (e is UiaException or System.Runtime.InteropServices.COMException or InvalidCastException) { return null; } });
+        var t = Task.Run(() => { try { return read(); } catch (Exception e) when (e is UiaException or global::System.Runtime.InteropServices.COMException or InvalidCastException) { return null; } });
         return t.Wait(ms) ? t.Result : null;
     }
 

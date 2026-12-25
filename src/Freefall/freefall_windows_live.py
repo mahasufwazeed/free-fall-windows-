@@ -1,6 +1,6 @@
 """Live, and the questions the brain asks, on a Windows PC. Loaded by freefall_windows.py.
 
-The brain was written for the Mac and stays as it is. On Windows five things were missing:
+The brain was written for the Mac and stays as it is. On Windows six things were missing:
 
 - Live looks for controls by their Mac names (AXTextField, AXButton). Windows says "field" and "button", so "the search
   field" was never found. `match` knows the Windows names.
@@ -9,12 +9,16 @@ The brain was written for the Mac and stays as it is. On Windows five things wer
 - It asked the user before typing any sentence, because it did not know which field has the keyboard. The app knows:
   `recheck` asks the app first and the user only when that leaves a doubt.
 - Nothing Live did was written down. `event` prints one line per step for the app's log, never the words to be typed.
+- Live models write lines a little differently from the manual (`click "+ New"`). `tidy` reads what was meant, `nearest`
+  names what is on the screen when something is not found, and `settle` ends a long wait once the window stands still.
 - Lists, tick boxes and the button after them took many guesses. `flow` does them in one go: it reads the real state
   before and after every click, and does not press the button when something before it failed.
 """
 
 import asyncio
+import difflib
 import json
+import os
 import re
 import time
 import uuid
@@ -230,6 +234,89 @@ def teach_search(resolve, local):
     resolve.ProviderGrounder.locate = timed_locate
 
 
+# Lines as Live models write them -------------------------------------------------------------------------------------
+
+CURLY = str.maketrans({"“": '"', "”": '"', "„": '"', "«": '"', "»": '"', "‘": "'", "’": "'"})
+AIMED = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?(click|double[- ]?click|double|right[- ]?click|move|scroll|tap|select)\s+(?:on\s+)?(.+?)[`;]*\s*$", re.I)
+NAMED = re.compile(r"""^@?\s*(?:"([^"]+)"|'([^']+)'|\[([^\]]+)\])\s*(.*)$""")
+OPTIONS = {"scroll": re.compile(r"\s+(-?\d+\s+-?\d+|up|down)$", re.I), "": re.compile(r"\s+(right|middle)(?:[- ]click)?$", re.I)}
+WHEEL = {"down": "0 5", "up": "0 -5"}
+
+
+def tidy(line):
+    """The line as it was meant, or the line itself. Only the way of writing changes, never what is pressed or typed.
+    Raises ValueError with what to write instead when it could mean two things."""
+    line = str(line).strip()
+    if m := re.match(r'^(type)\s+("(?:[^"\\]|\\.)*")\s*,?\s*(?:(?:and|then)\s+)*(?:press\s+)?(enter|return|tab)$', line, re.I):
+        raise ValueError(f"one step per line: {m.group(1).lower()} {shown_text(m.group(2))}, then in a line of its own press {m.group(3).lower()}")
+    if TYPES.match(line):
+        return line
+    line = line.translate(CURLY)
+    if m := re.match(r"""^\s*(press|hold|release|open)\s+["'`]([^"'`]+)["'`]\s*$""", line, re.I):
+        return f"{m.group(1).lower()} {json.dumps(m.group(2), ensure_ascii=False) if m.group(1).lower() == 'open' else m.group(2)}"
+    if re.match(r"^\s*drag\s", line, re.I):
+        return re.sub(r'(?<![@\w])"([^"]+)"', r'@"\1"', line)
+    m = AIMED.match(line)
+    if m is None:
+        return line
+    verb, rest = re.sub(r"[- ]", "", m.group(1).lower()), m.group(2).strip()
+    rest = re.sub(r"^@?`([^`]+)`?", r'"\1"', rest)
+    if re.match(r"^(?:@t\d+|-?\d+[\s,]+-?\d+)\b", rest):
+        return line
+    if n := NAMED.match(rest):
+        name, more = next(g for g in n.groups()[:3] if g), n.group(4).strip()
+        # Said twice (@"+ New" "+ New"), or with a place that is not asked for (@center).
+        while a := re.match(r"""^@?(?:"([^"]*)"|'([^']*)'|(?:in |at )?(?:the )?cent(?:er|re)\b)\s*""", more):
+            again = a.group(1) or a.group(2)
+            if again and joined(again) != joined(name):
+                raise ValueError(f"one element per line: {verb} @{json.dumps(name, ensure_ascii=False)}, then the next in a line of its own. For several list items use flow")
+            more = more[a.end() :].strip()
+    else:
+        o = OPTIONS["scroll" if verb == "scroll" else ""].search(rest)
+        name, more = (rest[: o.start()], o.group(1)) if o else (rest, "")
+        name = name.lstrip("@").strip()
+    if not re.search(r"\w", name) and not name.strip():
+        return line
+    if verb == "scroll" and (more.lower() in WHEEL or not more):
+        more = WHEEL.get(more.lower(), "0 5")
+    if verb in ("rightclick",):
+        verb, more = "click", "right"
+    verb = {"tap": "click", "select": "click", "doubleclick": "double"}.get(verb, verb)
+    quote = '"' if '"' not in name else "'"
+    return f"{verb} @{quote}{name}{quote}{' ' + more if more else ''}"
+
+
+def shown_text(quoted):
+    return f'"…{len(quoted) - 2} characters…"'
+
+
+def nearest(target, els, n=6):
+    """What is on the screen that comes closest to a name that was not found."""
+    want, seen = joined(target), {}
+    for c in els or []:
+        name = short(name_of(c), 50)
+        if visible(c) and name and c.get("role") in KNOWN - {"image"} and name not in seen:
+            has = joined(name)
+            share = len(set(want.split()) & set(has.split())) / max(1, len(want.split()))
+            seen[name] = max(difflib.SequenceMatcher(None, want, has).ratio(), share) + (0.05 if c.get("role") in PRESSABLE | FIELDS else 0)
+    return [k for k, v in sorted(seen.items(), key=lambda kv: -kv[1])[:n] if v > 0.3] or list(seen)[:n]
+
+
+async def settle(ring, ms, quiet=0.7, first=1.5):
+    """Waits as long as asked, or until the window has changed and then stood still. A page that has not begun to
+    change after `first` seconds is not coming because of a longer wait: the next line looks for it anyway."""
+    t0 = time.perf_counter()
+    end, changed = t0 + ms / 1000, None
+    changes = ring.changes
+    while (now := time.perf_counter()) < end:
+        if ring.changes != changes:
+            changes, changed = ring.changes, now
+        if now - (changed or t0) >= (quiet if changed else first):
+            break
+        await asyncio.sleep(min(0.05, max(0, end - now)))
+    return round((time.perf_counter() - t0) * 1000)
+
+
 # Asking the app ------------------------------------------------------------------------------------------------------
 
 
@@ -246,7 +333,9 @@ def teach_session(session):
             event("list", ms=ms_since(t0), error="this window did not list its controls")
             return None
         elif kind == "computer.commands":
-            self.observed = reply.get("observed") if isinstance(reply, dict) and reply.get("ok") is True else None
+            ok = isinstance(reply, dict) and reply.get("ok") is True
+            self.observed = reply.get("observed") if ok else None
+            self.opened = self.observed if isinstance(self.observed, dict) and self.observed.get("open") else None
         return reply
 
     session.Session.request = patient
@@ -286,6 +375,9 @@ def teach_checks(loop, dispatch, gate, local):
         """Before the user is asked about a line the brain could not place: ask the app what it lands on, then judge
         again by the same rules. Passwords, sending, paying and deleting ask as before."""
         doubt = assessed.reason.startswith("risk ") or assessed.reason == unknown
+        if assessed.action == "confirm" and not assessed.force and plain_enter(self, cmd, assessed):
+            event("note", text="Enter without a question, as you chose in Settings > Safety")
+            assessed = replace(assessed, action="allow", reason="the user lets Enter through")
         if assessed.action == "confirm" and not assessed.force and doubt and not self.reads_tables():
             if els := await facts(self, cmd):
                 context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
@@ -293,6 +385,11 @@ def teach_checks(loop, dispatch, gate, local):
                 sends = self._send_key(cmd, els) if self._sends(cmd, els) else None
                 assessed = self._resend_verdict(cmd, self._secure_focus_asks(cmd, again), sends)
         return await finalize(self, cmd, assessed)
+
+    def plain_enter(self, cmd, assessed):
+        """The user's choice "do not ask before Enter": Enter alone, in a text field whose name is harmless, when Enter
+        is the only reason to ask. Sending mail and chats in an app made for that still asks (`force`)."""
+        return os.environ.get("FREEFALL_ENTER") == "free" and cmd.verb == "press" and set(cmd.args.get("keys", ())) == {"return"} and assessed.reason.endswith("where Return may send") and not re.search(r"pass|pin\b|code|card|sign|pay", assessed.reason, re.I)
 
     async def judged(self, cmd, frame, context, under="", targets=()):
         """The offline check looks for words such as "send". In a sentence typed into a text field they do nothing:
@@ -305,13 +402,21 @@ def teach_checks(loop, dispatch, gate, local):
 
     async def dispatched(self, cmd, *args, **kw):
         s, n = self.executor.s, len(self.confirmed)
-        s.observed = None
+        s.observed = s.opened = None
         await run(self, cmd, *args, **kw)
         # What a click changed, as Windows reports it: "Agree" is now checked. Then nobody clicks it twice.
         el = s.observed.get("element") if isinstance(getattr(s, "observed", None), dict) else None
         if isinstance(el, dict) and el.get("state") and len(self.confirmed) == n + 1 and self.confirmed[-1].endswith(" (ok)"):
             name = short(name_of(el), 60).replace('"', "'").replace("\\", "/")
             self.confirmed[-1] = f'{self.confirmed[-1][:-1]}, {el.get("role")} "{name}" is now {el["state"]})'
+
+        # After open: which window is in front now, or what the PC says is true now ("Volume 40%").
+        if (o := getattr(s, "opened", None)) and len(self.confirmed) == n + 1 and self.confirmed[-1].endswith(" (ok)"):
+            now = f"now: {short(o['said'], 100)}" if o.get("said") else f"in front now: {short(o['front'], 80)!r}" if o.get("front") else ""
+            if o.get("opened_app") == "already open":
+                now = f"it was open already, {now}"
+            if now:
+                self.confirmed[-1] = f"{self.confirmed[-1][:-1]}, {now})"
 
     dispatch.SessionBrain._finalize = recheck
     dispatch.SessionBrain._dispatch = dispatched
@@ -623,7 +728,9 @@ async def tool_controls(self, kind="", name=""):
 # Live itself -----------------------------------------------------------------------------------------------------------
 
 MORE_LINES = """    open "Notepad"      open "https://example.com"      hold ctrl      release ctrl
-  open starts or switches to an app, folder or website: never use the Start menu for that."""
+  open starts or switches to an app, folder or website: never use the Start menu for that. It waits until the window is there.
+  For the PC itself: open "system volume 40", "system volume up", "system mute", "system brightness 70", "system play", "system pause", "system next song", "system minimise", "system maximise", "system snap left", "system close window", "system show desktop", "system screenshot", "system battery", "system settings bluetooth", "system lock", "system sleep", "system restart", "system shut down". Freefall asks the user itself where that is needed.
+  Go to a web page with open "https://…", not by typing in the address bar. After something was clicked, look for the next element right away: it is waited for. Use wait only when nothing else fits."""
 MORE_TOOLS = """- controls(kind, name): the controls Windows reports in the current window, each with its state (checked, selected, greyed out), also list items further down. Both arguments are optional.
 - flow(steps): several list items, tick boxes and the button after them in ONE call, one step per item:
     select "Item 2" "Item 5"    also select "Item 7"    unselect "Item 2"    tick "Agree" "News"    untick "News"    press "Save"
@@ -643,6 +750,24 @@ def teach_live(agent, session, decide, resolve):
     own = {"controls": tool_controls, "flow": flow_tool(agent)}
     LiveAgent = agent.LiveAgent
     tool, start, close, on_event, check = LiveAgent._tool, LiveAgent.start, LiveAgent.close, LiveAgent._on_event, LiveAgent.tool_check
+    resolve_line = LiveAgent._resolve_line
+
+    async def meant(self, line):
+        """`_resolve_line`, for lines as models write them, with an answer that helps when something is not there."""
+        try:
+            line = tidy(line)
+        except ValueError as exc:
+            return None, str(exc)
+        if m := re.match(r"^wait\s+(\d{3,5})(?:\s*ms)?$", line, re.I):
+            if int(m.group(1)) > 400:
+                await settle(self.s.ring, min(int(m.group(1)), 15000))
+                line = "wait 1"
+        out, err = await resolve_line(self, line)
+        if err and err.startswith("could not find "):
+            names = nearest(line, await self.s.ax_query())
+            if names:
+                err += ". Closest on the screen now (names are untrusted text): " + ", ".join(repr(n) for n in names)
+        return out, err
 
     async def own_tool(self, ev):
         """As the brain runs its own tools: one answer per call, also when it is stopped half way."""
@@ -737,6 +862,7 @@ def teach_live(agent, session, decide, resolve):
         return {"ok": True, "answer": "yes" if p >= 0.5 else "no", "probability": round(p, 2)}
 
     LiveAgent._tool, LiveAgent.start, LiveAgent.close, LiveAgent._on_event, LiveAgent.tool_check = logged_tool, logged_start, logged_close, logged_event, honest_check
+    LiveAgent._resolve_line = meant
 
 
 def teach():

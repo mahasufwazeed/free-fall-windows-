@@ -11,8 +11,13 @@ public sealed class SpeechHelper : IDisposable
 {
     Process? _p;
     readonly Lock _gate = new();
-    TaskCompletionSource<JsonElement>? _heard, _info;
+    TaskCompletionSource<JsonElement>? _heard, _info, _command;
     public event Action? Finished;
+    /// Hands free: a command after "Freefall", or the sound of a request in the user's own words.
+    public event Action<string>? Called;
+    public event Action<byte[]>? Asked;
+    /// It heard its name and listens to what follows.
+    public event Action? Woke;
     static string Exe => Path.Combine(AppContext.BaseDirectory, "FreefallSpeech.exe");
     public static bool Available => File.Exists(Exe);
 
@@ -28,7 +33,8 @@ public sealed class SpeechHelper : IDisposable
         p.OutputDataReceived += (_, e) => { if (e.Data is not null) Got(e.Data); };
         p.BeginOutputReadLine();
         p.EnableRaisingEvents = true;
-        p.Exited += (_, _) => { _heard?.TrySetException(new IOException("The speech helper stopped")); _info?.TrySetException(new IOException("The speech helper stopped")); };
+        p.Exited += (_, _) => { _heard?.TrySetException(new IOException("The speech helper stopped")); _info?.TrySetException(new IOException("The speech helper stopped")); _command?.TrySetResult(default); };
+        _worded = _hands = false;
         return _p = p;
     }
 
@@ -42,7 +48,12 @@ public sealed class SpeechHelper : IDisposable
             {
                 case "heard": _heard?.TrySetResult(e); break;
                 case "info": _info?.TrySetResult(e); break;
-                case "said": Finished?.Invoke(); break;
+                case "said": _quiet = Environment.TickCount64 + 300; Finished?.Invoke(); break;
+                case "command": _command?.TrySetResult(e); break;
+                case "called": Called?.Invoke(e.Str("text")); break;
+                case "asked": Asked?.Invoke(Convert.FromBase64String(e.Str("pcm"))); break;
+                case "wake": Woke?.Invoke(); break;
+                case "ready": _learnt?.TrySetResult(); break;
                 default: Log.Write($"speech: {e.Str("error")}"); break;
             }
         }
@@ -51,25 +62,62 @@ public sealed class SpeechHelper : IDisposable
 
     void Send(string line) { lock (_gate) { var p = Start(); p.StandardInput.WriteLine(line); p.StandardInput.Flush(); } }
 
-    bool _named;
+    // Commands, recognised while the user is still talking
+
+    bool _worded, _hands;
+    TaskCompletionSource? _learnt;
+    readonly SemaphoreSlim _wording = new(1, 1);
+    /// Tells the recogniser what this PC's commands are: the fixed ones and the names of its apps. Once per start.
+    public async Task Ready()
+    {
+        await _wording.WaitAsync();
+        try
+        {
+            if (_worded && _p is { HasExited: false }) return;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var apps = await Task.Run(() => Opener.Apps().Select(a => string.Concat(a.Name.ToLowerInvariant().Where(c => char.IsLetterOrDigit(c) || c is ' ' or '.' or '+')).Trim())
+                .Where(n => n.Length is > 1 and < 40 && n.Split(' ').Length <= 5 && !n.StartsWith("uninstall")).Distinct().Take(250));
+            var words = Quick.Phrases.Select(p => "phrase\t" + p).Concat(Quick.Ends.Select(e => "ends\t" + e)).Concat(Quick.Openers.Select(o => "opener\t" + o)).Concat(Quick.Levels.Select(l => "level\t" + l)).Concat(Quick.Pages.Keys.Select(p => "page\t" + p))
+                .Concat(apps.Concat(Opener.Short).Concat(Quick.Sites.Keys).Distinct().Select(n => "name\t" + n));
+            _learnt = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Send($"words {B64(string.Join('\n', words))}");
+            try { await _learnt.Task.WaitAsync(TimeSpan.FromSeconds(30)); } catch (TimeoutException) { Log.Write("voice commands: the recogniser did not get ready"); return; }
+            _worded = true;
+            Log.Write($"voice commands: ready after {clock.Elapsed.TotalSeconds:0.0} s");
+        }
+        finally { _wording.Release(); }
+    }
+    public bool CanCommand => _worded && _p is { HasExited: false };
+    public void Begin(bool answer) => Quietly(answer ? "begin answer" : "begin");
+    /// The names of what can be pressed right now, so that "click Save" is heard as that.
+    public void OnScreen(IEnumerable<string> names) => Quietly($"screen {B64(string.Join('\n', names))}");
+    public void Pcm(byte[] pcm) => Quietly($"pcm {Convert.ToBase64String(pcm)}");
+    public void Drop() => Quietly("drop");
+    /// The command that was said, or "" when it was something else.
+    public async Task<string> End()
+    {
+        var c = _command = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Quietly("end");
+        try { var e = await c.Task.WaitAsync(TimeSpan.FromSeconds(2)); return e.ValueKind == JsonValueKind.Object ? e.Str("text") : ""; }
+        catch (TimeoutException) { return ""; }
+    }
+    public void HandsFree(bool on) { if (_hands == on && _p is { HasExited: false }) return; if (!on && _p is not { HasExited: false }) return; Quietly($"hands {(on ? "on" : "off")}"); _hands = on; }
+    /// While a question waits: "do it now" or "no", without a key held down.
+    public void Answers(bool on) { if (on || _p is { HasExited: false }) Quietly($"answer {(on ? "on" : "off")}"); }
+    public void Answer(byte[] pcm) => Quietly($"apcm {Convert.ToBase64String(pcm)}");
+    public void Hands(byte[] pcm) => Quietly($"hpcm {Convert.ToBase64String(pcm)}");
+    void Quietly(string line) { try { Send(line); } catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception) { Log.Write($"speech: {e.Message}"); } }
+
     /// What was said, recognised on this PC, and how sure that is (0 to 1). Empty when nothing was understood.
     public async Task<(string Text, double Sure)> Listen(byte[] pcm, string language)
     {
-        if (!_named || _p is not { HasExited: false })
-        {
-            // The names of this PC's apps, so "open Notepad" is heard as that.
-            var names = await Task.Run(() => Opener.Apps().Select(a => string.Concat(a.Name.Where(c => char.IsLetterOrDigit(c) || c is ' ' or '.' or '+')).Trim())
-                .Where(n => n.Length is > 1 and < 40 && !n.StartsWith("Uninstall")).Distinct().Take(300));
-            Send($"names {B64(string.Join('\n', names))}");
-            _named = true;
-        }
         _heard = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Send($"listen {(language.Length == 0 ? "-" : language)} {Convert.ToBase64String(pcm)}");
         var e = await _heard.Task.WaitAsync(TimeSpan.FromSeconds(30));
         return e.StrOrNull("error") switch
         {
             null => (e.Str("text").Trim(), e.Num("confidence") ?? 0),
-            "no_language" => throw new InvalidOperationException("Windows has no offline speech for that language. Add it in Windows Settings > Time & language > Speech, or choose Cloud in Settings > Voice."),
+            "no_language" => throw new InvalidOperationException("Windows has no offline speech for that language. Add it in Windows Settings > Time & language > Speech, or choose Google or OpenAI in Settings > Voice."),
             var why => throw new InvalidOperationException(why),
         };
     }
@@ -86,8 +134,12 @@ public sealed class SpeechHelper : IDisposable
     public void Say(string text, string voice, double rate)
     {
         if (text.Trim().Length == 0) return;
+        _quiet = Environment.TickCount64 + 120_000;
         Send($"say {(int)Math.Round((rate - 0.5) * 12)} {(voice.Length == 0 ? "-" : B64(voice))} {B64(text.Length > 1500 ? text[..1500] : text)}");
     }
-    public void Stop() { if (_p is { HasExited: false }) try { Send("stop"); } catch (IOException) { } }
+    long _quiet;
+    /// Its own voice is in the room: what the microphone hears now is not the user.
+    public bool Speaking => Environment.TickCount64 < Volatile.Read(ref _quiet);
+    public void Stop() { _quiet = Math.Min(_quiet, Environment.TickCount64 + 300); if (_p is { HasExited: false }) try { Send("stop"); } catch (IOException) { } }
     public void Dispose() { try { if (_p is { HasExited: false }) { _p.StandardInput.Close(); if (!_p.WaitForExit(500)) _p.Kill(); } } catch (Exception e) when (e is InvalidOperationException or IOException) { } }
 }

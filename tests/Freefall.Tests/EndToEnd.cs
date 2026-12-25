@@ -169,9 +169,11 @@ sealed class LiveServer : IDisposable
                 lock (_seen) _seen.Add("http");
                 Interlocked.Increment(ref Pictures);
                 if (Picture?.Invoke(body) is not { } said) { c.Response.StatusCode = 401; c.Response.Close(); return; }
-                c.Response.ContentType = "text/event-stream";
+                var stream = !c.Request.Url!.AbsolutePath.EndsWith(":generateContent");
+                c.Response.ContentType = stream ? "text/event-stream" : "application/json";
                 using var w = new StreamWriter(c.Response.OutputStream);
-                w.Write($"data: {JsonSerializer.Serialize(new { candidates = new[] { new { content = new { role = "model", parts = new[] { new { text = said } } }, finishReason = "STOP" } } })}\n\n");
+                var reply = JsonSerializer.Serialize(new { candidates = new[] { new { content = new { role = "model", parts = new[] { new { text = said } } }, finishReason = "STOP" } } });
+                w.Write(stream ? $"data: {reply}\n\n" : reply);
                 return;
             }
             var ws = (await c.AcceptWebSocketAsync(null)).WebSocket;
@@ -269,7 +271,9 @@ static class EndToEnd
         var i = new ProcessStartInfo(_exe) { ArgumentList = { "--tray" }, UseShellExecute = false };
         i.Environment["FREEFALL_DATA"] = Data;
         i.Environment["FREEFALL_VAULT"] = Vault; // never the user's own keys
-        i.Environment["FREEFALL_MICROPHONE"] = "silent"; // nobody is recorded
+        i.Environment["FREEFALL_MICROPHONE"] = Clip; // nobody is recorded: silence, or a recording this test puts there
+        i.Environment["FREEFALL_POWER"] = "pretend"; // never locks or shuts down this PC
+        i.Environment["FREEFALL_SCREENSHOTS"] = Path.Combine(_work, "shots");
         i.Environment["FREEFALL_GEMINI_BASE_URL"] = $"http://localhost:{LiveServer.Port}/v1beta";
         if (_model is not null) i.Environment["FREEFALL_OLLAMA_BASE_URL"] = $"http://localhost:{ModelServer.Port}/v1";
         _app = Process.Start(i)!;
@@ -277,6 +281,40 @@ static class EndToEnd
         var from = fresh ? 0 : LogTail(4000).Split("brain listening").Length - 1;
         Until(() => LogTail(4000).Split("brain listening").Length - 1 > from, 15);
         Thread.Sleep(700);
+    }
+    static string Clip => Path.Combine(_work, "say.pcm");
+    /// Computer voices say each phrase once, into files.
+    static void Record(params string[] phrases)
+    {
+        var list = Path.Combine(_work, "phrases.txt");
+        File.WriteAllLines(list, phrases);
+        const string make = "param($list,$dir) Add-Type -AssemblyName System.Speech; $f=New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo 24000,'Sixteen','Mono'; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; $i=0; foreach($t in [IO.File]::ReadAllLines($list)){ $m=New-Object IO.MemoryStream; $s.SetOutputToAudioStream($m,$f); $s.Speak($t); $s.SetOutputToNull(); [IO.File]::WriteAllBytes(\"$dir\\phrase-$i.pcm\",$m.ToArray()); $i++ }";
+        var ps = Path.Combine(_work, "record.ps1");
+        File.WriteAllText(ps, make);
+        using var p = Process.Start(new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true }.With(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps, list, _work]))!;
+        p.WaitForExit(40000);
+        _said = [.. phrases];
+    }
+    static List<string> _said = [];
+    static byte[] Voice(string phrase) => File.ReadAllBytes(Path.Combine(_work, $"phrase-{_said.IndexOf(phrase)}.pcm"));
+    /// Someone says it into the open microphone. Returns once it is over.
+    static void Aloud(string phrase)
+    {
+        var pcm = Voice(phrase);
+        File.WriteAllBytes(Clip + ".new", pcm);
+        File.Move(Clip + ".new", Clip, true);
+        Thread.Sleep((int)(pcm.Length / 48.0 * 1.12) + 120);
+    }
+    /// Holds the talk keys, says it and lets go. The clock starts at letting go.
+    static Stopwatch Tell(string phrase)
+    {
+        Polite();
+        ushort[] keys = [0x11, 0x12, 0x10, 0x7B];
+        Send([.. keys.Select(v => Key(v, false))]);
+        Thread.Sleep(150);
+        Aloud(phrase);
+        Send([.. keys.Reverse().Select(v => Key(v, true))]);
+        return Stopwatch.StartNew();
     }
     static void StopApp() { if (_app is null) return; try { _app.Kill(true); _app.WaitForExit(3000); } catch (InvalidOperationException) { } _app = null; }
 
@@ -326,7 +364,7 @@ static class EndToEnd
             var k = 1366 / d.Bounds.W;
             string At(string name, double dx = 0.5, double dy = 0.5) { var r = fx.Rect(name); return $"{Math.Round((r.X + r.W * dx - d.Bounds.X) * k)} {Math.Round((r.Y + r.H * dy - d.Bounds.Y) * k)}"; }
             object Settings(string mode, bool drive = false, bool priv = false, bool seen = true) => new { Onboarded = true, OpenKeys = "Ctrl+Alt+Shift+F11", TalkKeys = "Ctrl+Alt+Shift+F12", Mode = mode, DriveAllowed = drive, Provider = "Local", Models = new Dictionary<string, string> { ["Local"] = "scripted" }, ModelSeesFreefall = seen, Accepted = Array.Empty<string>(), PrivateMode = priv, PrivateApp = priv ? "Freefall-fixture" : "", Countdown = 6, ShowBuddy = true };
-            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("flows", Flows), ("real", Real) };
+            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("real", Real) };
             foreach (var (name, go) in suites) if (only.Length == 0 ? name != "real" : only.Split(',').Contains(name)) { Console.WriteLine($"{name}  ({clock.Elapsed.TotalSeconds:0} s)"); go(); }
 
             void Background()
@@ -711,6 +749,351 @@ static class EndToEnd
             }
             static bool Good(JsonElement r) => r.ValueKind == JsonValueKind.Object && r.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True;
 
+            // Clear commands, typed and spoken, are done by the app itself. The "model" must never hear of them.
+            void Direct()
+            {
+                string[] phrases = ["click save", "do it now", "click delete account", "click delete account do it now", "what time is it", "volume up", "summarise this page for me and write it down", "freefall, click save", "no", "maximise this window", "shut down the computer", "freefall, what is the weather like in the north"];
+                Record(phrases);
+                int Asked() { lock (_model.Requests) return _model.Requests.Count; }
+                TaskRecord? Typed(string text, double seconds = 6) => Do(fx.Window, "answer \"the model was asked\"\ndone \"model\"\n", seconds, text);
+                bool Question(string part, double seconds = 5) => Until(() => Part("Freefall asks", part) is not null, seconds);
+                var was = SystemControl.Volume; var muted = SystemControl.Muted;
+                var times = new List<double>();
+                try
+                {
+                    foreach (var mode in (string[])["Background", "Drive"])
+                    {
+                        _realInput = mode == "Drive";
+                        Win32.GetCursorPos(out var home);
+                        StartApp(Settings(mode, drive: _realInput));
+                        Until(() => LogTail(50).Contains("brain listening"), 5);
+                        Thread.Sleep(1500); // the recogniser learns the names of this PC's apps
+
+                        fx.Mark();
+                        var t = Typed("click save");
+                        Check($"{mode}: “click save” presses it, without the model", fx.Saw("click save") && t is { Landed: true } && Asked() == 0, Say(t));
+                        fx.Mark();
+                        t = Typed("click name and type hello world 42");
+                        Check($"{mode}: a field and text in one go", fx.New.Any(l => l.Contains("\tname") && l.Contains("hello world 42")) && Asked() == 0, string.Join(" / ", fx.New.TakeLast(3)) + Say(t));
+                        Check($"{mode}: the typed text is not in the log", !LogTail(200).Contains("hello world"));
+                        fx.Mark();
+                        t = Typed("press enter");
+                        Check($"{mode}: “press Enter” in a plain field does not ask", t is { Landed: true } && Asked() == 0, Say(t));
+                        t = Typed("click password and type hunter2hunter2");
+                        Check($"{mode}: never types into a password field", !fx.Saw("password changed") && t is { Landed: false }, Say(t));
+                        var n = Tasks().Count;
+                        t = Typed("click the purple elephant", 9);
+                        Check($"{mode}: a name that is not there goes to the model", Asked() > 0, Say(t));
+
+                        // By voice
+                        fx.Mark(); n = Tasks().Count; _model.Play("done \"model\"\n");
+                        Front(fx.Window);
+                        var c = Tell("click save");
+                        var hit = Until(() => fx.Saw("click save"), 5);
+                        if (hit) times.Add(c.Elapsed.TotalMilliseconds);
+                        Check($"{mode}: the spoken “click save” presses it", hit && Asked() == 0, $"{string.Join(" / ", fx.New)} {LogTail(5)}");
+                        Until(() => Tasks().Count > n, 4);
+                        Thread.Sleep(300);
+
+                        // What deletes asks, and a spoken yes is a yes
+                        fx.Mark(); n = Tasks().Count;
+                        Tell("click delete account");
+                        var asks = Question("Do it now");
+                        Check($"{mode}: a spoken “click delete account” asks first", asks && !fx.Saw("click delete"), $"{string.Join(" / ", fx.New)} {LogTail(5)}");
+                        if (mode == "Background" && asks) Shot(Path.Combine(_work, "asks-voice.png"), (nint)Win("Freefall asks")!.Current.NativeWindowHandle);
+                        c = Tell("do it now");
+                        hit = Until(() => fx.Saw("click delete"), 5);
+                        if (hit) times.Add(c.Elapsed.TotalMilliseconds);
+                        Check($"{mode}: “do it now” does it, once", hit && fx.New.Count(l => l.EndsWith("click delete")) == 1 && Asked() == 0, $"{string.Join(" / ", fx.New)} {LogTail(6)}");
+                        Until(() => Tasks().Count > n, 4);
+                        Thread.Sleep(300);
+                        fx.Mark(); n = Tasks().Count;
+                        Tell("click delete account");
+                        Question("Do it now");
+                        Tell("no");
+                        Check($"{mode}: “no” leaves it alone", Until(() => Tasks().Count > n, 5) && !fx.Saw("click delete"), $"{string.Join(" / ", fx.New)} {LogTail(5)}");
+                        fx.Mark(); n = Tasks().Count;
+                        Tell("click delete account do it now");
+                        hit = Until(() => fx.Saw("click delete") || Question("Do it now", 0), 5);
+                        Check($"{mode}: “…, do it now” needs no second yes", hit && fx.Saw("click delete"), $"{string.Join(" / ", fx.New)} {LogTail(6)}");
+                        if (Question("Cancel", 0)) Push("Freefall asks", "Cancel");
+                        Until(() => Tasks().Count > n, 4);
+
+                        // The model asks for the same things, and gets asked
+                        n = Tasks().Count;
+                        t = Do(fx.Window, "open \"system volume 21\"\ndone \"ok\"\n", 10, "make it quieter for the call");
+                        Check($"{mode}: the model can set the volume", SystemControl.Volume == 21, $"{SystemControl.Volume} {Say(t)}");
+                        n = Tasks().Count;
+                        Ask(fx.Window, "open \"system shut down\"\ndone \"ok\"\n", "I am done for today");
+                        asks = Question("Cancel");
+                        Check($"{mode}: the model cannot shut down unasked", asks && !LogTail(100).Contains("power:"), LogTail(6));
+                        if (asks) { Thread.Sleep(600); Push("Freefall asks", "Cancel"); }
+                        Until(() => Tasks().Count > n, 8);
+                        Check($"{mode}: and a no is a no", !LogTail(100).Contains("power:"), LogTail(6));
+
+                        // Money and passwords: a voice is not enough
+                        fx.Mark(); n = Tasks().Count;
+                        Ask(fx.Window, $"click {At("password")}\ntype \"hunter2hunter2\"\ndone \"ok\"\n");
+                        asks = Question("Cancel", 8);
+                        if (asks) { Tell("do it now"); Thread.Sleep(900); }
+                        Check($"{mode}: a spoken yes is not enough for a password", asks && !fx.Saw("password changed") && Question("Cancel", 0), $"{asks} {LogTail(6)}");
+                        if (Question("Cancel", 0)) Push("Freefall asks", "Cancel");
+                        Until(() => Tasks().Count > n, 8);
+                        SetCursorPos(home.X, home.Y);
+                        (_realInput, _mine) = (false, GetTickCount());
+                        if (mode == "Drive") continue;
+
+                        // The PC itself
+                        t = Typed("shut down the computer, do it now");
+                        Check("“shut down the computer, do it now” is one command", LogTail(60).Contains("power: shutting down (pretended)") && t is { Landed: true }, Say(t));
+                        n = Tasks().Count;
+                        Tell("shut down the computer");
+                        asks = Question("Do it now");
+                        var gone = Until(() => Part("Freefall asks", "Cancel") is null, 9);
+                        Check("“shut down the computer” alone waits, and no answer means no", asks && gone && LogTail(400).Split("power:").Length == 2, LogTail(6));
+                        Front(other.Window);
+                        c = Tell("maximise this window");
+                        hit = Until(() => { Win32.GetWindowRect(other.Window, out var rr); return rr.Width > 1200; }, 4);
+                        if (hit) times.Add(c.Elapsed.TotalMilliseconds);
+                        Check("“maximise this window”", hit, LogTail(5));
+                        Thread.Sleep(400);
+                        t = Do(other.Window, "done \"model\"\n", 6, "restore the window");
+                        Check("and back", t is { Landed: true } && Until(() => { Win32.GetWindowRect(other.Window, out var rr); return rr.Width < 1200; }, 3), Say(t));
+
+                        // Beside a running task
+                        fx.Mark(); n = Tasks().Count;
+                        var before = SystemControl.Volume;
+                        if (Ask(fx.Window, $"wait 3500\nclick {At("save")}\ndone \"ok\"\n", "a longer task"))
+                        {
+                            Thread.Sleep(500);
+                            Tell("volume up");
+                            Check("“volume up” works beside a running task", Until(() => SystemControl.Volume > before, 3), $"{before} to {SystemControl.Volume} {LogTail(5)}");
+                            Until(() => fx.Saw("click save"), 8);
+                            Check("and the task goes on", fx.Saw("click save"), Say(Tasks().FirstOrDefault()) + LogTail(5));
+                            Until(() => Tasks().Count > n + 1, 5);
+                        }
+                        _model.Play("done \"model\"\n");
+                        n = Tasks().Count;
+                        int Commanded() => LogTail(600).Split("command:").Length;
+                        var done1 = Commanded();
+                        Tell("summarise this page for me and write it down");
+                        Check("a sentence is not taken for a command", Until(() => Asked() > 0 || (Win("Freefall") is not null && ((ValuePattern)Part("Freefall", "Ask")!.GetCurrentPattern(ValuePattern.Pattern)).Current.Value.Length > 0), 8) && Commanded() == done1, LogTail(5));
+                        Press(0x1B); Thread.Sleep(100); Press(0x1B);
+                        Until(() => Tasks().Count > n, 3);
+                    }
+
+                    // Without touching a key
+                    var hands = JsonSerializer.SerializeToNode(Settings("Background"))!;
+                    hands["HandsFree"] = true;
+                    StartApp(hands);
+                    Check("hands free says it listens", Until(() => LogTail(50).Contains("hands free: listening"), 8), LogTail(8));
+                    Thread.Sleep(1200);
+                    Front(fx.Window);
+                    _model.Play("done \"model\"\n");
+                    fx.Mark();
+                    Aloud("click save");
+                    Thread.Sleep(1200);
+                    Check("hands free: nothing happens without “Freefall”", !fx.Saw("click") && Asked() == 0, string.Join(" / ", fx.New) + LogTail(4));
+                    var h = Stopwatch.StartNew();
+                    Aloud("freefall, click save");
+                    var heard = Until(() => fx.Saw("click save"), 4);
+                    Check("hands free: “Freefall, click save”", heard, LogTail(5));
+                    Thread.Sleep(400);
+                    fx.Mark();
+                    Do(fx.Window, "done \"model\"\n", 1, "click delete account");
+                    if (Question("Do it now")) { Thread.Sleep(600); Aloud("do it now"); }
+                    Check("hands free: “do it now” answers a question", Until(() => fx.Saw("click delete"), 4), LogTail(6));
+                    Thread.Sleep(500);
+                    Aloud("freefall, what is the weather like in the north");
+                    Check("hands free: a whole request reaches the model or is shown first", Until(() => Asked() > 0 || Texts("Freefall").Count > 0 || LogTail(6).Contains("heard"), 9), LogTail(6));
+
+                    // While Live listens
+                    if (KeyVault.Vault != Vault) throw new InvalidOperationException("the tests would touch the user's own keys, so nothing was tried");
+                    using var gemini = new LiveServer { Accept = true };
+                    try
+                    {
+                        if (!KeyVault.Save(LiveKey, TestKey)) throw new InvalidOperationException("the test key was not saved");
+
+                        if (Talk(gemini, "Background", fx.Window))
+                        {
+                            fx.Mark();
+                            var act = System.Threading.Tasks.Task.Run(() => gemini.Use("act", new { lines = new[] { "click @\"Delete account\"" } }));
+                            var q = Question("Do it now", 8);
+                            if (q) { Thread.Sleep(600); Aloud("do it now"); }
+                            Check("Live: “do it now” answers the question on the screen", q && Until(() => fx.Saw("click delete"), 5), LogTail(8));
+                            act.Wait(8000);
+                            HangUp();
+                        }
+                    }
+                    finally { KeyVault.Delete(LiveKey); }
+                }
+                finally
+                {
+                    try { SystemControl.Run(new(Core.Do.Volume, "", was), 0); SystemControl.Run(new(muted ? Core.Do.Mute : Core.Do.Unmute), 0); } catch (LineException) { }
+                    File.Delete(Clip);
+                }
+                if (times.Count > 0) Console.WriteLine($"       from letting go of the keys to the effect: {string.Join(", ", times.Select(x => $"{x:0} ms"))}");
+            }
+
+            /// Long sentences written down by Google.
+            void Sentences()
+            {
+                if (KeyVault.Vault != Vault) throw new InvalidOperationException("the tests would touch the user's own keys, so nothing was tried");
+                Record("click save", "summarise this page for me and write it down");
+                int Asked() { lock (_model.Requests) return _model.Requests.Count; }
+                using var gemini = new LiveServer { Accept = true };
+                try
+                {
+                    if (!KeyVault.Save(LiveKey, TestKey)) throw new InvalidOperationException("the test key was not saved");
+                    // Whole sentences written down by Google: only those, and only after a yes to Google
+                    gemini.Picture = body => body.Contains("audio/wav") ? "tell me what this window is for" : null;
+                    foreach (var yes in (bool[])[false, true])
+                    {
+                        var google = JsonSerializer.SerializeToNode(Settings("Background"))!;
+                        google["Speech"] = "google";
+                        if (yes) google["Accepted"] = new System.Text.Json.Nodes.JsonArray("Google");
+                        StartApp(google);
+                        if (yes) Until(() => LogTail(50).Contains("brain listening"), 8);
+                        Thread.Sleep(1500);
+                        Front(fx.Window);
+                        var got = gemini.Pictures;
+                        _model.Play("done \"model\"\n");
+                        if (yes)
+                        {
+                            fx.Mark();
+                            Tell("click save");
+                            Check("Google writes sentences down: a command stays on this PC", Until(() => fx.Saw("click save"), 5) && gemini.Pictures == got, $"{gemini.Pictures - got} {LogTail(5)}");
+                            Thread.Sleep(500);
+                        }
+                        Tell("summarise this page for me and write it down");
+                        bool There() { lock (_model.Requests) return _model.Requests.Any(r => r.Contains("tell me what this window is for")); }
+                        if (yes) Check("a sentence goes to Google and its words to the model", Until(There, 9) && gemini.Pictures == got + 1, $"{gemini.Pictures - got} {LogTail(8)}");
+                        else { Thread.Sleep(3500); Check("nothing goes to Google before the user agrees", gemini.Pictures == got, LogTail(8)); File.Delete(Clip); } // the microphone never opened, so nobody took the recording
+                    }
+                    gemini.Picture = null;
+                }
+                finally { KeyVault.Delete(LiveKey); File.Delete(Clip); }
+            }
+
+            /// "Ask before Enter in a text field", on and off.
+            void Enter()
+            {
+                foreach (var asks in (bool[])[true, false])
+                {
+                    var set = JsonSerializer.SerializeToNode(Settings("Background"))!;
+                    set["AskBeforeEnter"] = asks;
+                    StartApp(set);
+                    var n = Tasks().Count;
+                    Ask(fx.Window, $"click {At("name")}\n---\ntype \"blue shoes\"\nwait 500\n---\npress enter\ndone \"ok\"\n", "look up blue shoes");
+                    Until(() => Part("Freefall asks", "Cancel") is not null || Tasks().Count > n, 15);
+                    var asked = Part("Freefall asks", "Cancel") is not null;
+                    if (asked) { Thread.Sleep(600); Push("Freefall asks", "Do it now"); }
+                    Until(() => Tasks().Count > n, 8);
+                    Check($"asking before Enter is {(asks ? "on: it asks" : "off: it does not ask")}, and Enter is pressed", asked == asks && Tasks().FirstOrDefault() is { Landed: true }, Say(Tasks().FirstOrDefault()) + LogTail(5));
+                    if (asks) continue;
+                    fx.Mark();
+                    n = Tasks().Count;
+                    Ask(fx.Window, $"click {At("delete")}\ndone \"ok\"\n", "tidy up");
+                    asked = Until(() => Part("Freefall asks", "Cancel") is not null, 8);
+                    if (asked) { Thread.Sleep(600); Push("Freefall asks", "Cancel"); }
+                    Until(() => Tasks().Count > n, 8);
+                    Check("deleting still asks", asked && !fx.Saw("click delete"), LogTail(5));
+                }
+            }
+
+            /// The same commands on a page in a real browser.
+            void Web()
+            {
+                if (WebPage.Edge is null) { Console.WriteLine("  SKIPPED: Edge is not installed"); return; }
+                Record("click archive", "do it now", "next tab");
+                int Asked() { lock (_model.Requests) return _model.Requests.Count; }
+                bool Question(string part, double seconds = 5) => Until(() => Part("Freefall asks", part) is not null, seconds);
+                using var page = new WebPage(_work);
+                TaskRecord? Typed(string text, double seconds = 6) => Do(page.Window, "answer \"the model was asked\"\ndone \"model\"\n", seconds, text);
+                string Now() => $"{string.Join(" / ", page.New.TakeLast(5))} {LogTail(5)}";
+                try
+                {
+                    foreach (var mode in (string[])["Background", "Drive"])
+                    {
+                        _realInput = mode == "Drive";
+                        Win32.GetCursorPos(out var home);
+                        StartApp(Settings(mode, drive: _realInput));
+                        Until(() => LogTail(50).Contains("brain listening"), 8);
+                        Thread.Sleep(1500);
+                        // An empty form again
+                        page.Mark();
+                        Front(page.Window);
+                        if (!Until(() => Win32.Title(page.Window).StartsWith("Freefall web test"), 1)) Press(0x11, 0x09);
+                        Press(0x74);
+                        Until(() => page.Saw("open"), 8);
+                        Thread.Sleep(400);
+                        void Does(string text, string log)
+                        {
+                            page.Mark();
+                            var t = Typed(text);
+                            Check($"{mode}, web page: “{text}”", Until(() => page.Saw(log), 3) && t is { Landed: true } && Asked() == 0, $"{Say(t)} {Now()}");
+                        }
+                        Does("click save draft", "click save draft");
+                        Does("click search and type blue shoes", "search=blue shoes");
+                        Does("press enter", "enter search");
+                        Does("click message and type see you at five", "message=see you at five");
+                        page.Mark();
+                        var n = Tasks().Count;
+                        Ask(page.Window, "done \"model\"\n", "press enter");
+                        var asks = Question("Do it now");
+                        Check($"{mode}, web page: Enter in the message box asks first", asks && !page.Saw("sent"), Now());
+                        if (asks) { Thread.Sleep(600); Push("Freefall asks", "Do it now"); }
+                        Check($"{mode}, web page: and sends after the yes", Until(() => page.Saw("sent"), 4), Now());
+                        Until(() => Tasks().Count > n, 4);
+                        Does("click message and press enter, do it now", "sent");
+                        page.Mark();
+                        n = Tasks().Count;
+                        Ask(page.Window, "done \"model\"\n", "click send");
+                        asks = Question("Cancel");
+                        if (asks) { Thread.Sleep(600); Push("Freefall asks", "Cancel"); }
+                        Check($"{mode}, web page: “click send” asks, and no is a no", asks && Until(() => Tasks().Count > n, 4) && !page.Saw("click send"), Now());
+                        page.Mark();
+                        Front(page.Window);
+                        var c = Tell("click archive");
+                        var hit = Until(() => page.Saw("click archive"), 4);
+                        Check($"{mode}, web page: “click archive” by voice", hit, Now());
+                        if (hit) Console.WriteLine($"       {c.Elapsed.TotalMilliseconds:0} ms after letting go of the keys");
+                        Does("click remember this view", "remember=true");
+                        page.Mark();
+                        Typed("scroll down");
+                        Check($"{mode}, web page: “scroll down”", Until(() => page.New.Any(l => l.StartsWith("at ") && l != "at 0"), 4), Now());
+                        Does("go to the top", "at 0");
+                        Does("click read more", "click read more");
+                        Does("go back", "page ");
+                        bool Home() => Win32.Title(page.Window).StartsWith("Freefall web test");
+                        Typed("new tab");
+                        Check($"{mode}, web page: “new tab”", Until(() => !Home(), 4), Win32.Title(page.Window));
+                        Front(page.Window);
+                        Tell("next tab");
+                        Check($"{mode}, web page: “next tab” by voice", Until(Home, 4), $"{Win32.Title(page.Window)} {LogTail(4)}");
+                        Typed("next tab");
+                        Typed("close tab");
+                        Check($"{mode}, web page: “close tab”", Until(Home, 4), Win32.Title(page.Window));
+                        page.Mark();
+                        // More than once: the browser moves the keyboard in its own time
+                        for (var go = 0; go < 4; go++)
+                        {
+                            page.Mark();
+                            Typed("click message");
+                            n = Tasks().Count;
+                            Ask(page.Window, "done \"model\"\n", "click password and type hunter2hunter2");
+                            if (Question("Do it now", 3)) { Thread.Sleep(600); Push("Freefall asks", "Do it now"); }
+                            Until(() => Tasks().Count > n, 6);
+                            Thread.Sleep(300);
+                            Check($"{mode}, web page: never types into a password field, not even after a yes to the click ({go + 1})", !page.Saw("password changed") && Tasks()[0].Landed == false, Say(Tasks()[0]) + string.Join(" / ", page.New));
+                        }
+                        SetCursorPos(home.X, home.Y);
+                        (_realInput, _mine) = (false, GetTickCount());
+                    }
+                }
+                finally { File.Delete(Clip); }
+            }
+
             void Tools()
             {
                 if (KeyVault.Vault != Vault) throw new InvalidOperationException("the tests would touch the user's own keys, so nothing was tried");
@@ -734,6 +1117,10 @@ static class EndToEnd
 
                         var t = Tool(gemini, fx, "act", new { lines = new[] { "click @\"Save\"" } });
                         Check($"{mode}: a click by name", Good(t.R) && fx.Saw("click save"), t.Text);
+                        var loud = SystemControl.Volume;
+                        t = Tool(gemini, fx, "act", new { lines = new[] { "open \"system volume 33\"" } });
+                        Check($"{mode}: the answer says what the PC did", Good(t.R) && t.Text.Contains("Volume 33%") && SystemControl.Volume == 33, t.Text);
+                        SystemControl.Run(new(Core.Do.Volume, "", loud), 0);
                         t = Tool(gemini, fx, "act", new { lines = new[] { "click @\"Name field\"", "press ctrl+a", "type \"please send the order to Anna today\"" } });
                         Check($"{mode}: a sentence goes into a field", Good(t.R) && fx.New.LastOrDefault(l => l.Contains("\tname"))?.EndsWith("order to Anna today") == true, t.Text);
                         Check($"{mode}: and nobody is asked about it", t.Asked.Length == 0, t.Asked);

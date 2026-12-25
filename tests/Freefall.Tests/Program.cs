@@ -92,7 +92,7 @@ s.Accept(["OpenAI"]);
 Check("consent covers only that company", s.Covers(["OpenAI"]) && !s.Covers(["OpenAI", "Google"]));
 Check("the scripted model never acts", Providers.Effective(Mode.Drive, "Demo", true) == Mode.DryRun);
 Check("Drive needs its switch", Providers.Effective(Mode.Drive, "OpenAI", false) == Mode.Background && Providers.Effective(Mode.Drive, "OpenAI", true) == Mode.Drive);
-Check("only the keys in use", Providers.BrainKeys("Anthropic", "gemini-live:gemini-live-1", false) is var bk && bk.SequenceEqual(["ANTHROPIC_API_KEY", "GEMINI_API_KEY"]), string.Join(",", bk));
+Check("only the keys in use", Providers.BrainKeys("Anthropic", "gemini-live:gemini-live-1", null) is var bk && bk.SequenceEqual(["ANTHROPIC_API_KEY", "GEMINI_API_KEY"]), string.Join(",", bk));
 const string G = "gemini-live:gemini-live-1", O = "openai-realtime:gpt-realtime-2.1";
 Same("Live uses the chosen model when its key is saved", O, Providers.LiveFor(O, _ => true).Spec);
 Same("or the one with a key when the chosen one has none", G, Providers.LiveFor(O, k => k == "GEMINI_API_KEY").Spec);
@@ -164,7 +164,7 @@ Check("a key is saved, read and removed", KeyVault.Save("SELFTEST", "not-a-real-
 Check("and gone", !KeyVault.Has("SELFTEST"));
 
 // The original project's own line cases
-if (args.Length > 0)
+if (args is [not "pc", ..])
 {
     using var doc = JsonDocument.Parse(File.ReadAllBytes(args[0]));
     int cases = 0, skipped = 0;
@@ -206,6 +206,10 @@ Same("a search in the log", "live: search “Save button”: found button 'Save'
 Same("a search that failed", "live: search “Moon”: not found (1.6 s)", LiveLog.Read("""live-event {"event":"find","target":"Moon","how":"none","label":null,"ms":1630}""")?.Log);
 Check("the end in the log", LiveLog.Read("""live-event {"event":"end","seconds":42,"tools":7,"failed":1,"missed":2,"errors":["closed: 1011"]}""")?.Log is { } endLine && endLine.Contains("42 s, 7 tools used, 1 did not work, 2 searches found nothing") && endLine.Contains("closed: 1011"));
 foreach (var other in (string[])["brain: hello", "live-event ", "live-event nonsense", "live-event [1]", "live-event {\"event\":\"new thing\"}", "live-event {}"]) Check($"no log line from '{other}'", LiveLog.Read(other) is null);
+
+// Commands that need no model
+Freefall.Tests.Commands.Run(Check);
+if (args is [.., "pc"]) Freefall.Tests.Commands.Pc(Check);
 
 // How it ended the time before
 var note = Paths.File("running.txt");

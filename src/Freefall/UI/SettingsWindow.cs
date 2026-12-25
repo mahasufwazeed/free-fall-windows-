@@ -172,11 +172,17 @@ public sealed class SettingsWindow : Window
     async void Voice()
     {
         var v = Section("Microphone");
-        Add(v, Row("Microphone", "Open only while you hold the talk keys, or while Live is on.", Combo([("Windows default", ""), .. Microphone.Devices().Select(d => (d, d))], S.Microphone, x => { S.Microphone = x; _app.Save(); })));
+        Add(v, Row("Microphone", "Open only while you hold the talk keys, while Live is on, or while hands free is on.", Combo([("Windows default", ""), .. Microphone.Devices().Select(d => (d, d))], S.Microphone, x => { S.Microphone = x; _app.Save(); })));
         Add(v, Row("Microphone access", "Desktop apps need it switched on in Windows.", Ui.Button("Open Windows settings", () => Opener.Shell("ms-settings:privacy-microphone"))));
-        var t = Section("Speech to text");
-        Toggle(t, "Voice stays on this PC", "Windows turns your speech into text here and nothing is uploaded. Off: OpenAI transcribes it, which is more accurate and needs an OpenAI key.", S.VoiceLocal, on => { S.Speech = on ? "windows" : "cloud"; _app.Save(brain: true); Fill(); });
-        if (!S.VoiceLocal && !KeyVault.Has("OPENAI_API_KEY")) Add(t, Row("OpenAI key missing", "Add OPENAI_API_KEY in Models, or your voice falls back to Windows speech.", Ui.Button("Go to Models", () => Go("Models"))));
+        var c = Section("Commands");
+        Toggle(c, "Do clear commands at once", "“Open Notepad”, “volume 40”, “click Save”: Windows understands these on this PC, without a model. In English.", S.FastCommands, on => { S.FastCommands = on; _app.Save(); Fill(); });
+        if (S.FastCommands) Toggle(c, "Hands free", "Say “Freefall” and what you want, like “Freefall, next tab”. The microphone stays open, and Windows listens for the name on this PC. What you say after it counts as if you held the keys.", S.HandsFree, on => { S.HandsFree = on; _app.Save(); });
+        if (S.FastCommands) Add(c, Row("What you can say", null, Ui.Button(_said ? "Hide the list" : "Show the list", () => { _said = !_said; Fill(); })));
+        if (S.FastCommands && _said) foreach (var (what, words) in Sayings) Add(c, Row(what, words, null));
+        var t = Section("Everything else you say");
+        Add(t, Row("Written down by", "Google and OpenAI understand more than Windows does. They get the sound of what you said, never of a command, and only after you agree.",
+            Combo([("Windows, on this PC", "windows"), ("Google", "google"), ("OpenAI", "cloud")], S.VoiceLocal ? "windows" : S.Speech, x => { S.Speech = x; _app.Save(brain: true); Fill(); })));
+        if (S.SpeechKey is { } key && !KeyVault.Has(key)) Add(t, Row($"{(S.Speech == "google" ? "Google" : "OpenAI")} key missing", $"Add {key} in Models. Until then Windows writes it down.", Ui.Button("Go to Models", () => Go("Models"))));
         var lang = new ContentControl();
         Add(t, Row("Language", S.VoiceLocal ? "Only languages with offline speech installed in Windows are listed." : "The language you speak.", lang));
         var r = Section("Spoken replies");
@@ -197,6 +203,17 @@ public sealed class SettingsWindow : Window
         IEnumerable<(string, string)> langs = S.VoiceLocal ? info.Languages.Select(x => (LanguageName(x), x)) : ((string[])["en", "es", "fr", "de", "it", "pt", "nl", "pl", "tr", "ar", "hi", "ta", "ur", "bn", "zh", "ja", "ko", "ru", "uk", "id"]).Select(x => (LanguageName(x), x)).OrderBy(x => x.Item1);
         lang.Content = Combo([(S.VoiceLocal ? "Same as Windows" : "Detect it", ""), .. langs], S.Language, x => { S.Language = x; _app.Save(brain: !S.VoiceLocal); });
     }
+    bool _said;
+    public static readonly (string What, string Words)[] Sayings =
+    [
+        ("Apps and websites", "“open Notepad”, “switch to WhatsApp”, “close Paint”, “open YouTube”, “search for train times”, “search YouTube for piano”"),
+        ("In the app in front", "“click Save”, “press Enter”, “type hello”, “scroll down”, “go to the bottom”, “select all”, “copy”, “paste”, “undo”, “save”"),
+        ("In the browser", "“new tab”, “next tab”, “close tab”, “go back”, “refresh”, “zoom in”"),
+        ("Windows", "“maximise this window”, “snap left”, “show the desktop”, “take a screenshot”, “lock the screen”, “open Wi-Fi settings”"),
+        ("Sound and screen", "“volume 40”, “mute”, “brightness 60”, “next song”, “pause”"),
+        ("Asks first", "“close this window”, “restart the computer”, “shut down”, “click Send”. Add “do it now” to skip the question."),
+        ("When it asks", "“do it now” or “yes”, “no” or “cancel”. “Stop” ends everything."),
+    ];
     static string LanguageName(string c) { try { return System.Globalization.CultureInfo.GetCultureInfo(c).EnglishName; } catch (System.Globalization.CultureNotFoundException) { return c; } }
 
     void Models()
@@ -285,6 +302,9 @@ public sealed class SettingsWindow : Window
     {
         var s = Section("Asking first");
         Toggle(s, "Ask before sending, deleting, paying or entering a password", "Off: Freefall asks only before quitting an app or closing a window or tab.", S.ConfirmRisky, v => { S.ConfirmRisky = v; _app.Save(session: true); });
+        Toggle(s, "Ask before Enter in a text field", "Enter can send a message. Off: fewer questions in search boxes and forms.", S.AskBeforeEnter, v => { S.AskBeforeEnter = v; _app.Save(brain: true); });
+        Add(s, Row("Always asks", "Closing a window or an app, sleep, restart, shutting down and signing out. Say “do it now” to go ahead.", null));
+        Add(s, Row("Needs your click", "Passwords, signing in and payments. A spoken yes is not enough for these.", null));
         var n = Ui.Text($"{S.Countdown} s", "Strong", new(10, 3, 0, 0));
         n.Width = 34;
         Add(s, Row("Countdown", "How long a question waits. If you do not answer, Freefall does not do it.", Ui.Row(Named(Slide(S.Countdown, 3, 30, 1, v => { S.Countdown = (int)v; n.Text = $"{S.Countdown} s"; _app.Save(); }), "Countdown"), n)));
@@ -293,7 +313,7 @@ public sealed class SettingsWindow : Window
         Add(d, Row("Taking over", S.Tolerance switch { Tolerance.Relaxed => "A bump of the mouse does not stop it. A clear move does.", Tolerance.Strict => "Any movement stops it at once.", _ => "A small move of the mouse stops it." }, Tray(Segments(Enum.GetValues<Tolerance>().Select(t => (t.ToString(), S.Tolerance == t, (Action)(() => { S.Tolerance = t; _app.Save(); Fill(); }))), 250))));
         var w = Section("Always on");
         Add(w, Row("Stop everything", "Works in every mode and in every app.", Cap("Esc  Esc")));
-        Add(w, Row("Never touched", "Freefall does not type into password fields without asking you, does not lock or sign out of Windows, and cannot act on apps running as administrator.", null));
+        Add(w, Row("Never touched", "Apps running as administrator and the Windows permission prompt. Windows keeps both for you alone.", null));
     }
     static Border Cap(string t) => new() { Style = Ui.Style("Keycap"), Child = Ui.Text(t, "Strong") };
 
@@ -424,7 +444,7 @@ public sealed class SettingsWindow : Window
     void About()
     {
         var a = Section("Freefall for Windows");
-        Add(a, Row($"Version {Log.AppVersion}", "Talk. It clicks. The Windows desktop app for the open-source Freefall agent.", null));
+        Add(a, Row($"Version {Log.AppVersion} Master Edition", "Talk. It clicks. The Windows desktop app for the open-source Freefall agent.", null));
         Button copy = null!;
         copy = Ui.Button("Copy a report", () => Flyout.Copied(copy, _app.Report()));
         Add(a, Row("Something wrong?", "Copies versions, your choices and the log. Keys and typed text are removed.", copy));

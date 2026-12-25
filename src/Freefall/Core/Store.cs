@@ -66,7 +66,13 @@ public sealed class Settings
     public string OpenKeys { get; set; } = "Ctrl+Alt+F";
     public string StopKeys { get; set; } = "";
     public string Microphone { get; set; } = "";
-    /// "windows": recognised by Windows on this PC. "cloud": OpenAI, through the brain.
+    /// Clear commands run at once on this PC, without a model.
+    public bool FastCommands { get; set; } = true;
+    /// Listens all the time for "Freefall, ..." on this PC.
+    public bool HandsFree { get; set; }
+    /// Off: Enter in a text field may send without a question, when nothing else about it is risky.
+    public bool AskBeforeEnter { get; set; } = true;
+    /// Whole sentences. "windows": recognised by Windows on this PC. "google" or "cloud" (OpenAI): through the brain.
     public string Speech { get; set; } = "windows";
     public string Language { get; set; } = "";
     public bool SpeakReplies { get; set; }
@@ -83,7 +89,10 @@ public sealed class Settings
     }
     /// Picks the model company for tasks. When it has a Live model too, Live goes along with it.
     public void Use(string provider) { Provider = provider; if (Providers.LiveOf(provider) is { } live) LiveSpec = live; }
-    [JsonIgnore] public bool VoiceLocal => Speech != "cloud";
+    [JsonIgnore] public bool VoiceLocal => Speech is not ("cloud" or "google");
+    /// Who writes down whole sentences: the brain's own name for it, or null for Windows itself.
+    [JsonIgnore] public string? SpeechSpec => Speech switch { "cloud" => "openai:gpt-4o-mini-transcribe", "google" => "gemini:gemini-3.5-flash-lite", _ => null };
+    [JsonIgnore] public string? SpeechKey => Speech switch { "cloud" => "OPENAI_API_KEY", "google" => "GEMINI_API_KEY", _ => null };
     [JsonIgnore] public Mode EffectiveMode => Providers.Effective(Mode, Provider, DriveAllowed);
 
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };

@@ -86,14 +86,14 @@ public partial class Flyout : Window
 
     void Changed(object? s, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(AppState.StatusText) or nameof(AppState.Mode) or nameof(AppState.Recent) or nameof(AppState.LiveOn) or nameof(AppState.LiveStarting) or nameof(AppState.NeedsConsent) or nameof(AppState.Task) or nameof(AppState.IsBusy)) Sync();
+        if (e.PropertyName is nameof(AppState.StatusText) or nameof(AppState.Mode) or nameof(AppState.Recent) or nameof(AppState.LiveOn) or nameof(AppState.LiveStarting) or nameof(AppState.NeedsConsent) or nameof(AppState.HearsName) or nameof(AppState.Task) or nameof(AppState.IsBusy)) Sync();
     }
 
     void Sync()
     {
         Dot.Fill = Theme.Brush(StatusLook.BrushOf(_app.Status, _app.Link));
         foreach (var (m, b) in _modes) b.IsChecked = m == _app.S.Mode;
-        KeysNote.Text = $"Hold {_app.S.TalkKeys} to talk from any app. Try “scroll down”.";
+        KeysNote.Text = _app.HearsName ? $"Say “Freefall, scroll down”, or hold {_app.S.TalkKeys} and talk." : $"Hold {_app.S.TalkKeys} to talk from any app. Try “scroll down”.";
         Live.IsChecked = _app.LiveOn || _app.LiveStarting;
         LiveNote.Text = _app.LiveStarting ? "Starting…" : _app.LiveOn ? "Listening. Just talk." : $"Talk hands free, with {_app.LiveName}";
         ConsentText.Text = Disclosure.FirstRun(_app.AskedRecipients, _app.S.VoiceLocal, _app.S.MemoryOn);

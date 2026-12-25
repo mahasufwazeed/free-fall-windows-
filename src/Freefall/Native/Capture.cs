@@ -55,6 +55,17 @@ sealed unsafe class PixelCanvas : IDisposable
         return ms.ToArray();
     }
 
+    public unsafe void Png(Stream to)
+    {
+        Win32.GdiFlush();
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(BitmapSource.Create(W, H, 96, 96, PixelFormats.Bgr32, null, (nint)Bits, W * H * 4, W * 4)));
+        using var ms = new MemoryStream();
+        enc.Save(ms);
+        ms.Position = 0;
+        ms.CopyTo(to);
+    }
+
     public void Dispose() { Win32.SelectObject(Dc, _old); Win32.DeleteObject(_bmp); Win32.DeleteDC(Dc); }
 }
 
@@ -108,6 +119,20 @@ public sealed class Capturer(Func<double> clock)
         Win32.GdiFlush();
         BlackOut(o, region, Secrets());
         return Encode(o, region, d.Id, parts.Count, at);
+    }
+
+    /// All screens as a PNG file, for the user.
+    public static string Save(string folder)
+    {
+        var all = Displays.All();
+        double x = all.Min(d => d.Bounds.X), y = all.Min(d => d.Bounds.Y);
+        using var c = Grab(new(x, y, all.Max(d => d.Bounds.Right) - x, all.Max(d => d.Bounds.Bottom) - y));
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, $"Screenshot {DateTime.Now:yyyy-MM-dd HHmmss}.png");
+        for (var i = 2; File.Exists(file); i++) file = Path.Combine(folder, $"Screenshot {DateTime.Now:yyyy-MM-dd HHmmss} ({i}).png");
+        using var f = File.Create(file);
+        c.Png(f);
+        return file;
     }
 
     static PixelCanvas Grab(RectD r)
