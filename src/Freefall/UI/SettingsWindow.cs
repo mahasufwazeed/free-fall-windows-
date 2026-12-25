@@ -184,13 +184,14 @@ public sealed partial class SettingsWindow : Window
         if (S.FastCommands) Add(c, Row("What you can say", null, Ui.Button(_said ? "Hide the list" : "Show the list", () => { _said = !_said; Fill(); })));
         if (S.FastCommands && _said) foreach (var (what, words) in Sayings.Concat(OwnSayings)) Add(c, Row(what, words, null));
         var t = Section("Everything else you say");
-        Add(t, Row("Written down by", "Google and OpenAI understand more than Windows does, Tamil too. A command that Windows recognises stays on this PC. They get the sound of everything else you say with the keys held, or after “Freefall”, and only after you agree.",
+        Add(t, Row("Written down by", "Google and OpenAI understand every language: speak Tamil and the answer is Tamil, speak English and it is English. Windows only hears the languages listed below. A command that Windows recognises stays on this PC. They get the sound of everything else you say with the keys held, or after “Freefall”, and only after you agree.",
             Combo([("Windows, on this PC", "windows"), ("Google", "google"), ("OpenAI", "cloud")], S.VoiceLocal ? "windows" : S.Speech, x => { S.Speech = x; _app.Save(brain: true); Fill(); })));
         if (S.SpeechKey is { } key && !KeyVault.Has(key)) Add(t, Row($"{(S.Speech == "google" ? "Google" : "OpenAI")} key missing", $"Add {key} in Models. Until then Windows writes it down.", Ui.Button("Go to Models", () => Go("Models"))));
         var lang = new ContentControl();
         Add(t, Row("Language", S.VoiceLocal ? "Only languages with offline speech installed in Windows are listed." : "The language you speak.", lang));
         var r = Section("Spoken replies");
-        Toggle(r, "Speak replies", "Answers are always written on screen. This reads them out loud too, with a Windows voice.", S.SpeakReplies, on => { S.SpeakReplies = on; _app.Save(); });
+        Toggle(r, "Speak replies", "Answers are always written on screen. This reads them out loud too, with a Windows voice of the answer's language. For Tamil, Hindi and others add one in Windows once: Speech > Manage voices > Add voices.", S.SpeakReplies, on => { S.SpeakReplies = on; _app.Save(); });
+        Add(r, Row("Voices in Windows", null, Ui.Button("Open Windows settings", () => Opener.Shell("ms-settings:speech"))));
         var voice = new ContentControl();
         Add(r, Row("Voice", null, voice));
         Add(r, Row("Rate", null, Ui.Row(Ui.Button("Try it", () => _app.Speech.Say("This is how I sound.", S.Voice, S.VoiceRate), "Ghost"), Named(Slide(S.VoiceRate, 0, 1, 0.1, x => { S.VoiceRate = x; _app.Save(); }), "Rate"))));

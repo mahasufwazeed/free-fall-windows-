@@ -10,7 +10,7 @@ Small models that run on the PC itself (Ollama) often repeat a click that alread
 worked, which unticks a box or sends twice. They get one more line after each step.
 
 What Live and the brain's questions need on Windows is in freefall_windows_live.py, long tasks are in
-freefall_windows_agent.py. Answers in another language are put into English in freefall_windows_english.py.
+freefall_windows_agent.py. The user is answered in the language they ask in: freefall_windows_tongue.py.
 """
 
 import importlib.util
@@ -23,12 +23,6 @@ OPEN_LINES = """- To open an app, a folder or a website, or to switch to an app,
 - Prefer keyboard shortcuts inside an app: ctrl+l focuses a browser address bar, ctrl+t opens a new tab, ctrl+n a new window or document.
 - To pick several items of a list: click the first, then hold ctrl, click each other one, release ctrl.
 - Look at a tick box before you click it, and click only when its state must change. The note after a click says its new state ("Agree" is now checked): then it is done, do not click it again."""
-
-# The user may ask in any language and wants to read English.
-ENGLISH = """
-- The user may ask in Tamil or any other language. Everything you tell the user is in English: say, answer, done, notes, questions and labels. Only what you type for them, names and search words stay in the language they asked for."""
-# Said again at the end: small models follow the last lines, and Tamil may come in Latin letters too.
-ENGLISH_AGAIN = "Tell the user everything in English, also when the task is in another language."
 
 DONE_LINE = (
     "The confirmed commands above have already run. If they did what the task asks, "
@@ -52,10 +46,8 @@ def teach(small=False):
         if kw.get("app_client") and not kw.get("guide") and resolve_platform(kw.get("platform")) == "windows":
             if START_LINE in text and "wait MS " in text and commands not in text:
                 text = text.replace(START_LINE, OPEN_LINES).replace("wait MS ", commands + "wait MS ", 1)
-        return text + ENGLISH
+        return text
 
-    # With a language set in Settings > Voice the brain would ask for answers in that language.
-    prompt.LANGUAGE_PROMPT = prompt.LANGUAGE_PROMPT.replace("label text is in {name}", "label text is in English")
     loop.system_prompt = system_prompt
     context = prompt.build_context
 
@@ -63,7 +55,7 @@ def teach(small=False):
         text = context(*args, **kw)
         if small and kw.get("confirmed") and not kw.get("guide") and not kw.get("dry_run"):
             text = f"{text}\n{DONE_LINE}"
-        return f"{text}\n{ENGLISH_AGAIN}"
+        return text
 
     loop.build_context = build_context
 
@@ -124,7 +116,7 @@ def teach_more(name):
 
 
 if __name__ == "__main__":
-    for what, lesson in (("instructions", lambda: teach(on_this_pc(sys.argv))), ("patience", patient), ("answers in English", lambda: teach_more("freefall_windows_english")), ("live tools", lambda: teach_more("freefall_windows_live")), ("long tasks", lambda: teach_more("freefall_windows_agent"))):
+    for what, lesson in (("instructions", lambda: teach(on_this_pc(sys.argv))), ("patience", patient), ("answers in the user's language", lambda: teach_more("freefall_windows_tongue")), ("live tools", lambda: teach_more("freefall_windows_live")), ("long tasks", lambda: teach_more("freefall_windows_agent"))):
         try:
             lesson()
         except (ImportError, AttributeError, OSError) as e:

@@ -194,23 +194,24 @@ private fun Remote(app: App) {
     var check by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
     var looking by rememberSaveable { mutableStateOf(false) }
-    var tamil by remember { mutableStateOf(app.store.language) }
-    val voice = remember { Voice(context.applicationContext) { said, sure -> if (sure) { check = false; app.ask(said, true) } else { text = said; check = true; Talk.note(app, "I am not sure I understood. Please check the text, then send it.") } } }
+    var speaks by remember { mutableStateOf(app.store.languages) }
+    var tongue by remember { mutableStateOf(app.store.tongue) }
+    val voice = remember { Voice(context.applicationContext) { said, sure, lang -> if (sure) { check = false; app.ask(said, true, lang) } else { text = said; check = true; Talk.note(app, "I am not sure I understood. Please check the text, then send it.", lang) } } }
     DisposableEffect(Unit) {
-        Talk.listen = { if (!voice.on && text.isBlank() && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) voice.start(app.store.language, true) }
-        onDispose { Talk.listen = null; voice.cancel() }
+        Talk.listen = { if (!voice.on && text.isBlank() && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) voice.start(app.store.tags, true) }
+        onDispose { Talk.listen = null; voice.close() }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { voice.cancel() }
     LaunchedEffect(voice.problem) { voice.problem?.let { Talk.note(app, it) } }
     var talks by remember { mutableStateOf(app.store.talk) }
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) voice.start(app.store.language) else voice.problem = "Freefall may not use the microphone. Allow it in the settings of Android, or type instead." }
+    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) voice.start(app.store.tags) else voice.problem = "Freefall may not use the microphone. Allow it in the settings of Android, or type instead." }
     fun mayNotify() { if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) notify.launch(Manifest.permission.POST_NOTIFICATIONS) }
     fun send() { if (text.isBlank()) return; app.ask(text, false); text = ""; check = false; focus.clearFocus(); mayNotify() }
     fun talk() {
         if (voice.on) { voice.stop(); return }
         focus.clearFocus()
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) voice.start(app.store.language) else microphone.launch(Manifest.permission.RECORD_AUDIO)
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) voice.start(app.store.tags) else microphone.launch(Manifest.permission.RECORD_AUDIO)
     }
     val here = app.line == Link.Line.Here && s != null
     val question = s?.part("question")
@@ -266,7 +267,7 @@ private fun Remote(app: App) {
         HorizontalDivider(color = c.edge)
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             val shown = voice.problem ?: if (check) "Is this right? Then send it." else Talk.trouble
-            if (voice.on) Text(voice.words.ifEmpty { if (question != null) "Listening. Say “do it now” or “no”." else if (asks(s)) "Listening for your answer" else "Listening" }, Modifier.fillMaxWidth().padding(bottom = 8.dp), color = if (voice.words.isEmpty()) c.ink2 else c.ink, fontSize = 18.sp, textAlign = TextAlign.Center, maxLines = 5)
+            if (voice.on) Text(voice.words.ifEmpty { if (question != null) "Listening. ${sayIt(app)}." else if (asks(s)) "Listening for your answer" else "Listening" }, Modifier.fillMaxWidth().padding(bottom = 8.dp), color = if (voice.words.isEmpty()) c.ink2 else c.ink, fontSize = 18.sp, textAlign = TextAlign.Center, maxLines = 5)
             else {
                 if (shown != null) Note(shown, Modifier.fillMaxWidth().padding(bottom = 8.dp), color = if (voice.problem != null) c.cutaway else c.hold, align = TextAlign.Center)
                 // Enter sends. A pasted text may have lines.
@@ -279,14 +280,17 @@ private fun Remote(app: App) {
                 // On a small phone, or with large letters, the two languages stand one above the other.
                 val narrow = maxWidth / 2 - 46.dp < (108 * LocalDensity.current.fontScale).dp
                 val around = Modifier.align(Alignment.CenterStart).clip(RoundedCornerShape(10.dp)).border(1.dp, c.edge, RoundedCornerShape(10.dp))
-                val both = @Composable {
-                    for ((label, tag) in listOf("EN" to "en-IN", "தமிழ்" to "ta-IN")) {
-                        val chosen = if (tag == "ta-IN") tamil.startsWith("ta") else !tamil.startsWith("ta")
-                        Text(label, (if (narrow) Modifier.fillMaxWidth() else Modifier).clickable { tamil = tag; app.store.language = tag }.background(if (chosen) c.raised else Color.Transparent).padding(horizontal = 12.dp, vertical = if (narrow) 9.dp else 12.dp).semantics { contentDescription = if (tag == "ta-IN") "Speak Tamil" else "Speak English" },
+                val names = speaks.mapNotNull { Tongue.name(it) }
+                val each = @Composable {
+                    for (n in names) {
+                        val chosen = n.code == tongue
+                        Text(n.own, (if (narrow) Modifier.fillMaxWidth() else Modifier).clickable { tongue = n.code; app.store.tongue = n.code }.background(if (chosen) c.raised else Color.Transparent).padding(horizontal = 12.dp, vertical = if (narrow) 9.dp else 12.dp).semantics { contentDescription = "Speak ${n.english}" },
                             color = if (chosen) c.ink else c.ink2, fontSize = 14.sp, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.Center)
                     }
                 }
-                if (narrow) Column(around.width(IntrinsicSize.Max)) { both() } else Row(around) { both() }
+                // All of them are understood at the same time. Where the phone cannot do that, the user picks one.
+                if (Voice.many) Text(names.joinToString(if (narrow || names.size > 2) "\n" else " · ") { it.own }, around.clickable { settings = true }.padding(horizontal = 12.dp, vertical = if (names.size > 2) 6.dp else 12.dp).semantics { contentDescription = "Understands ${names.joinToString(", ") { it.english }}. Change" }, color = c.ink2, fontSize = 14.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
+                else if (narrow || names.size > 2) Column(around.width(IntrinsicSize.Max)) { each() } else Row(around) { each() }
                 val size by animateFloatAsState(if (voice.on) 1f + voice.level * 0.16f else 1f, label = "level")
                 Box(Modifier.align(Alignment.Center).scale(size).size(76.dp).clip(CircleShape).background(if (voice.on) c.cutaway else c.accent).clickable { talk() }.semantics { contentDescription = if (voice.on) "Done talking" else "Talk" }, Alignment.Center) {
                     Icon(painterResource(if (voice.on) R.drawable.check else R.drawable.mic), null, Modifier.size(34.dp), tint = Color.White)
@@ -301,10 +305,12 @@ private fun Remote(app: App) {
     }
 
     if (looking) Live(app) { looking = false }
-    if (settings) ModalBottomSheet({ settings = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.surface) { Settings(app, tamil, { tamil = it }, talks, { talks = it }) { settings = false } }
+    if (settings) ModalBottomSheet({ settings = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.surface) { Settings(app, speaks, { speaks = it; app.store.languages = it; tongue = app.store.tongue }, talks, { talks = it }) { settings = false } }
 }
 
 private fun asks(s: JsonObject?) = s?.text("asks").orEmpty().isNotEmpty()
+/** What answers a question, in the language that was spoken last. */
+private fun sayIt(app: App) = Tongue.name(app.store.tongue)!!.code.let { "Say “${Tongue.word("now", it)}” or “${Tongue.word("no", it)}”" }
 
 @Composable
 private fun Question(q: JsonObject, app: App, done: () -> Unit) {
@@ -337,7 +343,7 @@ private fun Task(s: JsonObject, task: JsonObject) {
         Row {
             Text(task.text("title"), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.width(8.dp))
-            Text(if (!ended) s.text("line") else if (task.on("landed")) "Done" else "Not done", color = if (!ended) c.accentText else if (task.on("landed")) c.landed else c.cutaway, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.widthIn(max = 150.dp), textAlign = TextAlign.End)
+            Text(if (!ended) s.text("line") else if (task.on("landed")) Tongue.say("Done.", s.text("lang")).trimEnd('.', '।') else Tongue.say("Not done.", s.text("lang")).trimEnd('.', '।'), color = if (!ended) c.accentText else if (task.on("landed")) c.landed else c.cutaway, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.widthIn(max = 150.dp), textAlign = TextAlign.End)
         }
         task.text("problem").takeIf { ended && it.isNotEmpty() }?.let { Spacer(Modifier.height(6.dp)); Note(it, color = c.cutaway) }
         val plan = (s["plan"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
@@ -371,7 +377,7 @@ private fun Ideas(app: App, here: Boolean, left: String, live: () -> Unit, pick:
     val c = LocalPaint.current
     Spacer(Modifier.height(4.dp))
     Text("What should your PC do?", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-    Note("Tap the microphone and say it, in English or Tamil. For example: “Open Chrome and search for trains to Madurai”.")
+    Note("Tap the microphone and say it in your language: the answer comes in the same one. For example: “Open Chrome and search for trains to Madurai”.")
     OutlinedButton(live, Modifier.fillMaxWidth().height(50.dp), enabled = here, shape = RoundedCornerShape(12.dp)) {
         Icon(painterResource(R.drawable.screen), null, Modifier.size(20.dp), tint = if (here) c.accentText else c.ink2)
         Spacer(Modifier.width(10.dp))
@@ -419,10 +425,10 @@ private fun Live(app: App, close: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(app.pc?.name.orEmpty(), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    val live = here && app.film.image != null && app.pictureProblem == null
+                    val live = here && app.film.now && app.pictureProblem == null
                     Box(Modifier.size(8.dp).clip(CircleShape).background(if (live) c.landed else c.hold))
                     Spacer(Modifier.width(7.dp))
-                    Note(if (!here) "Connecting" else if (s?.on("live") != true) "Every few seconds" else if (live) "Live" else "Waiting for the picture")
+                    Note(if (!here) "Connecting" else if (s?.on("live") != true) "Every few seconds" else if (live) "Live" else if (app.film.old) "The last picture. The new one is coming" else "Waiting for the picture")
                 }
             }
             IconButton({ talks = !talks; app.store.talk = talks; if (!talks) Talk.drop() }) { Icon(painterResource(if (talks) R.drawable.sound else R.drawable.silent), if (talks) "Talking is on" else "Talking is off", tint = if (talks) c.ink else c.ink2) }
@@ -443,7 +449,7 @@ private fun Live(app: App, close: () -> Unit) {
             asks.isNotEmpty() -> Text(asks, fontSize = 18.sp, lineHeight = 25.sp)
             busy -> if (step != null) Step(step, true) else Text(s?.text("line").orEmpty(), color = c.accentText)
             answer.isNotEmpty() -> SelectionContainer { Text(answer, fontSize = 17.sp, lineHeight = 24.sp) }
-            task?.on("ended") == true -> Text(if (task.on("landed")) "Done" else task.text("problem").ifEmpty { "That did not work." }, color = if (task.on("landed")) c.landed else c.cutaway)
+            task?.on("ended") == true -> Text(if (task.on("landed")) Tongue.say("Done.", s?.text("lang").orEmpty()) else task.text("problem").ifEmpty { Tongue.say("That did not work.", s?.text("lang").orEmpty()) }, color = if (task.on("landed")) c.landed else c.cutaway)
         }
         (talk.note ?: Talk.trouble)?.let { Note(it, color = c.hold) }
         if (refused) Note("Freefall may not use the microphone. Allow it in the settings of Android.", color = c.cutaway)
@@ -454,7 +460,7 @@ private fun Live(app: App, close: () -> Unit) {
                 Talk.speaking -> "Tap to interrupt"
                 !talk.on -> "Tap to talk"
                 !here -> "Connecting"
-                question != null -> "Say “do it now” or “no”"
+                question != null -> sayIt(app)
                 asks(s) -> "Say your answer"
                 busy -> "Say “stop”, or what comes next"
                 else -> "Just talk"
@@ -548,32 +554,39 @@ private fun Monitor(app: App, busy: Boolean, modifier: Modifier, closer: (Boolea
             val h = image.height * k
             val x = (size.width - w) / 2 + at.x
             val y = (size.height - h) / 2 + at.y
-            drawImage(image, dstOffset = IntOffset(x.roundToInt(), y.roundToInt()), dstSize = IntSize(w.roundToInt(), h.roundToInt()), filterQuality = FilterQuality.Medium)
+            drawImage(image, dstOffset = IntOffset(x.roundToInt(), y.roundToInt()), dstSize = IntSize(w.roundToInt(), h.roundToInt()), filterQuality = FilterQuality.Medium, alpha = if (film.old) 0.45f else 1f)
             film.pointer?.let { p ->
                 val o = Offset(x + p.x * k, y + p.y * k)
                 drawCircle(Color.White, 6.dp.toPx(), o)
                 drawCircle(c.accent, 4.5.dp.toPx(), o)
             }
-        } else if (app.pictureProblem == null) CircularProgressIndicator(color = c.accent)
+        }
+        if (!film.now && app.pictureProblem == null) CircularProgressIndicator(color = c.accent)
         app.pictureProblem?.let { Text(it, Modifier.align(if (image == null) Alignment.Center else Alignment.BottomCenter).padding(16.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xE60B0C0F)).padding(10.dp), color = Color.White, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center) }
     }
 }
 
 @Composable
-private fun Settings(app: App, language: String, speak: (String) -> Unit, talks: Boolean, talk: (Boolean) -> Unit, close: () -> Unit) {
+private fun Settings(app: App, speaks: List<String>, speak: (List<String>) -> Unit, talks: Boolean, talk: (Boolean) -> Unit, close: () -> Unit) {
     val c = LocalPaint.current
     var sure by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Settings", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         Text("I speak", fontWeight = FontWeight.SemiBold)
-        for ((label, tag) in listOf("English (India)" to "en-IN", "English (US)" to "en-US", "Tamil" to "ta-IN", "The language of this phone" to "")) {
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { app.store.language = tag; speak(tag) }, verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(language == tag, { app.store.language = tag; speak(tag) }); Text(label)
+        var every by remember { mutableStateOf(false) }
+        // What is ticked now keeps its place while the list is open.
+        val first = remember { (speaks + listOf("en", "ta", "hi")).distinct() }
+        for (n in if (every) Tongue.names.sortedBy { x -> first.indexOf(x.code).let { if (it < 0) 99 else it } } else Tongue.names.filter { it.code in first }.sortedBy { first.indexOf(it.code) }) {
+            val on = n.code in speaks
+            val may = if (on) speaks.size > 1 else speaks.size < 3
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).toggleable(on, may, Role.Checkbox) { speak(if (it) speaks + n.code else speaks - n.code) }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(on, null, Modifier.padding(horizontal = 12.dp), enabled = may); Text(if (n.english == n.own || n.code == "en") n.english else "${n.english} · ${n.own}", color = if (may || on) c.ink else c.ink2)
             }
         }
-        Note("The phone's own speech service writes down what you say; with Google's, that can happen at Google. Freefall answers in English.")
+        if (!every) TextButton({ every = true }) { Text("More languages", color = c.accentText) }
+        Note("${if (Voice.many) "Up to three, understood at the same time. " else ""}Freefall answers in the language you speak. The phone's own speech service writes down what you say; with Google's, that can happen at Google.")
         HorizontalDivider(color = c.edge)
-        Choice("Freefall talks to you", "On this phone, in English: answers, questions and what became of a request.", talks, true) { app.store.talk = it; talk(it); if (!it) Talk.drop() }
+        Choice("Freefall talks to you", "On this phone, in your language: answers, questions and what became of a request.", talks, true) { app.store.talk = it; talk(it); if (!it) Talk.drop() }
         if (talks) {
             var typed by remember { mutableStateOf(app.store.talkTyped) }
             var listens by remember { mutableStateOf(app.store.listens) }
@@ -583,9 +596,9 @@ private fun Settings(app: App, language: String, speak: (String) -> Unit, talks:
             Choice("Also when I type", null, typed) { typed = it; app.store.talkTyped = it }
             Choice("Listen after a question", "When you spoke, the microphone opens by itself for your answer, for a few seconds.", listens) { listens = it; app.store.listens = it }
             Choice("Out loud when the app is closed", "Off: then only with headphones.", away) { away = it; app.store.talkAway = it }
-            Pick("Voice", listOf("Indian" to "IN", "American" to "US", "British" to "GB"), accent) { accent = it; app.store.accent = it }
+            Pick("English", listOf("Indian" to "IN", "American" to "US", "British" to "GB"), accent) { accent = it; app.store.accent = it }
             Pick("Speed", listOf("Slow" to 0.8f, "Normal" to 1f, "Fast" to 1.25f), speed) { speed = it; app.store.speed = it }
-            OutlinedButton({ Talk.say(app, "This is how I talk to you.") }, shape = RoundedCornerShape(10.dp)) { Text("Try it", color = c.ink) }
+            OutlinedButton({ Talk.say(app, Tongue.say("This is how I talk to you.", app.store.tongue), lang = app.store.tongue) }, shape = RoundedCornerShape(10.dp)) { Text("Try it", color = c.ink) }
             Talk.trouble?.let { Note(it, color = c.cutaway) }
         }
         HorizontalDivider(color = c.edge)

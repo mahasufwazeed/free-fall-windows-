@@ -325,8 +325,10 @@ def teach_session(session):
 
     async def patient(self, key, kind, timeout, **data):
         t0 = time.perf_counter()
-        # A big window can need longer than the brain's 2 seconds to list its controls.
-        reply = await request(self, key, kind, max(timeout, 4.0) if kind == "ax.query" else timeout, **data)
+        # A big window can need longer than the brain's 2 seconds to list its controls. And before a risky step the app
+        # asks the user: read out on a phone and answered by voice, that takes longer than the brain's 30 seconds.
+        least = {"ax.query": 4.0, "computer.commands": 60.0}.get(kind, 0)
+        reply = await request(self, key, kind, max(timeout, least), **data)
         if kind == "ax.query" and reply is None:
             event("list", ms=ms_since(t0), error="no answer")
         elif kind == "ax.query" and reply.get("failed"):
@@ -756,7 +758,7 @@ def teach_live(agent, session, decide, resolve):
     if "press enter" in agent.LIVE_PROMPT and "\n- find(target)" in agent.LIVE_PROMPT:
         text = re.sub(r'(\n    type "text".*)', lambda m: m.group(1) + "\n" + MORE_LINES, agent.LIVE_PROMPT, count=1)
         agent.LIVE_PROMPT = text.replace("\n- find(target)", "\n" + MORE_TOOLS + "\n- find(target)", 1)
-    agent.LIVE_PROMPT += "\n\nThe user may talk in Tamil or any other language. You always answer in English, spoken and written. Only text you type for them, names and search words stay as they said them."
+    agent.LIVE_PROMPT += "\n\nThe user may talk in any language and change it at any time. Always answer in the language of their last words, spoken and written: Tamil in Tamil, English in English, Hindi in Hindi. Tamil with English words in it is Tamil. Speak it the way people do every day. Results of tools are in English: tell what matters of them in the user's language. Names of apps, buttons and files, and text you type for them, stay as they are."
     agent.TOOLS += [
         ToolSpec("controls", "List the controls of the current window with their state (checked, selected, greyed out).", {"type": "object", "properties": {"kind": {"type": "string", "description": "button, field, checkbox, row, link, tab..."}, "name": {"type": "string", "description": "Part of the name."}}}),
         ToolSpec("flow", 'Select list items, set tick boxes and press the button after them, checked step by step. Steps: select "A" "B", also select "C", unselect "A", tick "A", untick "B", press "Save".', {"type": "object", "properties": {"steps": {"type": "array", "items": {"type": "string"}, "description": f"At most {STEP_LIMIT} steps."}}, "required": ["steps"]}),

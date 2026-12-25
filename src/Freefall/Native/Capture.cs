@@ -56,6 +56,15 @@ sealed unsafe class PixelCanvas : IDisposable
         return ms.ToArray();
     }
 
+    /// The same place `smaller` times smaller in each direction.
+    public byte[] Jpeg(int quality, int x, int y, int w, int h, int smaller)
+    {
+        using var c = new PixelCanvas((w + smaller - 1) / smaller, (h + smaller - 1) / smaller);
+        Win32.SetStretchBltMode(c.Dc, 4); // HALFTONE: every pixel counts
+        Win32.StretchBlt(c.Dc, 0, 0, c.W, c.H, Dc, x, y, w, h, Win32.SRCCOPY);
+        return c.Jpeg(quality);
+    }
+
     public unsafe void Png(Stream to)
     {
         Win32.GdiFlush();

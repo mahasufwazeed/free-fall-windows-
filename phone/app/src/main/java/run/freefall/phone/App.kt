@@ -43,6 +43,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        Tongue.load(assets.open("tongues.txt").bufferedReader().readLines())
         pc = store.pc
         Watch.channels(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
@@ -80,7 +81,7 @@ class App : Application() {
                 when (what.text("t")) {
                     "do" -> problem = "Not sent: ${p.name} did not answer. Is it on, and is Freefall running there?"
                     // Known only half a minute later. By then a newer request may have brought the picture.
-                    "screen", "live" -> if (watching && film.image == null) pictureProblem = "${p.name} did not answer."
+                    "screen", "live" -> if (watching && !film.now) pictureProblem = "${p.name} did not answer."
                     "answer", "stop" -> problem = "That did not reach ${p.name}."
                 }
                 if (what.text("t") !in listOf("screen", "live")) Talk.lost(this@App, "That did not reach the PC. Is it on and awake?")
@@ -90,7 +91,7 @@ class App : Application() {
         link = mine
     }
 
-    fun close() { link?.end(); link = null }
+    fun close() { link?.end(); link = null; if (!watching) film.end() }
 
     private fun hear(o: JsonObject) {
         when (o.text("t")) {
@@ -102,12 +103,14 @@ class App : Application() {
 
     // What the user wants
 
-    fun ask(text: String, spoken: Boolean) {
+    /** `lang`: the language it was heard in. What is typed the PC reads itself. */
+    fun ask(text: String, spoken: Boolean, lang: String? = null) {
         val t = text.trim()
         if (t.isEmpty()) return
         problem = null
         open()
-        val id = link?.ask("do", mapOf("text" to JsonPrimitive(t), "spoken" to JsonPrimitive(spoken))) ?: return
+        val id = link?.ask("do", mapOf("text" to JsonPrimitive(t), "spoken" to JsonPrimitive(spoken)) + (if (lang != null) mapOf("lang" to JsonPrimitive(lang)) else emptyMap())) ?: return
+        if (Tongue.answer(t) == null) store.tongue = lang ?: Tongue.of(t, store.tongue)
         sending = id to t
         Talk.asked(this, spoken)
         if (!Sort.small(t)) store.recent = listOf(t) + store.recent
@@ -120,15 +123,20 @@ class App : Application() {
     /** The live view is on the phone's screen. */
     var watching = false
         private set
-    private val keep = Runnable { if (watching) watch(film.image == null) }
+    private val keep = Runnable { if (watching) watch(!film.now) }
+    private val drop = Runnable { if (!watching) film.end() }
+    /** Counts up each time the live page opens. By this the PC knows which “no longer” belongs to which look, whatever comes late. */
+    private var look = 0L
     /** Asks for the live view, and every 20 seconds says that somebody still looks. */
     fun watch(whole: Boolean = true) {
+        if (!watching) look = maxOf(look + 1, System.currentTimeMillis())
         watching = true
         main.removeCallbacks(keep)
+        main.removeCallbacks(drop)
         val live = state?.on("live") == true
         // Paid by the megabyte: smaller, and with more patience.
         val dear = getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
-        if (live) link?.ask("live", mapOf("on" to JsonPrimitive(true), "edge" to JsonPrimitive(if (dear) 1280 else 1600), "rate" to JsonPrimitive(if (dear) 60 else 200), "whole" to JsonPrimitive(whole)))
+        if (live) link?.ask("live", mapOf("on" to JsonPrimitive(true), "look" to JsonPrimitive(look), "soft" to JsonPrimitive(true), "edge" to JsonPrimitive(if (dear) 1280 else 1600), "rate" to JsonPrimitive(if (dear) 60 else 200), "whole" to JsonPrimitive(whole)), true)
         else if (line == Link.Line.Here && state != null) link?.ask("screen") // a PC from before the live view: a picture now and then
         main.postDelayed(keep, if (live) 20_000 else if (state == null) 500 else if (dear) 6000 else 2500)
     }
@@ -136,8 +144,9 @@ class App : Application() {
         if (!watching) return
         watching = false
         main.removeCallbacks(keep)
-        if (state?.on("live") == true) link?.ask("live", mapOf("on" to JsonPrimitive(false)))
-        film.end()
+        if (state?.on("live") == true) link?.ask("live", mapOf("on" to JsonPrimitive(false), "look" to JsonPrimitive(look)), true)
+        film.rest()
+        main.postDelayed(drop, 180_000)
         pictureProblem = null
     }
 

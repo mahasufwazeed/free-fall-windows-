@@ -23,6 +23,8 @@ public sealed class PhoneHost : IDisposable
     public enum Pair { Off, Showing, Asking, Joined, Refused, Late }
     /// This long after its last word a phone counts as gone. It says something every 12 seconds.
     const int Quiet = 40_000;
+    /// A relay that lost a picture is not asked for this long, if there is another one.
+    const int Poorly = 60_000;
     static readonly TimeSpan CodeLives = TimeSpan.FromMinutes(5);
 
     sealed class Peer
@@ -31,7 +33,8 @@ public sealed class PhoneHost : IDisposable
         public required string In, Out;
         public PhoneDevice? Device; // null: the code on the screen
         public PhoneSession? Now;
-        public Relay? Via, FilmVia; // the relay its last words came over first; the one its film goes over
+        public Relay? Via, FilmVia, Poor; // the relay its last words came over first; the one its film goes over; the one that lost some of it
+        public long PoorAt = -Poorly;
         public string Name = "";
         public long Heard = -Quiet;
         public readonly List<(PhoneSession Session, string Name)> Fresh = [];
@@ -263,10 +266,14 @@ public sealed class PhoneHost : IDisposable
             if (_peers.FirstOrDefault(p => p.Device?.Id == to.Id) is not { Now: { } n } p) return;
             var packet = n.Pack(piece);
             // On two ways the pieces would overtake each other. Another way only with a whole picture.
-            if (LiveView.Whole(piece) || p.FilmVia is null) p.FilmVia = p.Via;
+            if (LiveView.Whole(piece) || p.FilmVia is null)
+                p.FilmVia = p.Via is { } best && best == p.Poor && Environment.TickCount64 - p.PoorAt < Poorly && _relays.Find(r => r != best && r.Up) is { } other ? other : p.Via;
             if (p.FilmVia is { Up: true } r && _relays.Contains(r)) r.Send(p.Out, packet); else Out(p, packet);
         }
     }
+
+    /// Something of the film got lost: the next whole picture tries the other relay.
+    public void FilmLost(PhoneDevice of) { lock (_gate) if (_peers.FirstOrDefault(p => p.Device?.Id == of.Id) is { FilmVia: { } via } p) (p.Poor, p.PoorAt) = (via, Environment.TickCount64); }
 
     /// The phone is told, and its secret is gone.
     public void Remove(PhoneDevice d)

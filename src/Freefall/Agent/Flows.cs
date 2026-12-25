@@ -39,7 +39,7 @@ public sealed partial class AppState
 
     async void RunSteps(string name, List<string> rest, List<string> notes, Unfinished? again = null, string? answer = null)
     {
-        if (Task is { Ended: null }) { Confirming = null; _session?.Stop("user-input"); _replacedAt = Environment.TickCount64; Finish(false, Replaced); }
+        if (Running) Replace();
         // Right after the start the brain may still be on its way.
         for (var i = 0; i < 100 && Link == Link.Connecting; i++) { if (i == 0) Say(Status.Thinking, "Starting the brain"); await System.Threading.Tasks.Task.Delay(200); if (Task is { Ended: null }) return; }
         (Answer, Trouble, Caption) = (null, null, "");
@@ -99,9 +99,10 @@ public sealed partial class AppState
         if (_session is not { Open: true } s) return Back("The brain is not connected.");
         if (S.PrivateMode && S.PrivateApp.Length == 0) return Back("Pick an app in Settings > Privacy first.");
         (r.AtModel, r.Id, r.Part) = (true, null, new(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously));
-        ShowPlan([.. r.Did.Select(x => (x, "done")), .. part.Steps.Select((x, i) => (x.Text, x.State == "done" ? "done" : i == part.Steps.FindIndex(y => y.State != "done") ? "active" : "waiting")), .. r.Rest.Select(x => (x, "waiting"))]);
+        ShowPlan([.. r.Did.Select(x => (x, "done")), .. part.Steps.Select((x, i) => (x.Shown, x.State == "done" ? "done" : i == part.Steps.FindIndex(y => y.State != "done") ? "active" : "waiting")), .. r.Rest.Select(x => (x, "waiting"))]);
         Say(Status.Thinking, null);
         s.Remember(S.MemoryOn ? Memory.Context(part.Goal, MemoryRoom) : "");
+        if (Missions) s.Speak(_tongue);
         if (Missions) s.Resume(part, answer); else s.Ask(answer is null ? part.Goal : $"{part.Goal}\nYou asked: {part.Summary}\nMy answer: {answer}");
         var (ok, why) = await r.Part.Task;
         r.Id = null;

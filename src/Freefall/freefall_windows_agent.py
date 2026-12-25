@@ -52,7 +52,7 @@ Rules:
 - Plan only what the user asked for. No steps that only check, no passwords, no payment details: the user enters those.
 - Never plan again what is done. What was sent, posted, bought or deleted is never repeated.
 - Prefer the shortest way: open "https://..." reaches a website and open "Name" an app or a folder, without searching for them.
-- Write steps, questions and answers in English, whatever language the task is in. Names, search words and text to type stay as the user gave them.
+- Write the steps in English, whatever language the task is in: they are for the agent. Names, search words and text to type stay as the user gave them. The user reads done, ask and stuck: write those in the language of the task.
 
 Example of a whole plan, for "Read the total of the last order in Shop and send it to Mira, then do the same for Stock":
 step "Open Shop, find the last order and note its total" until "the last order with its total"
@@ -104,9 +104,10 @@ class Step:
     until: str = ""
     state: str = "waiting"  # waiting, active, done, failed
     result: str = ""
+    say: str = ""  # the same step in the user's language, for the user
 
     def row(self):
-        return {"text": short(self.text, 300), "until": short(self.until, 200), "state": self.state, "result": short(self.result, 300)}
+        return {"text": short(self.text, 300), "say": short(self.say, 300), "until": short(self.until, 200), "state": self.state, "result": short(self.result, 300)}
 
 
 def read(reply):
@@ -159,7 +160,9 @@ class Mission:
         self.fresh = bool((again or {}).get("fresh")) and bool(self.steps)
         self.question, self.answer = (again or {}).get("question", ""), (again or {}).get("answer", "")
         self.shown = bool(self.steps)  # the app shows a plan
+        self.over = False
         self.used = self.repairs = self.checks = self.turns = 0
+        self.words = None  # puts the steps into the user's language, beside the work
         self.did = []  # what the run that is going on has done so far, for a break in the middle of it
         self.began = time.monotonic()
         self.minutes = float(os.environ.get("FREEFALL_TASK_MINUTES") or 20)
@@ -172,6 +175,22 @@ class Mission:
         if self.shown or self.did or state != "working":
             await self.s.emit("mission.updated", task_id=self.t.id, goal=self.goal, state=state, note=short(note, 300), summary=short(summary, 1500),
                               steps=[x.row() for x in self.steps], notes=[short(n, 400) for n in self.s.tasks.notes(self.t.id, limit=30)] + ([short("Done in the step that was going on: " + "; ".join(self.did), 700)] if self.did and state != "done" else []))
+
+    async def in_their_words(self):
+        """The steps as the user would say them. The work does not wait for it, and without it they are shown as they are."""
+        tongue = sys.modules.get("freefall_windows_tongue")
+        if tongue is None or tongue.NOW["code"] == "en":
+            return
+        todo = [x for x in self.steps if not x.say and tongue.slipped(x.text, tongue.NOW["code"])]
+        if todo and (said := await tongue.lines(self.b.provider, [x.text for x in todo])):
+            for x, y in zip(todo, said):
+                x.say = y
+            if not self.over:
+                await self.tell()
+
+    def translate(self):
+        if self.shown and (self.words is None or self.words.done()):
+            self.words = asyncio.create_task(self.in_their_words())
 
     async def watch(self, b):
         """Writes down what is done while a run goes on, so that a break in the middle of it costs nothing either."""
@@ -217,6 +236,8 @@ class Mission:
         """One look at the screen by the user's own model. None when its answer is no plan."""
         from freefall.providers.base import Message
 
+        if (tongue := sys.modules.get("freefall_windows_tongue")) and tongue.NOW["code"] != "en":
+            ask += f" The user reads {tongue.NOW['name']}: write the text of done, ask and stuck in {tongue.NOW['name']}, and steps in English."
         if why != "start":
             await self.awake()
         frame, model = None if why == "start" else self.s.ring.newest(), self.b.provider
@@ -319,8 +340,8 @@ class Mission:
         if answer is None:
             return False
         kind, what = answer
-        if kind != "steps" and (english := sys.modules.get("freefall_windows_english")):
-            what = await english.in_english(self.b.provider, self.goal, what)
+        if kind != "steps" and (tongue := sys.modules.get("freefall_windows_tongue")):
+            what = await tongue.in_theirs(self.b.provider, self.goal, what)
         if kind == "ask":
             raise Over("asked", what)
         if kind == "stuck":
@@ -343,6 +364,7 @@ class Mission:
             raise Over("failed", f"“{short(what[0].text, 80)}” did not work twice")
         self.steps = [x for x in self.steps if x.state in ("done", "failed")] + what
         self.shown = self.shown or len(self.steps) > 1
+        self.translate()
         return True
 
     async def go(self):
@@ -350,6 +372,10 @@ class Mission:
             await self.steer()
         except Over as end:
             return end
+        finally:
+            self.over = True
+            if self.words is not None:
+                self.words.cancel()
         raise AssertionError("a mission always ends")
 
     async def steer(self):
@@ -525,7 +551,7 @@ def teach():
                 if not isinstance(goal, str) or not goal.strip() or not isinstance(steps, list) or not isinstance(notes, list):
                     raise ValueError("invalid mission")
                 self.idle()
-                fields = ("text", "until", "state", "result")
+                fields = ("text", "until", "state", "result", "say")
                 self.mission_next = {"fresh": d.get("fresh") is True, "question": str(d.get("question") or "")[:500], "answer": str(d.get("answer") or "")[:2000], "steps": [{k: str(x.get(k) or "") for k in fields} for x in steps[:40] if isinstance(x, dict) and x.get("text")], "notes": [str(n)[:400] for n in notes[:30]]}
                 try:
                     await start(self, goal, provider=self.cfg.provider, user=True)

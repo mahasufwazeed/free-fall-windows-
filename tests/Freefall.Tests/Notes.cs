@@ -235,7 +235,7 @@ static class Notes
         // In Latin letters
         Is("volume kammi pannu", "Quieter"); Is("notepad open pannu", "Open:Notepad"); Is("chrome close pannunga", "CloseApp:chrome"); Is("volume 30 vai", "Volume 30"); Is("keezha po", "Scroll 4");
         // The user's yes and no
-        Is("ஆமா", "Yes", asked); Is("இப்பவே பண்ணு", "Yes", asked); Is("சரி பண்ணு", "Yes", asked); Is("வேண்டாம்", "No", asked); Is("vendam", "No", asked); Is("விண்டோவை மூடு, இப்பவே பண்ணு", "CloseWindow now"); Is("சென்ட் கிளிக் பண்ணு இப்பவே பண்ணு", "Click:send now");
+        Is("ஆமா", "Yes", asked); Is("இப்பவே பண்ணு", "Yes", asked); Is("இப்ப பண்ணு", "Yes", asked); Is("இப்போ பண்ணு", "Yes", asked); Is("சரி பண்ணு", "Yes", asked); Is("வேண்டாம்", "No", asked); Is("vendam", "No", asked); Is("விண்டோவை மூடு, இப்பவே பண்ணு", "CloseWindow now"); Is("சென்ட் கிளிக் பண்ணு இப்பவே பண்ணு", "Click:send now");
         check("an answer in Tamil is one", Quick.Answers("இப்பவே பண்ணு") && Quick.Answers("வேண்டாம்") && !Quick.Answers("நோட்பேட் ஓபன் பண்ணு"), null);
         check("go on", Tamil.Continues("தொடர்") && Tamil.Continues("விட்ட இடத்துல இருந்து தொடரு") && !Tamil.Continues("தொடர் நாடகம் போடு"), null);
         // Needs understanding

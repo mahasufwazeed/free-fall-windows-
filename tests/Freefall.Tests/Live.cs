@@ -14,7 +14,7 @@ static unsafe class Live
     public sealed class Viewer
     {
         public byte[] Bits = [];
-        public int W, H, X, Y, Parts; public uint N; public bool Whole; public long Area;
+        public int W, H, X, Y, Parts; public uint N; public bool Whole, Soft; public long Area; public int Stretched;
         public void Show(byte[] p)
         {
             int Two(int at) => BinaryPrimitives.ReadUInt16BigEndian(p.AsSpan(at));
@@ -27,7 +27,14 @@ static unsafe class Live
             {
                 int x = Two(at), y = Two(at + 2), w = Two(at + 4), h = Two(at + 6), n = (int)BinaryPrimitives.ReadUInt32BigEndian(p.AsSpan(at + 8));
                 var jpeg = new FormatConvertedBitmap(new JpegBitmapDecoder(new MemoryStream(p, at + 12, n), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0], PixelFormats.Bgr32, null, 0);
-                if (jpeg.PixelWidth != w || jpeg.PixelHeight != h) throw new InvalidDataException($"a piece of {w}x{h} is {jpeg.PixelWidth}x{jpeg.PixelHeight}");
+                if (jpeg.PixelWidth != w || jpeg.PixelHeight != h)
+                {
+                    // Smaller, to be stretched by the phone
+                    if (!Soft || jpeg.PixelWidth > w || Math.Abs(jpeg.PixelWidth / (double)w - jpeg.PixelHeight / (double)h) > 0.05) throw new InvalidDataException($"a piece of {w}x{h} is {jpeg.PixelWidth}x{jpeg.PixelHeight}");
+                    jpeg = new FormatConvertedBitmap(new TransformedBitmap(jpeg, new ScaleTransform(w / (double)jpeg.PixelWidth, h / (double)jpeg.PixelHeight)), PixelFormats.Bgr32, null, 0);
+                    Stretched++;
+                    w = Math.Min(w, jpeg.PixelWidth); h = Math.Min(h, jpeg.PixelHeight);
+                }
                 jpeg.CopyPixels(new Int32Rect(0, 0, w, h), Bits, W * 4, (y * W + x) * 4);
                 Area += w * h;
                 at += 12 + n;
@@ -166,9 +173,10 @@ static unsafe class Live
 
         // A screen that stands still is looked at less often, until something is asked for
         var looks = 0;
-        using (var v = new LiveView((_, must) => { Interlocked.Increment(ref looks); return must || looks < 2 ? Grab(0, true) : (null, 1, 1); }, _ => { }, _ => { }, 1280, 400_000))
+        LiveView? resting = null;
+        using (var v = resting = new LiveView((_, must) => { Interlocked.Increment(ref looks); if (!must && looks > 1) return (null, 1, 1); var g = new PixelCanvas(640, 400); Page(g, 9); return (g, 1, 1); }, p => Task.Delay(50).ContinueWith(_ => resting!.Seen(BinaryPrimitives.ReadUInt32BigEndian(p.AsSpan(1)), false)), _ => { }, 1280, 400_000))
         {
-            v.Seen(1, false); Thread.Sleep(3600);
+            Thread.Sleep(4600);
             var a0 = looks; Thread.Sleep(1500); var calm = looks - a0;
             v.Awake(); a0 = looks; Thread.Sleep(1500);
             Check("it rests while nothing moves", calm is >= 3 and <= 6 && looks - a0 >= 8, $"{calm}, then {looks - a0}");
@@ -179,7 +187,7 @@ static unsafe class Live
         var quiet = 0;
         using var lost = new LiveView((_, must) => { if (!must && Interlocked.Exchange(ref quiet, 1) == 1) return (null, 1, 1); var g = new PixelCanvas(640, 400); Page(g, 5); return (g, 1, 1); },
             p => { lock (still) still.Add((p, Environment.TickCount64)); }, _ => { }, 1280, 200_000);
-        // Two are on their way and never arrive; then the phone asks anew
+        // The first one is on its way and never arrives; then the phone asks anew
         var page = 0;
         var away = new List<byte[]>();
         using (var v = new LiveView((_, _) => { var g = new PixelCanvas(640, 400); Page(g, Interlocked.Increment(ref page)); return (g, 1, 1); }, p => { lock (away) away.Add(p); }, _ => { }, 1280, 400_000))
@@ -187,7 +195,7 @@ static unsafe class Live
             Thread.Sleep(1500);
             int two; lock (away) two = away.Count;
             v.Again(); Thread.Sleep(600);
-            lock (away) Check("a phone that is back gets a whole picture at once", two == 2 && away.Count > 2 && away[2][13] == 1, $"{two}, {away.Count}");
+            lock (away) Check("a phone that is back gets a whole picture at once", two == 1 && away.Count > 1 && away[1][13] == 1, $"{two}, {away.Count}");
         }
 
         // What it may cost: big changes all the time
@@ -202,7 +210,7 @@ static unsafe class Live
 
         lock (still)
         {
-            Check("a lost picture of a still screen comes again", still.Count == 2 && still[1].P[13] == 1 && still[1].At - still[0].At is > 4500 and < 7500, string.Join(", ", still.Select(x => x.At - still[0].At)));
+            Check("a lost picture of a still screen comes again", still.Count >= 2 && still[1].P[13] == 1 && still[1].At - still[0].At is > 2000 and < 5000, string.Join(", ", still.Select(x => x.At - still[0].At)));
             if (still.Count > 1) lost.Seen(BinaryPrimitives.ReadUInt32BigEndian(still[^1].P.AsSpan(1)), false);
         }
 

@@ -119,7 +119,7 @@ class Watch : Service() {
             val s = app.state
             val t = s?.part("task")
             val asks = s?.text("asks").orEmpty()
-            val title = when { gone -> "${app.pc?.name ?: "The PC"} is no longer there"; asks.isNotEmpty() -> "Freefall has a question"; t?.on("landed") == true -> "Done"; else -> "That did not work" }
+            val title = when { gone -> "${app.pc?.name ?: "The PC"} is no longer there"; asks.isNotEmpty() -> "Freefall has a question"; else -> Tongue.say(if (t?.on("landed") == true) "Done." else "That did not work.", s?.text("lang").orEmpty()).trimEnd('.', '।') }
             val text = if (gone) t?.text("title").orEmpty() else asks.ifEmpty { s?.text("answer").orEmpty() }.ifEmpty { t?.text("problem").orEmpty() }.ifEmpty { t?.text("title").orEmpty() }
             return base(app, "asks").setAutoCancel(true).setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text.take(600))).build()
         }

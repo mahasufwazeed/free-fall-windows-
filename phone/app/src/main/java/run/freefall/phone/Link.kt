@@ -55,7 +55,7 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
         fun arrived(id: String) {}
     }
 
-    private class Waiting(val what: JsonObject, val since: Long, var sent: Long = 0)
+    private class Waiting(val what: JsonObject, val since: Long, var sent: Long = 0, var times: Int = 0)
 
     private val work = Executors.newSingleThreadScheduledExecutor { Thread(it, "link").apply { isDaemon = true } }
     private val to = Crypto.topic(pc.secret, "pc")
@@ -80,11 +80,11 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
     private fun up() = relays.any { it.up }
     private fun later(f: () -> Unit) { try { work.execute(f) } catch (_: RejectedExecutionException) { } }
 
-    /** Something for the PC to do. Returns the id under which `arrived` or `lost` tells what became of it. */
-    fun ask(kind: String, more: Map<String, JsonElement> = emptyMap()): String {
+    /** Something for the PC to do. Returns the id under which `arrived` or `lost` tells what became of it. `instead`: what was asked before of this kind no longer counts. */
+    fun ask(kind: String, more: Map<String, JsonElement> = emptyMap(), instead: Boolean = false): String {
         val id = UUID.randomUUID().toString().replace("-", "")
         val o = JsonObject(mapOf<String, JsonElement>("t" to JsonPrimitive(kind), "id" to JsonPrimitive(id)) + more)
-        later { waiting[id] = Waiting(o, now()); look() }
+        later { if (instead) waiting.values.removeAll { it.what.text("t") == kind }; waiting[id] = Waiting(o, now()); look() }
         return id
     }
 
@@ -122,7 +122,7 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
             if (s != null) {
                 // One that was not answered is repeated soon; otherwise now and then.
                 if (pingAt == 0L || t - pingAt > (if (heard >= pingAt) 12_000 else 3_000)) { pingAt = t; post(s, buildJsonObject { put("t", "ping") }) }
-                for (w in waiting.values) if (w.sent == 0L || t - w.sent > 3000) { w.sent = t; post(s, w.what) }
+                for (w in waiting.values) if (w.sent == 0L || t - w.sent > (if (w.times < 3) 1500 else 3000)) { w.sent = t; w.times++; post(s, w.what) }
             }
         }
         val old = waiting.values.filter { t - it.since > 25_000 }

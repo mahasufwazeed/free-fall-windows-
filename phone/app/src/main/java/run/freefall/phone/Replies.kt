@@ -4,7 +4,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 /**
- * What the phone says to a request that was made on it. Only decides the words: Talk.kt says them.
+ * What the phone says to a request that was made on it, in the language of the request. Only decides the words: Talk.kt says them.
  *
  * The PC may be in the same room, listening. While a question is open it takes "yes", "OK", "do it" or "do it now" for the
  * user's yes, and "Freefall" at the start for a call. So the phone never says any of these by itself.
@@ -23,6 +23,7 @@ class Replies {
     private var old = ""
     private var at = 0L
     private var question = ""
+    private var again = 0
     private var part = ""
     private var taken = false
     private var quiet = 0L
@@ -31,7 +32,7 @@ class Replies {
         this.spoken = spoken
         // An answer to a question, or a new wish in the middle: what is old stays old.
         if (open && state?.part("question") != null) return
-        if (!open) { old = seen(state); question = state?.part("question")?.text("id").orEmpty() }
+        if (!open) { old = seen(state); question = state?.part("question")?.text("id").orEmpty(); again = state?.part("question").again() }
         open = true
         at = now
         part = ""
@@ -39,18 +40,27 @@ class Replies {
         quiet = 0
     }
     fun drop() { open = false }
+    private var lang = "en"
+    private fun my(sentence: String, vararg with: Any) = Tongue.say(sentence, lang, *with)
 
     /** Called with every news from the PC, and a few times a second while something is open. */
     fun look(s: JsonObject?, delivered: Boolean, now: Long): Say? {
         if (!open || s == null) return null
+        lang = s.text("lang").ifEmpty { "en" }
         s.part("question")?.let { q ->
             quiet = 0
-            if (q.text("id") == question) return null
+            if (q.text("id") == question) {
+                // The PC heard no clear answer: the question is still open.
+                if (q.again() <= again) return null
+                again = q.again()
+                return Say(my("I did not get that. Please say it again."), Kind.Asks, true)
+            }
             question = q.text("id")
+            again = q.again()
             val why = q.text("why").let { if (it.isEmpty()) "" else " " + ended(it) }
             // A password or a payment: the PC wants a finger, not a voice.
-            return if (q.on("hands")) Say("I need your answer. ${ended(q.text("ask"))}$why Please tap it on the phone.", Kind.Asks)
-            else Say("I need your answer. ${ended(q.text("ask"))}$why Should I?", Kind.Asks, true)
+            return if (q.on("hands")) Say("${my("I need your answer.")} ${ended(q.text("ask"))}$why ${my("Please tap it on the phone.")}", Kind.Asks)
+            else Say("${my("I need your answer.")} ${ended(q.text("ask"))}$why ${my("Should I?")}", Kind.Asks, true)
         }
         if (s.on("busy")) {
             quiet = 0
@@ -59,9 +69,9 @@ class Replies {
             if (plan.size > 1 && i >= 0 && plan[i].text("text") != part) {
                 part = plan[i].text("text")
                 taken = true
-                return Say("Part ${i + 1} of ${plan.size}. ${ended(part)}", Kind.Part)
+                return Say("${my("Part {1} of {2}.", i + 1, plan.size)} ${ended(part)}", Kind.Part)
             }
-            if (!taken && spoken && delivered && now - at > 1500) { taken = true; return Say("I am on it.", Kind.Taken) }
+            if (!taken && spoken && delivered && now - at > 1500) { taken = true; return Say(my("I am on it."), Kind.Taken) }
             return null
         }
         if (!delivered) return null
@@ -82,12 +92,15 @@ class Replies {
         val answer = s.text("answer")
         val trouble = s.text("trouble")
         if (task == null || !task.on("ended")) return answer.ifEmpty { trouble }.ifEmpty { s.text("note") }.takeIf { it.isNotEmpty() }?.let { Say(it, Kind.Result) }
-        if (task.on("landed")) return Say(answer.ifEmpty { s.text("line").takeUnless { it in NOTHING_NEW } ?: "" }.ifEmpty { "Done." }, Kind.Result)
+        if (task.on("landed")) return Say(answer.ifEmpty { s.text("line").takeIf { if ("news" in s) s.on("news") else it !in NOTHING_NEW } ?: "" }.ifEmpty { my("Done.") }, Kind.Result)
         val why = trouble.ifEmpty { task.text("problem") }
-        if (why.isEmpty()) return Say("That did not work.", Kind.Result)
-        return Say(if (why.startsWith("Stopped")) "Stopped." else if (why.startsWith("You took over")) "I stopped, because someone used the PC." else "That did not work. ${ended(why)}", Kind.Result)
+        if (why.isEmpty()) return Say(my("That did not work."), Kind.Result)
+        // A PC from before this says it only in English words.
+        val end = task.text("end").ifEmpty { if (why.startsWith("Stopped")) "stopped" else if (why.startsWith("You took over")) "taken" else "" }
+        return Say(when (end) { "stopped" -> my("Stopped."); "taken" -> my("I stopped, because someone used the PC."); else -> my("That did not work.").let { if (why.startsWith(it.trimEnd('.', '।'))) ended(why) else "$it ${ended(why)}" } }, Kind.Result)
     }
 
+    private fun JsonObject?.again() = this?.number("again")?.toInt() ?: 0
     private fun seen(s: JsonObject?) = if (s == null) "" else listOf(s.part("task")?.text("id").orEmpty(), s.text("answer"), s.text("asks"), s.text("trouble"), s.text("note")).joinToString("\u0000")
 
     companion object {
@@ -96,34 +109,22 @@ class Replies {
         private const val LONG = 420
         private const val ON_SCREEN = "The rest is on the screen."
 
-        private fun ended(t: String) = t.trim().let { if (it.isEmpty() || it.last() in ".?!…:") it else "$it." }
-
-        /** The language of a text: "en", "ta" or "hi", or null for one the phone does not try to say. */
-        fun language(t: String): String? {
-            val letters = t.filter { it.isLetter() }
-            val other = letters.count { it.code > 0x24F }
-            if (other * 3 <= letters.length) return "en"
-            return when {
-                letters.count { it in '\u0B80'..'\u0BFF' } * 2 > other -> "ta"
-                letters.count { it in '\u0900'..'\u097F' } * 2 > other -> "hi"
-                else -> null
-            }
-        }
+        private fun ended(t: String) = t.trim().let { if (it.isEmpty() || it.last() in ".?!…:।؟。？！") it else "$it." }
 
         /** As a person would read it out: no signs, no addresses, and not five minutes long. */
-        fun speakable(text: String): String {
+        fun speakable(text: String, lang: String = "en"): String {
             var t = text.replace(Regex("""\[([^\]]*)]\([^)]*\)"""), "$1")
-                .replace(Regex("""\b(?:https?://|www\.)\S+"""), "a link")
+                .replace(Regex("""\b(?:https?://|www\.)\S+"""), Tongue.say("a link", lang))
                 .replace(Regex("""(?m)^\s*(?:#+|[-*•]|\d+[.)])\s+"""), "")
                 .replace(Regex("""[*`_#|“”"«»]+"""), "")
-                .replace("→", " to ").replace("&", " and ")
-                .replace(Regex("(?i)\\bfreefall\\b"), "the app")
+                .replace("→", if (lang == "en") " to " else ", ").replace("&", if (lang == "en") " and " else ", ")
+                .replace(Regex("(?i)\\bfreefall\\b"), if (lang == "en") "the app" else "app")
                 .replace(Regex("""([^.?!:,;\s])\s*\n+\s*"""), "$1. ")
                 .replace(Regex("""\s+"""), " ").trim()
             if (t.length <= LONG) return t
             val end = Regex("""[.?!।](?=\s)""").findAll(t.substring(0, LONG)).lastOrNull()?.range?.last
             t = if (end != null && end > LONG / 4) t.substring(0, end + 1) else t.substring(0, LONG).substringBeforeLast(' ') + "."
-            return if (language(t) == "en") "$t $ON_SCREEN" else t
+            return "$t ${Tongue.say(ON_SCREEN, lang)}"
         }
 
         private val HEARD = mapOf("do it now" to listOf("டூ இட் நவ்", "டு இட் நவ்", "டூ இட் நௌ", "டு இட் நௌ", "डू इट नाउ"), "yes" to listOf("எஸ்", "யெஸ்", "ஓகே", "ஓக்கே", "यस", "ओके"), "no" to listOf("நோ", "नो"), "stop" to listOf("ஸ்டாப்", "स्टॉप"))

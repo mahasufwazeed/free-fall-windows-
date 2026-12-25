@@ -71,6 +71,12 @@ public sealed class Session : IDisposable
     readonly Uia _uia;
     string? _id, _expect, _nonce;
     int _generation, _pending;
+    /// A request waits for a fresh picture before it goes out, a stop does not. Without this the stop would overtake the
+    /// request it was meant for: the old one would run after all, and the new one be refused.
+    readonly Lock _order = new();
+    int _stops;
+    int Stops() { lock (_order) return _stops; }
+    void Request(int stops, string type, JsonObject data) { lock (_order) if (stops == _stops) Send(type, data); else Log.Write("a request was stopped before it began"); }
     bool _dropUntilPause;
     uint _frameSeq, _audioSeq;
     volatile bool _open, _planning;
@@ -230,7 +236,7 @@ public sealed class Session : IDisposable
                 _host.Mission(new()
                 {
                     Goal = d.Str("goal"), State = d.Str("state"), Summary = Notice.ForWindows(d.Str("summary")),
-                    Steps = [.. d.Items("steps").Select(x => new PlanStep { Text = x.Str("text"), Until = x.Str("until"), State = x.Str("state"), Result = x.Str("result") })],
+                    Steps = [.. d.Items("steps").Select(x => new PlanStep { Text = x.Str("text"), Say = x.Str("say"), Until = x.Str("until"), State = x.Str("state"), Result = x.Str("result") })],
                     Notes = [.. d.Items("notes").Select(x => x.GetString() ?? "")],
                 }, Notice.ForWindows(d.Str("note")));
                 break;
@@ -318,8 +324,9 @@ public sealed class Session : IDisposable
         lock (_frameSignal) while (Interlocked.Read(ref _framesSent) == before && Environment.TickCount64 < end && _open) Monitor.Wait(_frameSignal, 50);
     }
 
-    public void Ask(string text, bool spoken = false, bool replay = false) => Post(() =>
+    public void Ask(string text, bool spoken = false, bool replay = false) { var stops = Stops(); Post(() =>
     {
+        if (stops != Stops()) return;
         _dropUntilPause = false;
         _exec.NewTask();
         FreshFrame(2000);
@@ -327,12 +334,13 @@ public sealed class Session : IDisposable
         var d = new JsonObject { ["text"] = text };
         if (spoken) d["spoken"] = true;
         if (replay) d["replay"] = true;
-        Send("input.text.append", d);
-    });
+        Request(stops, "input.text.append", d);
+    }); }
 
     /// Goes on with a task, or does the steps the user wrote down.
-    public void Resume(Unfinished m, string? answer = null) => Post(() =>
+    public void Resume(Unfinished m, string? answer = null) { var stops = Stops(); Post(() =>
     {
+        if (stops != Stops()) return;
         _dropUntilPause = false;
         _exec.NewTask();
         FreshFrame(2000);
@@ -340,11 +348,11 @@ public sealed class Session : IDisposable
         var d = new JsonObject
         {
             ["goal"] = m.Goal, ["fresh"] = m.Fresh, ["notes"] = new JsonArray([.. m.Notes.Select(n => (JsonNode)n)]),
-            ["steps"] = new JsonArray([.. m.Steps.Select(x => (JsonNode)new JsonObject { ["text"] = x.Text, ["until"] = x.Until, ["state"] = x.State, ["result"] = x.Result })]),
+            ["steps"] = new JsonArray([.. m.Steps.Select(x => (JsonNode)new JsonObject { ["text"] = x.Text, ["say"] = x.Say, ["until"] = x.Until, ["state"] = x.State, ["result"] = x.Result })]),
         };
         if (answer is not null) (d["question"], d["answer"]) = (m.Summary, answer);
-        Send("mission.resume", d);
-    });
+        Request(stops, "mission.resume", d);
+    }); }
 
     /// Does one of the user's direct commands here, without the brain. Null: the model should do it.
     public Task<string?> Direct(Quick q, bool first)
@@ -390,7 +398,9 @@ public sealed class Session : IDisposable
             Send("input.audio.end", new());
         });
     }
-    // Questions this app asks itself. The brain never hears of them; it waits up to 30 seconds for a step.
+    // Questions this app asks itself. The brain never hears of them; it waits up to 30 seconds for a step, the one of this app 60:
+    // on a phone the question is read out first, the answer spoken, and sometimes said twice.
+    int AskSeconds => Cfg.OwnerToken is null ? 22 : 50;
     public const string Own = "own-";
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, TaskCompletionSource<bool>> _questions = new();
     int _asked;
@@ -400,8 +410,8 @@ public sealed class Session : IDisposable
         var answer = _questions[id] = new(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
-            _host.Confirm(id, line, 22, why);
-            for (var end = Environment.TickCount64 + 26_000; !answer.Task.Wait(40);)
+            _host.Confirm(id, line, AskSeconds, why);
+            for (var end = Environment.TickCount64 + (AskSeconds + 4) * 1000; !answer.Task.Wait(40);)
                 if (_exec.Poster.Cancelled() || Environment.TickCount64 > end) { _host.Withdraw(id); return false; }
             return answer.Task.Result;
         }
@@ -415,6 +425,8 @@ public sealed class Session : IDisposable
     }
     void ReplyToBrain(string confirmId, bool yes) => Send("confirm.reply", new() { ["confirm_id"] = confirmId, ["approved"] = yes });
     public void Remember(string text) => Send("memory.set", new() { ["text"] = text });
+    /// The language the user wants to be answered in. Only for the brain this app started: another one does not know this.
+    public void Speak(string tongue) => Send("tongue.set", new() { ["code"] = tongue, ["name"] = Tongue.Name(tongue) });
     public void Insert(string text) => Post(() => { _dropUntilPause = false; FreshFrame(1500); Send("answer.insert", new() { ["text"] = text.Length > 2000 ? text[..2000] : text }); });
     public void DrawEvent(string kind, IEnumerable<string>? ids = null)
     {
@@ -431,7 +443,7 @@ public sealed class Session : IDisposable
     {
         Interlocked.Increment(ref _generation);
         _planning = false;
-        Send("computer.input.nack", new() { ["scope"] = scope, ["cmd_ids"] = new JsonArray(), ["released"] = new JsonArray() });
+        lock (_order) { _stops++; Send("computer.input.nack", new() { ["scope"] = scope, ["cmd_ids"] = new JsonArray(), ["released"] = new JsonArray() }); }
         Post(() =>
         {
             _dropUntilPause = true;

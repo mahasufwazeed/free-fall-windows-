@@ -27,7 +27,7 @@ public sealed partial class AppState
     /// True when it was a command: it is being done, or was answered.
     bool TryDirect(string text, bool spoken)
     {
-        if (!Commandable || (Question is not null && GoesOn(text) is not null)) return false;
+        if ((!Commandable && !(Confirming is not null && Quick.Answers(text))) || (Question is not null && GoesOn(text) is not null)) return false;
         if (Confirming is null && Quick.Answers(text))
         {
             if (Question is not null) return false; // the model asked, not Windows
@@ -56,17 +56,17 @@ public sealed partial class AppState
         if (apps && (S.PrivateMode || Mode == Mode.Guide || _session is not { Open: true })) return false;
         // While a question waits, "next tab" is no answer to it.
         if (Confirming is not null && !all.All(q => q.Beside)) return false;
-        _ = RunDirect(all, spoken, all.All(q => q.Beside) && (Task is { Ended: null } || LiveOn || Question is not null), text);
+        _ = RunDirect(all, spoken, all.All(q => q.Beside) && (Running || LiveOn || Question is not null), text);
         return true;
     }
 
     async System.Threading.Tasks.Task RunDirect(List<Quick> all, bool spoken, bool beside, string? asked = null)
     {
-        var t = new TaskRecord { Id = $"{DirectId}{++_direct}", Title = string.Join(", then ", all.Select(q => q.Said)), ModeName = Mode.Title(), Asked = asked };
+        var t = new TaskRecord { Id = $"{DirectId}{++_direct}", Title = string.Join(_tongue == "ta" ? ", பிறகு " : ", then ", all.Select(q => T(q.Said))), ModeName = Mode.Title(), Asked = asked };
         if (!beside)
         {
             // One task at a time, as with any other request.
-            if (Task is { Ended: null }) { Confirming = null; _session?.Stop("user-input"); _replacedAt = Environment.TickCount64; Finish(false, Replaced); }
+            if (Running) Replace();
             (Answer, Trouble) = (null, null);
             Steps.Clear();
             ClearPlan();
@@ -81,7 +81,7 @@ public sealed partial class AppState
             var q = all[i];
             // Both sound the same to the recogniser: unmuting what is not muted means mute.
             if (spoken && q.What == Do.Unmute) try { if (!SystemControl.Muted) q = q with { What = Do.Mute }; } catch (LineException) { }
-            var step = new StepView { Text = q.Said, State = "active", Record = new() { Text = q.Said, CmdId = t.Id } };
+            var step = new StepView { Text = T(q.Said), State = "active", Record = new() { Text = q.Said, CmdId = t.Id } };
             if (!beside) Steps.Add(step);
             (var how, said) = await One(q, t, step, beside, i == 0, spoken);
             if (how == Went.Gone) return;
@@ -97,18 +97,18 @@ public sealed partial class AppState
         }
         if (beside)
         {
-            (t.Ended, t.Landed, t.Problem) = (DateTime.UtcNow, wrong is null, wrong);
+            (t.Ended, t.Landed, t.Problem) = (DateTime.UtcNow, wrong is null, wrong is null ? null : T(wrong));
             History.Add(t);
             Changed(nameof(Recent));
-            Caption = wrong ?? said;
-            if (!IsBusy) Say(wrong is null ? Status.Done : Status.Error, Notice.Fit(wrong ?? said), 2.5);
+            Caption = T(wrong ?? said);
+            if (!IsBusy) Say(wrong is null ? Status.Done : Status.Error, Fit(wrong ?? said), 2.5);
             return;
         }
         if (!ReferenceEquals(Task, t) || t.Ended is not null) return;
-        if (all is [{ What: Do.Battery or Do.Time or Do.Date or Do.Network }] && wrong is null) { Answer = said; if (S.SpeakReplies) SayAloud(said); }
+        if (all is [{ What: Do.Battery or Do.Time or Do.Date or Do.Network }] && wrong is null) { Answer = T(said); if (S.SpeakReplies) SayAloud(Answer); }
         Trouble = wrong;
         Finish(wrong is null, wrong);
-        if (wrong is null) Say(Status.Done, Notice.Fit(said), 2.5);
+        if (wrong is null) Say(Status.Done, Fit(said), 2.5);
     }
 
     /// Gone: replaced or stopped meanwhile. Model: nothing of exactly that name is there to click.
@@ -155,7 +155,7 @@ public sealed partial class AppState
         _asked = q;
         Log.Write($"question: {q.Said}");
         Say(Status.Waiting, null);
-        Confirming = new(id, $"{q.Said}?", "", Patience(60), DateTime.UtcNow);
+        Confirming = new(id, T($"{q.Said}?"), "", Patience(60), DateTime.UtcNow);
         while (!answer.Task.IsCompleted && Confirming?.Id == id) await System.Threading.Tasks.Task.Delay(25);
         return answer.Task.IsCompleted && answer.Task.Result;
     }
@@ -228,5 +228,5 @@ public sealed partial class AppState
         Caption = $"“{text}”";
         if (!TryHere(text, true)) Say(Status.Idle, "I heard you, but not what to do", 2.5);
     }
-    void SayAloud(string text) { try { Speech.Say(text, S.Voice, S.VoiceRate); } catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception) { Log.Write($"voice: {e.Message}"); } }
+    void SayAloud(string text) { try { Speech.Say(text, S.Voice, S.VoiceRate, Tongue.Tag(Tongue.Of(text, _tongue))); } catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception) { Log.Write($"voice: {e.Message}"); } }
 }

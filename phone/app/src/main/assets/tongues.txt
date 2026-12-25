@@ -1,0 +1,388 @@
+# What both apps know of languages. The PC builds this file in, the phone takes it along.
+#   name <code> <name> <short name> <tag for speech>
+#   words <code> ...    common words in the language's own letters; "x*" is a beginning
+#   latin <code> ...    the same, the way people type them in Latin letters
+#   answer <yes|no|now|stop> <code> a|b|c    a whole answer to a question of Freefall
+#   = English    one of Freefall's own sentences, and below it "<code> the same sentence"
+
+name en English EN en-IN
+name ta Tamil தமிழ் ta-IN
+name hi Hindi हिन्दी hi-IN
+name te Telugu తెలుగు te-IN
+name ml Malayalam മലയാളം ml-IN
+name kn Kannada ಕನ್ನಡ kn-IN
+name bn Bengali বাংলা bn-IN
+name mr Marathi मराठी mr-IN
+name gu Gujarati ગુજરાતી gu-IN
+name pa Punjabi ਪੰਜਾਬੀ pa-Guru-IN
+name ur Urdu اردو ur-PK
+name si Sinhala සිංහල si-LK
+name ar Arabic العربية ar-SA
+name es Spanish Español es-ES
+name fr French Français fr-FR
+name de German Deutsch de-DE
+name it Italian Italiano it-IT
+name pt Portuguese Português pt-BR
+name nl Dutch Nederlands nl-NL
+name tr Turkish Türkçe tr-TR
+name id Indonesian Indonesia id-ID
+name ru Russian Русский ru-RU
+name uk Ukrainian Українська uk-UA
+name fa Persian فارسی fa-IR
+name he Hebrew עברית he-IL
+name el Greek Ελληνικά el-GR
+name th Thai ไทย th-TH
+name zh Chinese 中文 zh-CN
+name ja Japanese 日本語 ja-JP
+name ko Korean 한국어 ko-KR
+name vi Vietnamese Tiếng_Việt vi-VN
+name pl Polish Polski pl-PL
+
+words en the a an is are am was were be been do does did done has have had can could will would should may must not no yes what which who whose when where why how this that these those it its i you he she we they me him her us them my your his our their
+words en in on at to of for from with by about into over under after before between near and or but if so then than as because while until there here now today tomorrow yesterday tonight morning evening week month year time date day hour minute
+words en open close start stop show hide go come get give take make put set turn play pause next previous last first second new old search find look see read write type send reply save delete remove copy paste cut undo print call tell say ask answer click press scroll select check tick create add change move rename download upload install update run launch switch sort sum join share book buy order cancel continue wait help want need like know think mean let keep try use finish
+words en up down left right back forward top bottom off out more less little bit much many most some any all every each other another same one two three four five six seven eight nine ten
+words en volume brightness sound music song video picture photo file folder page tab window screen screenshot button link message mail email document sheet table text word name number price weather news battery computer laptop phone internet settings downloads
+words en please thanks thank okay ok hello hi hey good best cheap cheapest fast slow big small full empty wrong right it's what's don't i'm can't isn't that's let's again also just only very too well later soon free great
+
+words ta பண்ணு* பண்ணி* பண்ற* பண்ண* செய்* செஞ்* போடு* போட்* வை வைக்க* வைங்க* வச்ச* எடு* திற* மூடு* காட்டு* தேடு* சொல்லு* சொல்ல* சொன்* அனுப்பு* அனுப்ப* படி படிச்* எழுது* நிறுத்து* அழுத்து* கேளு* பாரு* பார்* கொடு* குடு* வா வாங்க* போ போங்க* குறை* ஏத்து* ஏற்று* கூட்டு* மாத்து* மாற்று* நீக்கு* அழி* தொடர்* துவங்கு* தொடங்கு*
+words ta இருக்* இல்ல* என்ன* எப்ப* எப்படி* எங்க* எங்கே* ஏன் எதுக்கு* எவ்வளவு* எவ்ளோ* எத்தன* யாரு* யார் எந்த* எது* இந்த* அந்த* இது* அது* இங்க* அங்க* இப்ப* இப்போ* அப்ப* அப்போ* அப்புறம்* பிறகு* முன்னாடி* பின்னாடி* அடுத்த* முந்தைய* கடைசி* முதல்* மேல* கீழ* உள்ள* வெளிய*
+words ta நான்* நா எனக்கு* என்னோட* என் என்ன என்னை* நீ நீங்க* உன்* உங்க* உனக்கு* அவன்* அவள்* அவங்க* அவர்* நம்ம* நாம* ஒரு ஒன்னு* ரெண்டு* மூணு* நாலு* அஞ்சு* கொஞ்சம்* நிறைய* எல்லா* வேற* புது* பழைய* நல்ல* பெரிய* சின்ன* இன்னைக்கு* இன்றைக்கு* இன்று* நாளைக்கு* நாளை* நேத்து* நேற்று* காலை* மாலை* ராத்திரி* மணி* தேதி* நேரம்* வானிலை* செய்தி* பாட்டு* படம்* விலை* பக்க* வேலை*
+words ta வேணும்* வேண்டும்* வேண்டாம்* வேணாம்* முடியு* முடிய* முடிஞ்* முடிந்* தெரியு* தெரிய* ஆமா* ஆம் சரி* போதும்* தயவு* நன்றி* வணக்கம்* மற்றும்* அல்லது* ஆனா* ஆனால்* உடனே* மறுபடி* மீண்டும்* பற்றி* பத்தி* கிட்ட* வந்* வரு* வரே* போயி* போய்* சத்த* ஒலி* வெளிச்ச* மெதுவா* சீக்கிர* பேசு* ஓட்டு* தட்டு* உருவாக்கு* சேமி* பதில்* கேட்* வச்சு* விட்டு* விடு* ஆச்சு* ஆயி*
+latin ta pannu panu pannunga panunga pannidu pannitu panni panra panna podu poda potu thira moodu mudu niruthu nirutthu sollu solunga sollunga kaattu kaatu kami kaami thedu eduthu edu vai vechu anuppu anupu enna yenna ennoda enoda enaku enakku unaku epdi eppadi eppo eppa enga yenga yaar yaaru evlo evalo evvalavu ethana ethanai edhu endha entha indha intha andha antha idhu ithu adhu athu iruku irukku iruka irukka irukku illa illai illaiya venum vendam venam vendaam aama aamaa aamam ippo ippove ippave appuram apuram aduthu adutha konjam romba innaiku inaiku indru naalaiku nalaiku nethu mudiyuma mudiyala theriyuma theriyala paattu paatu pudhu puthu kurai ethu yethu mela keela keezha marupadi nalla vanakkam nandri seri unga enga avan aval avanga naan nee neenga ungal ennai ninaiku
+
+words hi है हैं था थे थी हूँ हूं हो होगा करो करें कर करना करके किया कीजिए दो दे दीजिए लो लें लगाओ खोलो खोलें खोल बंद चलाओ चालू चला रोको रुको दिखाओ दिखाएं बताओ बताइए बताएं भेजो भेजें लिखो लिखें पढ़ो ढूंढो खोजो सुनाओ हटाओ मिटाओ बनाओ डालो जाओ आओ क्या कैसा कैसे कैसी कौन कौनसा कब कहाँ कहां क्यों कितना कितने कितनी किस यह ये वह वो इस उस इसे उसे यहाँ यहां वहाँ वहां अभी आज कल परसों
+words hi का की के को में से पर तक और या लेकिन अगर तो भी ही मैं मुझे मेरा मेरी मेरे तुम तुम्हारा आप आपका आपके हम हमारा एक तीन चार पांच थोड़ा थोड़ी ज़्यादा ज्यादा कम सब सभी नया नई नए अगला अगली पिछला पहला आखिरी अच्छा बड़ा छोटा ऊपर नीचे गाना गाने आवाज़ आवाज मौसम समय तारीख दाम कीमत खबर खबरें नहीं मत हाँ हां जी ठीक धन्यवाद नमस्ते चाहिए सकते सकता गया गए गई आए आया हुआ वाला वाली वाले फिर बाद पहले जल्दी तुरंत
+latin hi hai hain tha thi hoon karo karein karna karke kiya kijiye kholo khol kholein band chalao chalu roko ruko dikhao dikhaiye batao bataiye bhejo likho padho dhundo khojo sunao hatao mitao banao daalo dalo jao aao kya kaisa kaise kaisi kaun kab kahan kyun kyon kitna kitne kitni yeh woh isko usko isse yahan wahan abhi aaj kal mujhe mera meri mere tum aap aapka hum humara thoda thodi zyada jyada kam sab naya nayi agla agli pichla gaana gana aawaz awaaz awaz mausam nahi nahin haan theek shukriya namaste chahiye phir baad pehle jaldi turant mein ko ka ki ke par aur lekin agar
+
+words te ఉంది ఉన్నాయి ఉన్న* ఉంద* లేదు లేవు చెయ్యి చేయి చెయ్యండి చేయండి చేసి చేస్తా* తెరువు తెరవండి తెరిచి మూసివేయి మూసెయ్యి ఆపు ఆపండి చూపించు చూపించండి చూడు చెప్పు చెప్పండి పంపు పంపండి పంపించు రాయి వెతుకు వెతకండి పెట్టు పెట్టండి తీయి వెళ్ళు రా ఏమి ఏంటి ఎలా ఎవరు ఎప్పుడు ఎక్కడ ఎందుకు ఎంత ఎన్ని ఏది ఈ ఆ ఇది అది ఇక్కడ అక్కడ ఇప్పుడు ఇప్పుడే నేడు ఈరోజు రోజు రేపు నిన్న నేను నాకు నా నువ్వు మీరు మీ నీ మేము ఒక రెండు మూడు కొంచెం ఎక్కువ తక్కువ అన్ని కొత్త తర్వాత తరువాత ముందు పైన కింద పాట పాటలు సమయం వాతావరణం ధర మరియు లేదా కానీ అవును సరే వద్దు కావాలి ధన్యవాదాలు నమస్కారం మళ్ళీ లో కి కు ను
+latin te cheyyi cheyyandi cheyandi cheppu cheppandi chupinchu choopinchu pampu pettu petti teruvu theruvu apandi aapu undi unnayi ledu enti emiti ela evaru eppudu ekkada enduku entha enni idi adi ikkada akkada ippudu ivala repu ninna nenu naaku naku meeru konchem ekkuva takkuva kotta tarvata taruvata paata paatalu avunu sare vaddu kavali kaavali malli
+words ml ഉണ്ട് ഉണ്ടോ ഇല്ല ആണ് ആണോ ചെയ്യൂ ചെയ്യുക ചെയ്യ* ചെയ്ത* തുറക്കൂ തുറക്കുക തുറന്ന* അടയ്ക്കൂ അടയ്ക്കുക നിർത്തൂ നിർത്തുക കാണിക്കൂ കാണിക്കുക കാണി* പറയൂ പറയുക പറ അയയ്ക്കൂ അയക്കൂ അയയ്ക്കുക എഴുതൂ തിരയൂ തിരയുക വയ്ക്കൂ വെക്കൂ എടുക്കൂ പോകൂ വരൂ എന്ത് എന്താണ് എന്താ എങ്ങനെ* ആര് ആരാണ് എപ്പോൾ എവിടെ എന്തിന് എത്ര ഏത് ഈ ആ ഇത് അത് ഇവിടെ അവിടെ ഇപ്പോൾ ഇപ്പൊ ഇന്ന് നാളെ ഇന്നലെ ഞാൻ എനിക്ക് എന്റെ നീ നിങ്ങൾ നിങ്ങളുടെ ഒരു രണ്ട് മൂന്ന് കുറച്ച് കൂടുതൽ എല്ലാ പുതിയ അടുത്ത പിന്നെ ശേഷം മുകളിൽ താഴെ പാട്ട് സമയം കാലാവസ്ഥ വില അല്ലെങ്കിൽ പക്ഷേ അതെ ശരി വേണ്ട വേണം നന്ദി നമസ്കാരം വീണ്ടും
+latin ml cheyyu cheyyuka thurakku thurakkuka adakku kaanikku kanikku parayu ayakku enthanu enthaanu enthu engane aaru aaranu eppol evide ethra ippol innu naale innale njan enikku ente ningal ningalude kurachu pinne paattu sheri venda venam veendum undo aano
+words kn ಇದೆ ಇದೆಯೇ ಇಲ್ಲ ಇವೆ ಮಾಡು ಮಾಡಿ ಮಾಡ* ತೆರೆ ತೆರೆಯಿರಿ ತೆರೆಯಿ* ಮುಚ್ಚು ಮುಚ್ಚಿ ನಿಲ್ಲಿಸು ನಿಲ್ಲಿಸಿ ತೋರಿಸು ತೋರಿಸಿ ಹೇಳು ಹೇಳಿ ಕಳುಹಿಸು ಕಳುಹಿಸಿ ಕಳಿಸು ಕಳಿಸಿ ಬರೆ ಬರೆಯಿರಿ ಹುಡುಕು ಹುಡುಕಿ ಹಾಕು ಹಾಕಿ ತೆಗೆ ಹೋಗು ಬಾ ಏನು ಏನಿದೆ ಹೇಗೆ ಹೇಗಿದೆ ಯಾರು ಯಾವಾಗ ಎಲ್ಲಿ ಯಾಕೆ ಎಷ್ಟು ಯಾವ ಈ ಆ ಇದು ಅದು ಇಲ್ಲಿ ಅಲ್ಲಿ ಈಗ ಈಗಲೇ ಇಂದು ಇವತ್ತು ನಾಳೆ ನಿನ್ನೆ ನಾನು ನನಗೆ ನನ್ನ ನೀನು ನೀವು ನಿಮ್ಮ ಒಂದು ಎರಡು ಮೂರು ಸ್ವಲ್ಪ ಹೆಚ್ಚು ಕಡಿಮೆ ಎಲ್ಲಾ ಹೊಸ ಮುಂದಿನ ನಂತರ ಮೇಲೆ ಕೆಳಗೆ ಹಾಡು ಸಮಯ ಹವಾಮಾನ ಬೆಲೆ ಮತ್ತು ಅಥವಾ ಆದರೆ ಹೌದು ಸರಿ ಬೇಡ ಬೇಕು ಧನ್ಯವಾದ ನಮಸ್ಕಾರ ಮತ್ತೆ
+latin kn maadi maadu madi tereyiri tere muchchu muchi nillisu nillisi torisu torisi helu heli kaluhisu kalisi huduku haaku haaki yenu enu hege hegide yaaru yavaga elli yaake eshtu idu adu illi alli eega ivattu naale ninne naanu nanage nanna neevu nimma swalpa hosa mundina nantara haadu mattu houdu haudu beda beku matte
+words bn আছে আছ নেই করো করুন কর করে করা খোলো খুলুন খোল বন্ধ থামো থামুন দেখাও দেখান বলো বলুন পাঠাও পাঠান লেখো লিখুন খোঁজো খুঁজুন চালাও চালান দাও দিন নাও যাও এসো কী কি কেমন কে কখন কোথায় কেন কত কোন এই ওই এটা ওটা এখানে ওখানে এখন এখনই আজ আজকে কাল গতকাল আমি আমার আমাকে তুমি তোমার আপনি আপনার আমরা একটা একটি দুই তিন একটু বেশি কম সব নতুন পরের তারপর পরে আগে উপরে নিচে গান সময় আবহাওয়া দাম এবং আর বা কিন্তু হ্যাঁ না ঠিক চাই ধন্যবাদ নমস্কার আবার
+latin bn koro korun kholo khulun bondho thamo dekhao bolo bolun pathao pathan lekho khojo chalao dao kemon kokhon kothay keno koto ekhon ajke gotokal ami amar amake tumi tomar apni apnar ekta ektu notun tarpor gaan hyan thik chai abar
+words mr आहे आहेत नाही नाहीत करा कर करू केले उघडा उघड बंद थांबा थांबवा दाखवा दाखव सांगा सांग पाठवा पाठव लिहा शोधा लावा वाजवा द्या घ्या जा ये काय कसे कसा कशी कोण कधी कुठे का किती कोणता कोणते हा ही हे तो ती ते इथे तिथे आता आत्ता आज उद्या काल मी मला माझा माझी माझे तू तुम्ही तुमचा तुमचे आम्ही एक दोन तीन थोडा थोडे जास्त कमी सर्व नवीन पुढचे पुढील नंतर आधी वर खाली गाणे गाणी वेळ हवामान किंमत आणि किंवा पण हो होय ठीक नको हवे पाहिजे धन्यवाद नमस्कार पुन्हा मध्ये
+words gu છે છો નથી કરો કર ખોલો ખોલ બંધ રોકો થોભો બતાવો બતાવ કહો મોકલો લખો શોધો ચલાવો વગાડો આપો લો જાઓ આવો શું કેવું કેવી કોણ ક્યારે ક્યાં કેમ કેટલા કેટલું કયું આ તે અહીં ત્યાં હવે હમણાં આજે કાલે ગઈકાલે હું મને મારું મારા તું તમે તમારું અમે એક બે ત્રણ થોડું વધારે ઓછું બધા નવું પછી પહેલા ઉપર નીચે ગીત સમય હવામાન ભાવ અને અથવા પણ હા ના બરાબર જોઈએ આભાર નમસ્તે ફરી
+words pa ਹੈ ਹਨ ਨਹੀਂ ਕਰੋ ਕਰ ਖੋਲ੍ਹੋ ਖੋਲੋ ਬੰਦ ਰੋਕੋ ਦਿਖਾਓ ਵਿਖਾਓ ਦੱਸੋ ਭੇਜੋ ਲਿਖੋ ਲੱਭੋ ਚਲਾਓ ਦਿਓ ਲਓ ਜਾਓ ਕੀ ਕਿਵੇਂ ਕੌਣ ਕਦੋਂ ਕਿੱਥੇ ਕਿਉਂ ਕਿੰਨੇ ਕਿੰਨਾ ਇਹ ਉਹ ਇੱਥੇ ਉੱਥੇ ਹੁਣ ਅੱਜ ਕੱਲ੍ਹ ਮੈਂ ਮੈਨੂੰ ਮੇਰਾ ਮੇਰੇ ਤੁਸੀਂ ਤੁਹਾਡਾ ਅਸੀਂ ਇੱਕ ਦੋ ਤਿੰਨ ਥੋੜਾ ਵੱਧ ਘੱਟ ਸਾਰੇ ਨਵਾਂ ਫਿਰ ਬਾਅਦ ਉੱਪਰ ਹੇਠਾਂ ਗਾਣਾ ਸਮਾਂ ਮੌਸਮ ਅਤੇ ਜਾਂ ਪਰ ਹਾਂ ਠੀਕ ਚਾਹੀਦਾ ਧੰਨਵਾਦ ਦਾ ਦੀ ਦੇ ਨੂੰ ਵਿੱਚ
+words ur ہے ہیں تھا نہیں کرو کریں کر کھولو کھولیں بند روکو دکھاؤ دکھائیں بتاؤ بتائیں بھیجو بھیجیں لکھو ڈھونڈو چلاؤ دو لو جاؤ کیا کیسا کیسے کون کب کہاں کیوں کتنا کتنے یہ وہ یہاں وہاں ابھی آج کل میں مجھے میرا میری تم آپ آپ کا ہم ایک تین تھوڑا زیادہ کم سب نیا پھر بعد پہلے اوپر نیچے گانا وقت موسم قیمت اور یا لیکن ہاں ٹھیک چاہیے شکریہ کا کی کے کو سے پر
+words si කරන්න කරපන් අරින්න වහන්න නවත්වන්න පෙන්වන්න කියන්න යවන්න ලියන්න හොයන්න දාන්න ගන්න යන්න එන්න මොකක්ද මොනවද කොහොමද කවුද කවදාද කොහෙද ඇයි කීයද මේ ඒ මෙතන දැන් අද හෙට ඊයේ මම මට මගේ ඔයා ඔබ එක දෙක ටිකක් අලුත් ඊළඟ පස්සේ උඩ පහළ සිංදුව වෙලාව සහ හෝ ඔව් නැහැ එපා හරි ඕන ස්තූතියි ආයෙත් තියෙනවා
+words ar في من على إلى عن مع هذا هذه ذلك تلك هو هي أنا أنت نحن هل ما ماذا كيف متى أين لماذا كم أي من افتح افتحي أغلق شغل أوقف أرسل اكتب ابحث أرني أخبرني احفظ احذف اذهب الآن اليوم غدا غدًا أمس لي لك عندي واحد اثنان قليلا كل جديد التالي بعد قبل فوق تحت أغنية الوقت الطقس السعر و أو لكن نعم لا حسنا أريد شكرا مرحبا مرة أخرى
+
+words es el los las un una unos es está están son hay qué cómo cuándo dónde quién cuál cuánto cuánta por porque para con sin sobre del al y pero si no sí mi mis tu tus su me te se lo le esta este esto esa ese eso abre abrir cierra cerrar muestra muéstrame dime envía enviar escribe busca buscar pon quita sube baja borra guarda haz quiero necesito puedes hoy mañana ayer ahora aquí nuevo nueva siguiente anterior más menos todo todos hola gracias favor tiempo hace correo mensaje ventana pantalla música canción archivo carpeta en de la
+words fr le les un une des du est sont a ont y il elle je tu nous vous ils mon ma mes ton ta tes votre vos ce cet cette ces que qu'est-ce quoi quel quelle comment quand où qui pourquoi combien dans sur sous avec sans pour par et ou mais si non oui ouvre ouvrez ouvrir ferme fermez montre montrez dis envoie envoyez écris écrivez cherche cherchez mets baisse monte supprime enregistre fais veux voudrais peux aujourd'hui demain hier maintenant ici nouveau nouvelle prochain suivant précédent plus moins tout tous bonjour merci plaît temps fait message fenêtre écran musique chanson fichier dossier en de la l'heure
+words de der die das den dem des ein eine einen einem ist sind war hat haben ich du er sie wir ihr mein meine meinen dein deine was wie wann wo wer warum welche welcher wieviel viel viele in im auf an am mit ohne für von vom zu zum zur und oder aber wenn nicht nein ja öffne öffnen schließe schließen zeig zeige mir dir sag sende schick schreib schreibe suche such mach mache stell lösche speichere will möchte brauche kannst heute morgen gestern jetzt hier neu neue neuen nächste nächstes nächsten letzte mehr weniger alle alles hallo danke bitte wetter fenster bildschirm musik lied datei ordner nachricht lauter leiser uhr
+words it il lo gli un uno una è sono ha hanno c'è che cosa cos'è come quando dove chi perché quanto quanti quale di del della dei nel nella con senza per e o ma se non no sì mio mia miei tuo tua questo questa quello quella apri aprire chiudi chiudere mostra mostrami dimmi invia manda scrivi cerca metti alza abbassa cancella salva fai voglio vorrei puoi oggi domani ieri adesso ora qui nuovo nuova prossimo prossima più meno tutto tutti ciao grazie favore tempo messaggio finestra schermo musica canzone cartella fa
+words pt o os um uma uns é está estão são há que quê como quando onde quem por porque qual quanto quantos para com sem do da dos das no na nos nas e ou mas se não sim meu minha meus seu sua este esta isto esse essa isso abre abra abrir fecha feche fechar mostra mostre diga envia envie escreva procura procure busca coloca apaga salva faça faz quero preciso pode hoje amanhã ontem agora aqui novo nova próximo próxima mais menos tudo todos olá obrigado obrigada tempo mensagem janela tela música arquivo pasta em de
+words nl de het een is zijn heeft ik jij je hij zij wij mijn jouw dit dat deze wat hoe wanneer waar wie waarom welke hoeveel in op aan met zonder voor van naar en of maar als niet geen nee ja open sluit toon laat zien zeg stuur schrijf zoek zet maak verwijder wil kun vandaag morgen gisteren nu hier nieuw nieuwe volgende vorige meer minder alle alles hallo bedankt alsjeblieft weer venster scherm muziek bestand map bericht
+words tr bir bu şu o ve veya ama ile için ne nasıl ne-zaman nerede kim neden kaç hangi var yok değil evet hayır aç kapat göster söyle gönder yaz ara bul koy yap sil kaydet istiyorum lazım bugün yarın dün şimdi burada yeni sonraki önceki daha az çok hepsi merhaba teşekkürler lütfen hava saat müzik şarkı dosya klasör pencere ekran mesaj ben benim bana sen senin mi mı
+words id yang dan atau tapi dengan untuk dari ke di ini itu adalah ada tidak bukan ya apa bagaimana kapan dimana siapa kenapa mengapa berapa buka tutup tampilkan tunjukkan kirim tulis cari putar hentikan hapus simpan buat mau ingin perlu bisa hari besok kemarin sekarang sini baru berikutnya selanjutnya lagi lebih kurang semua halo terima kasih tolong cuaca jam musik lagu berkas jendela layar pesan saya aku kamu anda
+words vi là và của có không một này đó cho với trong trên tôi bạn mở đóng gửi viết tìm hôm nay ngày mai bây giờ ở đây cái gì như thế nào khi đâu ai sao bao nhiêu mới tiếp nhiều hơn tất cả xin cảm ơn thời tiết giờ nhạc bài hát cửa sổ màn hình tin nhắn hãy
+words pl jest są nie tak co jak kiedy gdzie kto dlaczego ile który w na do z od dla i lub ale jeśli mój moja twój ten ta to otwórz zamknij pokaż powiedz wyślij napisz szukaj znajdź włącz wyłącz usuń zapisz zrób chcę potrzebuję dzisiaj dziś jutro wczoraj teraz tutaj nowy nowa następny więcej mniej wszystko cześć dziękuję proszę pogoda godzina muzyka piosenka plik okno ekran wiadomość mi
+
+answer yes hi हाँ|हां|जी|जी हाँ|जी हां|हाँ करो|हाँ कर दो|हां कर दो|कर दो|ठीक है|haan|haan karo|kar do
+answer now hi अभी करो|अभी कर दो|तुरंत करो|तुरंत कर दो|abhi karo|abhi kar do
+answer no hi नहीं|ना|मत करो|रहने दो|nahi|nahin|mat karo
+answer stop hi रुको|रुक जाओ|रोको|बस करो|ruko|roko
+answer yes te అవును|సరే|చెయ్యి|చేయండి|avunu|sare
+answer now te ఇప్పుడే చెయ్యి|ఇప్పుడే చేయండి|వెంటనే చెయ్యి|వెంటనే చేయండి
+answer no te వద్దు|లేదు|vaddu
+answer stop te ఆపు|ఆపండి|aapu
+answer yes ml അതെ|ശരി|ചെയ്യൂ|ചെയ്തോളൂ|sheri
+answer now ml ഇപ്പോൾ ചെയ്യൂ|ഇപ്പോൾത്തന്നെ ചെയ്യൂ|ഉടനെ ചെയ്യൂ
+answer no ml വേണ്ട|അല്ല|venda
+answer stop ml നിർത്തൂ|നിർത്തുക|നിർത്ത്
+answer yes kn ಹೌದು|ಸರಿ|ಮಾಡಿ|ಮಾಡು|houdu|haudu
+answer now kn ಈಗಲೇ ಮಾಡಿ|ಈಗಲೇ ಮಾಡು|ತಕ್ಷಣ ಮಾಡಿ
+answer no kn ಬೇಡ|ಇಲ್ಲ|beda
+answer stop kn ನಿಲ್ಲಿಸಿ|ನಿಲ್ಲಿಸು
+answer yes bn হ্যাঁ|হ্যাঁ করো|ঠিক আছে|করো|করুন
+answer now bn এখনই করো|এখনই করুন
+answer no bn না|দরকার নেই|করবেন না|কোরো না
+answer stop bn থামো|থামুন
+answer yes mr हो|होय|हो करा|ठीक आहे|करा
+answer now mr आत्ताच करा|आताच करा|लगेच करा
+answer no mr नाही|नको|करू नका
+answer stop mr थांबा|थांब|थांबवा
+answer yes gu હા|હા કરો|બરાબર|કરો
+answer now gu હમણાં જ કરો|અત્યારે જ કરો
+answer no gu ના|નહીં|રહેવા દો
+answer stop gu રોકો|થોભો
+answer yes es sí|si|sí por favor|vale|hazlo|de acuerdo|adelante
+answer now es hazlo ahora|hazlo ya|hazlo ahora mismo
+answer no es no|no gracias|cancela|cancelar|no lo hagas
+answer stop es para|detente|alto
+answer yes fr oui|oui merci|d'accord|vas-y|allez-y|fais-le|faites-le
+answer now fr fais-le maintenant|faites-le maintenant|fais-le tout de suite
+answer no fr non|non merci|annule|annulez|annuler
+answer stop fr arrête|arrêtez|stop
+answer yes de ja|ja bitte|ja gerne|okay|mach das|mach es|einverstanden
+answer now de mach es jetzt|mach das jetzt|jetzt machen
+answer no de nein|nein danke|abbrechen|lass es|nicht machen
+answer stop de stopp|halt|anhalten
+answer yes it sì|si|va bene|fallo|procedi|d'accordo
+answer now it fallo ora|fallo adesso|fallo subito
+answer no it no|no grazie|annulla|non farlo
+answer stop it fermati|ferma|basta
+answer yes pt sim|sim por favor|pode|pode fazer|faça|faça isso
+answer now pt faça agora|faz agora|faça isso agora
+answer no pt não|nao|não obrigado|não obrigada|cancela|cancele
+answer stop pt pare|para|parar
+answer yes ar نعم|أجل|حسنا|حسنًا|موافق|افعل ذلك
+answer now ar افعل ذلك الآن|افعلها الآن
+answer no ar لا|لا شكرا|إلغاء|لا تفعل
+answer stop ar توقف|قف
+
+= I am on it.
+ta இதோ, பார்க்கிறேன்.
+hi काम शुरू हो गया है।
+te పని మొదలుపెట్టాను.
+ml ചെയ്തുകൊണ്ടിരിക്കുകയാണ്.
+kn ಕೆಲಸ ಶುರು ಮಾಡಿದ್ದೇನೆ.
+bn কাজ শুরু করেছি।
+mr काम सुरू केले आहे.
+es Me pongo a ello.
+fr Je m'en occupe.
+de Ich bin dran.
+it Ci penso io.
+pt Já estou cuidando disso.
+ar أعمل على ذلك.
+= I need your answer.
+ta உங்கள் பதில் வேண்டும்.
+hi मुझे आपका जवाब चाहिए।
+te మీ సమాధానం కావాలి.
+ml നിങ്ങളുടെ മറുപടി വേണം.
+kn ನಿಮ್ಮ ಉತ್ತರ ಬೇಕು.
+bn আপনার উত্তর দরকার।
+mr तुमचे उत्तर हवे आहे.
+es Necesito tu respuesta.
+fr J'ai besoin de votre réponse.
+de Ich brauche deine Antwort.
+it Mi serve la tua risposta.
+pt Preciso da sua resposta.
+ar أحتاج إلى إجابتك.
+= Should I?
+ta செய்யட்டுமா?
+hi क्या मैं यह करूँ?
+te చేయమంటారా?
+ml ചെയ്യട്ടേ?
+kn ಮಾಡಲೇ?
+bn করব কি?
+mr करू का?
+es ¿Lo hago?
+fr Dois-je le faire ?
+de Soll ich?
+it Lo faccio?
+pt Posso fazer?
+ar هل أفعل ذلك؟
+= Please tap it on the phone.
+ta ஃபோனில் தொட்டுச் சொல்லுங்கள்.
+hi कृपया फ़ोन पर दबाकर बताइए।
+te దయచేసి ఫోన్‌లో నొక్కి చెప్పండి.
+ml ദയവായി ഫോണിൽ തൊട്ട് പറയൂ.
+kn ದಯವಿಟ್ಟು ಫೋನ್‌ನಲ್ಲಿ ಒತ್ತಿ ತಿಳಿಸಿ.
+bn দয়া করে ফোনে ট্যাপ করে জানান।
+mr कृपया फोनवर दाबून सांगा.
+es Tócalo en el teléfono, por favor.
+fr Touchez-le sur le téléphone, s'il vous plaît.
+de Bitte tippe es am Handy an.
+it Toccalo sul telefono, per favore.
+pt Toque no telefone, por favor.
+ar من فضلك اضغط على الهاتف.
+= Part {1} of {2}.
+ta மொத்தம் {2} பகுதிகளில் பகுதி {1}.
+hi कुल {2} में से भाग {1}।
+te మొత్తం {2} భాగాల్లో {1}వ భాగం.
+ml ആകെ {2} ഭാഗങ്ങളിൽ ഭാഗം {1}.
+kn ಒಟ್ಟು {2} ಭಾಗಗಳಲ್ಲಿ ಭಾಗ {1}.
+bn মোট {2}টি অংশের মধ্যে {1} নম্বর অংশ।
+mr एकूण {2} पैकी भाग {1}.
+es Parte {1} de {2}.
+fr Partie {1} sur {2}.
+de Teil {1} von {2}.
+it Parte {1} di {2}.
+pt Parte {1} de {2}.
+ar الجزء {1} من {2}.
+= Done.
+ta முடிந்தது.
+hi हो गया।
+te అయిపోయింది.
+ml കഴിഞ്ഞു.
+kn ಮುಗಿಯಿತು.
+bn হয়ে গেছে।
+mr झाले.
+es Hecho.
+fr C'est fait.
+de Fertig.
+it Fatto.
+pt Feito.
+ar تم.
+= Not done.
+ta முடியவில்லை.
+hi नहीं हुआ।
+te కాలేదు.
+ml നടന്നില്ല.
+kn ಆಗಲಿಲ್ಲ.
+bn হয়নি।
+mr झाले नाही.
+es No hecho.
+fr Pas fait.
+de Nicht erledigt.
+it Non fatto.
+pt Não feito.
+ar لم يتم.
+= That did not work.
+ta அது வேலை செய்யவில்லை.
+hi यह नहीं हो पाया।
+te అది పని చేయలేదు.
+ml അത് നടന്നില്ല.
+kn ಅದು ಆಗಲಿಲ್ಲ.
+bn এটা হয়নি।
+mr ते झाले नाही.
+es No ha funcionado.
+fr Cela n'a pas marché.
+de Das hat nicht geklappt.
+it Non ha funzionato.
+pt Não funcionou.
+ar لم ينجح ذلك.
+= Stopped.
+ta நிறுத்திவிட்டேன்.
+hi रोक दिया।
+te ఆపేశాను.
+ml നിർത്തി.
+kn ನಿಲ್ಲಿಸಿದ್ದೇನೆ.
+bn থামিয়ে দিয়েছি।
+mr थांबवले आहे.
+es Detenido.
+fr Arrêté.
+de Angehalten.
+it Fermato.
+pt Parado.
+ar توقفت.
+= I stopped, because someone used the PC.
+ta யாரோ கணினியைப் பயன்படுத்தியதால் நிறுத்திவிட்டேன்.
+hi किसी ने कंप्यूटर इस्तेमाल किया, इसलिए काम रोक दिया गया।
+te ఎవరో కంప్యూటర్ వాడారు, అందుకే ఆపేశాను.
+ml ആരോ കമ്പ്യൂട്ടർ ഉപയോഗിച്ചതുകൊണ്ട് നിർത്തി.
+kn ಯಾರೋ ಕಂಪ್ಯೂಟರ್ ಬಳಸಿದ್ದರಿಂದ ನಿಲ್ಲಿಸಿದ್ದೇನೆ.
+bn কেউ কম্পিউটার ব্যবহার করেছে, তাই থামিয়ে দিয়েছি।
+mr कोणीतरी संगणक वापरला, म्हणून थांबवले आहे.
+es Me he detenido porque alguien ha usado el PC.
+fr Je me suis arrêté, car quelqu'un a utilisé le PC.
+de Ich habe angehalten, weil jemand den PC benutzt hat.
+it Mi sono fermato perché qualcuno ha usato il PC.
+pt Parei porque alguém usou o PC.
+ar توقفت لأن شخصًا ما استخدم الكمبيوتر.
+= The rest is on the screen.
+ta மீதி திரையில் இருக்கிறது.
+hi बाकी स्क्रीन पर है।
+te మిగతాది స్క్రీన్ మీద ఉంది.
+ml ബാക്കി സ്ക്രീനിലുണ്ട്.
+kn ಉಳಿದದ್ದು ಪರದೆಯ ಮೇಲಿದೆ.
+bn বাকিটা স্ক্রিনে আছে।
+mr बाकीचे स्क्रीनवर आहे.
+es El resto está en la pantalla.
+fr La suite est à l'écran.
+de Der Rest steht auf dem Bildschirm.
+it Il resto è sullo schermo.
+pt O resto está na tela.
+ar الباقي على الشاشة.
+= I will do that next.
+ta அதை அடுத்து செய்கிறேன்.
+hi यह इसके बाद होगा।
+te దాని తర్వాత ఇది చేస్తాను.
+ml അത് അടുത്തതായി ചെയ്യാം.
+kn ಅದನ್ನು ಮುಂದೆ ಮಾಡುತ್ತೇನೆ.
+bn এর পরে ওটা করব।
+mr ते यानंतर होईल.
+es Lo haré después.
+fr Je le ferai ensuite.
+de Das mache ich als Nächstes.
+it Lo farò dopo.
+pt Farei isso em seguida.
+ar سأفعل ذلك بعد هذا.
+= I did not get that. Please say it again.
+ta புரியவில்லை. மறுபடியும் சொல்லுங்கள்.
+hi समझ नहीं आया। कृपया फिर से कहिए।
+te అర్థం కాలేదు. దయచేసి మళ్ళీ చెప్పండి.
+ml മനസ്സിലായില്ല. ദയവായി വീണ്ടും പറയൂ.
+kn ಅರ್ಥವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಹೇಳಿ.
+bn বুঝতে পারিনি। দয়া করে আবার বলুন।
+mr समजले नाही. कृपया पुन्हा सांगा.
+es No lo he entendido. Dilo otra vez, por favor.
+fr Je n'ai pas compris. Répétez, s'il vous plaît.
+de Das habe ich nicht verstanden. Bitte sag es noch einmal.
+it Non ho capito. Ripeti, per favore.
+pt Não entendi. Repita, por favor.
+ar لم أفهم. من فضلك قل ذلك مرة أخرى.
+= I am not sure I understood. Please check the text, then send it.
+ta நன்றாகப் புரியவில்லை. எழுத்தைப் பார்த்துவிட்டு அனுப்புங்கள்.
+hi ठीक से समझ नहीं आया। कृपया लिखा हुआ देखकर भेजिए।
+te సరిగ్గా అర్థమైందో లేదో తెలియదు. రాసినది చూసి పంపండి.
+ml ശരിക്ക് മനസ്സിലായോ എന്ന് ഉറപ്പില്ല. എഴുതിയത് നോക്കിയിട്ട് അയയ്ക്കൂ.
+kn ಚೆನ್ನಾಗಿ ಅರ್ಥವಾಗಲಿಲ್ಲ. ಬರೆದದ್ದನ್ನು ನೋಡಿ ಕಳುಹಿಸಿ.
+bn ঠিক বুঝেছি কিনা নিশ্চিত নই। লেখাটা দেখে পাঠান।
+mr नीट समजले की नाही याची खात्री नाही. लिहिलेले पाहून पाठवा.
+es No sé si lo he entendido bien. Revisa el texto y envíalo.
+fr Je ne suis pas sûr d'avoir compris. Vérifiez le texte, puis envoyez-le.
+de Ich bin nicht sicher, ob ich das verstanden habe. Bitte prüfe den Text und sende ihn dann.
+it Non sono sicuro di aver capito. Controlla il testo, poi invialo.
+pt Não sei se entendi. Confira o texto e depois envie.
+ar لست متأكدًا من أنني فهمت. راجع النص ثم أرسله.
+= I stopped listening.
+ta கேட்பதை நிறுத்திவிட்டேன்.
+hi अब सुनना बंद है।
+te వినడం ఆపేశాను.
+ml കേൾക്കുന്നത് നിർത്തി.
+kn ಕೇಳುವುದನ್ನು ನಿಲ್ಲಿಸಿದ್ದೇನೆ.
+bn শোনা বন্ধ করেছি।
+mr ऐकणे थांबवले आहे.
+es He dejado de escuchar.
+fr J'ai arrêté d'écouter.
+de Ich höre nicht mehr zu.
+it Ho smesso di ascoltare.
+pt Parei de ouvir.
+ar توقفت عن الاستماع.
+= That did not reach the PC. Is it on and awake?
+ta அது கணினிக்குப் போய்ச் சேரவில்லை. கணினி ஆன் ஆகி இருக்கிறதா?
+hi यह कंप्यूटर तक नहीं पहुँचा। क्या कंप्यूटर चालू है?
+te అది కంప్యూటర్‌కు చేరలేదు. కంప్యూటర్ ఆన్‌లో ఉందా?
+ml അത് കമ്പ്യൂട്ടറിൽ എത്തിയില്ല. കമ്പ്യൂട്ടർ ഓണാണോ?
+kn ಅದು ಕಂಪ್ಯೂಟರ್‌ಗೆ ತಲುಪಲಿಲ್ಲ. ಕಂಪ್ಯೂಟರ್ ಆನ್ ಆಗಿದೆಯೇ?
+bn এটা কম্পিউটারে পৌঁছায়নি। কম্পিউটার কি চালু আছে?
+mr ते संगणकापर्यंत पोहोचले नाही. संगणक चालू आहे का?
+es No ha llegado al PC. ¿Está encendido?
+fr Cela n'est pas arrivé au PC. Est-il allumé ?
+de Das ist nicht beim PC angekommen. Ist er an?
+it Non è arrivato al PC. È acceso?
+pt Isso não chegou ao PC. Ele está ligado?
+ar لم يصل ذلك إلى الكمبيوتر. هل هو قيد التشغيل؟
+= a link
+ta ஒரு லிங்க்
+hi एक लिंक
+te ఒక లింక్
+ml ഒരു ലിങ്ക്
+kn ಒಂದು ಲಿಂಕ್
+bn একটি লিঙ্ক
+mr एक लिंक
+es un enlace
+fr un lien
+de ein Link
+it un link
+pt um link
+ar رابط
+= This is how I talk to you.
+ta நான் இப்படித்தான் பேசுவேன்.
+hi मेरी आवाज़ ऐसी है।
+te నేను ఇలా మాట్లాడతాను.
+ml ഞാൻ ഇങ്ങനെയാണ് സംസാരിക്കുക.
+kn ನಾನು ಹೀಗೆ ಮಾತನಾಡುತ್ತೇನೆ.
+bn আমি এভাবেই কথা বলি।
+mr माझा आवाज असा आहे.
+es Así es como te hablo.
+fr Voilà comment je vous parle.
+de So spreche ich mit dir.
+it Ecco come ti parlo.
+pt É assim que eu falo com você.
+ar هكذا أتحدث إليك.

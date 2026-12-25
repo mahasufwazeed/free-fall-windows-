@@ -16,6 +16,9 @@ public sealed partial class AppState
     string _phoneKey = "";
     /// The request that runs came from the phone, so nobody may be at the PC.
     bool _viaPhone, _phoneSpeaks;
+    /// The language the phone heard in this request.
+    string? _phoneTongue;
+    static string? Heard(JsonElement m, string text) => m.Text("lang") is var code && Tongue.Knows(code) && !Quick.Answers(text) ? code : null;
     string? _phoneNote;
     long _phoneLook;
 
@@ -81,11 +84,12 @@ public sealed partial class AppState
                 Log.Write($"phone: asked for something ({text.Length} characters)"); // never the words
                 _phoneNote = null;
                 if (_views.TryGetValue(d.Id, out var view)) view.Awake();
-                if (_locked && !OnlyThePc(text)) { _phoneNote = "The PC is locked. Unlock it first: nobody can click on a locked screen, not even Freefall."; break; }
+                if (_locked && !OnlyThePc(text)) { _phoneNote = "The PC is locked. Unlock it first: nobody can click on a locked screen, not even Freefall."; _tongue = Heard(m, text) ?? Tongue.Of(text, _tongue); break; }
                 if (Mode == Mode.Guide) { _phoneNote = "Freefall is in Guide mode on the PC: it only shows, and never clicks. Switch to Drive or Background there."; }
                 _phoneSpeaks = true;
+                _phoneTongue = Heard(m, text);
                 try { Submit(text, m.TryGetProperty("spoken", out var s) && s.ValueKind == JsonValueKind.True); }
-                finally { _phoneSpeaks = false; }
+                finally { _phoneSpeaks = false; _phoneTongue = null; }
                 break;
             case "answer" when Confirming is { } c && c.Id == m.Text("q"): AnswerConfirm(m.TryGetProperty("yes", out var y) && y.ValueKind == JsonValueKind.True, "you, on the phone"); break;
             case "stop": StopAll("you stopped it on the phone"); break;
@@ -113,14 +117,28 @@ public sealed partial class AppState
     /// The phones that look at the screen right now.
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, LiveView> _views = new();
     public bool Watches(PhoneDevice d) => _views.ContainsKey(d.Id);
+    /// Each time a phone starts to look it counts one up. What comes late, or a second time, belongs to an earlier look.
+    readonly Dictionary<string, (long Now, long Over)> _looks = [];
+    /// How fast the line of each phone was, in bytes a second.
+    readonly Dictionary<string, int> _lines = [];
     void View(PhoneDevice d, JsonElement m)
     {
-        if (!m.TryGetProperty("on", out var on) || on.ValueKind != JsonValueKind.True) { EndView(d.Id); return; }
+        var look = m.TryGetProperty("look", out var l) && l.ValueKind == JsonValueKind.Number && l.TryGetInt64(out var i) ? i : 0;
+        var (current, over) = _looks.GetValueOrDefault(d.Id);
+        if (!m.TryGetProperty("on", out var on) || on.ValueKind != JsonValueKind.True)
+        {
+            if (look > 0) _looks[d.Id] = (current, Math.Max(over, look));
+            if (look == 0 || look >= current) EndView(d.Id);
+            return;
+        }
+        if (look > 0 && (look <= over || look < current)) return;
+        _looks[d.Id] = (look, over);
         int N(string name, int other) => m.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : other;
         var (edge, rate) = (N("edge", 1280), N("rate", 100) * 1000);
-        if (_views.TryGetValue(d.Id, out var had) && had.Alive) { had.Keep(edge, rate); if (m.TryGetProperty("whole", out var w) && w.ValueKind == JsonValueKind.True) had.Again(); return; }
+        if (_views.TryGetValue(d.Id, out var had) && had.Alive) { had.Keep(edge, rate); if (look != current || m.TryGetProperty("whole", out var w) && w.ValueKind == JsonValueKind.True) had.Again(); return; }
         Session? of = null;
         Func<int, bool, (PixelCanvas?, int, int)>? grab = null;
+        var soft = m.TryGetProperty("soft", out var so) && so.ValueKind == JsonValueKind.True;
         _views[d.Id] = new LiveView((size, must) =>
         {
             if (!S.PhoneSees) throw new CaptureException("Showing the screen is switched off on the PC, in Settings > Phone.");
@@ -128,7 +146,7 @@ public sealed partial class AppState
             if (_session is not { Open: true } s) throw new CaptureException("The brain on the PC is not running yet.");
             if (s != of) (of, grab, must) = (s, s.Live(), true);
             return grab!(size, must);
-        }, packet => Phones.Film(d, packet), why => Phones.Post(d, new() { ["t"] = "noscreen", ["why"] = why }), edge, rate);
+        }, packet => Phones.Film(d, packet), why => Phones.Post(d, new() { ["t"] = "noscreen", ["why"] = why }), edge, rate, soft, _lines.GetValueOrDefault(d.Id)) { Lost = () => Phones.FilmLost(d) };
         Log.Write("phone: looks at the screen, live");
         // Whoever sits at the PC is told.
         if (!IsBusy && !Talking && Pill is null) Say(Status.Idle, "Your phone sees this screen", 3);
@@ -138,7 +156,8 @@ public sealed partial class AppState
     {
         if (!_views.TryRemove(id, out var v)) return;
         v.Dispose();
-        Log.Write($"phone: no longer looks ({v.Pictures} pictures, {v.Bytes / 1024} KB)");
+        if (v.Speed > 0) _lines[id] = v.Speed;
+        Log.Write($"phone: no longer looks ({v.Pictures} pictures, {v.Bytes / 1024} KB; {(v.FirstSeen < 0 ? "it never showed one" : $"the first after {v.FirstSeen / 1000.0:0.0} s")}, {v.LostOnes} lost, line {v.Speed / 1024} KB/s)");
         Changed(nameof(Indicator));
     }
 
@@ -163,11 +182,13 @@ public sealed partial class AppState
         var o = new JsonObject
         {
             ["t"] = "state", ["pc"] = Environment.MachineName, ["version"] = Log.AppVersion, ["mode"] = Mode.Title(), ["status"] = Status.ToString().ToLowerInvariant(), ["line"] = Pill ?? StatusText,
-            ["busy"] = IsBusy, ["locked"] = _locked, ["ready"] = Link == Link.Connected, ["note"] = _phoneNote ?? needs, ["sees"] = S.PhoneSees, ["live"] = true,
+            ["busy"] = IsBusy, ["locked"] = _locked, ["ready"] = Link == Link.Connected, ["note"] = (_phoneNote ?? needs) is { } note ? T(note) : null, ["sees"] = S.PhoneSees, ["live"] = true,
+            // The language to speak in, and whether the line says more than the name of a state.
+            ["lang"] = _tongue, ["news"] = Pill is not null,
         };
         if (Task is { } t)
         {
-            o["task"] = new JsonObject { ["id"] = t.Id, ["title"] = Cut(t.Title, 600), ["ended"] = t.Ended is not null, ["landed"] = t.Landed, ["problem"] = t.Problem };
+            o["task"] = new JsonObject { ["id"] = t.Id, ["title"] = Cut(t.Title, 600), ["ended"] = t.Ended is not null, ["landed"] = t.Landed, ["problem"] = t.Problem, ["end"] = _end };
             o["steps"] = Rows(Steps.TakeLast(25));
             o["plan"] = Rows(Plan);
         }
@@ -175,7 +196,7 @@ public sealed partial class AppState
         if (Trouble is { } w) o["trouble"] = Cut(w, 1500);
         if (Question is { } q) o["asks"] = Cut(q.Summary, 1500);
         if (Left is { } l) o["left"] = Cut(l.Title, 200);
-        if (Confirming is { } c) o["question"] = new JsonObject { ["id"] = c.Id, ["ask"] = Cut(c.Summary, 800), ["why"] = Cut(c.Why, 400), ["hands"] = c.HandsOnly };
+        if (Confirming is { } c) o["question"] = new JsonObject { ["id"] = c.Id, ["ask"] = Cut(c.Summary, 800), ["why"] = Cut(c.Why, 400), ["hands"] = c.HandsOnly, ["again"] = _unclear };
         var key = o.ToJsonString();
         if (key == _phoneKey && !now) return;
         _phoneKey = key;

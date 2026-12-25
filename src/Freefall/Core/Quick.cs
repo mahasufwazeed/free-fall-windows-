@@ -121,7 +121,7 @@ public sealed partial record Quick(Do What, string Text = "", int N = 0)
         Scrolls = Rx("scroll (?<d>up|down)(?: (?<h>a (?:little |tiny )?bit|a little|a lot|more|one page|a page))?"), Paged = Rx("page (?<d>up|down)"),
         Yeses = Rx("(?:yes|yeah|yep|yup|ok|okay|sure)?,? ?(?:please |just )?(?:do it|go ahead|proceed|continue|send it|allow it)(?: right)?(?: now| immediately)?|yes(?: please)?|yeah|yep|yup|ok|okay|sure|allow|confirm(?:ed)?|now"), Noes = Rx("no(?: thanks| don't)?|nope|don't(?: do it)?|cancel|never ?mind"), Stops = Rx("stop(?: it| now| everything)?|cancel(?: that| it)?");
     /// An answer, whether or not anything was asked.
-    public static bool Answers(string said) => Tamil.Is(said) ? Tamil.English(said) is "yes" or "no" or "do it now" : Regex.Replace(said.ToLowerInvariant().Replace('’', '\'').Trim(' ', '.', '!'), @"\s+", " ") is var s && (s is "do it now" or "do it" or "go ahead" or "yes" or "yes please" or "no" or "cancel" || Regex.IsMatch(s, "^yes,? (?:do it|go ahead)(?: now)?$"));
+    public static bool Answers(string said) => Tongue.Answer(said) is not (null or "stop") || Tamil.Is(said) ? Tamil.English(said) is "yes" or "no" or "do it now" : Regex.Replace(said.ToLowerInvariant().Replace('’', '\'').Trim(' ', '.', '!'), @"\s+", " ") is var s && (s is "do it now" or "do it" or "go ahead" or "yes" or "yes please" or "no" or "cancel" || Regex.IsMatch(s, "^yes,? (?:do it|go ahead)(?: now)?$"));
     /// Words that make a phrase a job for the model.
     static readonly Regex Job = new(@"\b(?:and|then|with|from|about|after|before|until|which|if|that|so|because|when|every|each|first|second|latest|newest|into)\b", R);
     static readonly Regex Polite = new(@"^(?:(?:please|hey|hi|ok|okay|now|can you|could you|would you|will you|i want you to|free ?fall)\b[\s,]*)+", R), Trail = new(@"(?:[\s,]+(?:please|now|for me|thanks|thank you))+$", R);
@@ -136,6 +136,7 @@ public sealed partial record Quick(Do What, string Text = "", int N = 0)
     {
         var typed = request.Trim();
         if (typed.Length is 0 or > 400 || typed.Contains('\n')) return null;
+        if (Tongue.Answer(typed) is { } answer) return InEnglish(answer, at);
         return Tamil.Is(typed) ? Tamil.English(typed) is { } english ? InEnglish(english, at) : null : InEnglish(typed, at);
     }
     static List<Quick>? InEnglish(string typed, Around at)

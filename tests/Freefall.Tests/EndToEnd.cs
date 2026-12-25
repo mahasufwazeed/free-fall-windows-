@@ -59,6 +59,9 @@ sealed class ModelServer : IDisposable
     /// The brain also asks for plans and for a last look. Those have a script of their own.
     readonly Queue<string> _plans = [];
     public readonly List<string> Planning = [];
+    /// And it asks for an answer in the user's language when the model used another one.
+    public readonly List<string> Translating = [];
+    public Func<string, string>? Translates;
 
     public ModelServer()
     {
@@ -74,7 +77,7 @@ sealed class ModelServer : IDisposable
         lock (_gate)
         {
             _replies = script.Replace("\r", "").Split("\n---\n"); _next = 0; Requests.Clear(); Notes.Clear();
-            _plans.Clear(); Planning.Clear();
+            _plans.Clear(); Planning.Clear(); Translating.Clear();
             foreach (var p in plans) _plans.Enqueue(p);
         }
     }
@@ -92,6 +95,12 @@ sealed class ModelServer : IDisposable
                 Planning.Add(body);
                 text = _plans.TryDequeue(out var p) ? p : "done \"checked\"\n";
                 Notes.Add($"{DateTime.Now:HH:mm:ss.fff} plan {Planning.Count}");
+            }
+            else if (Translates is { } put && body.Contains("You are a translator"))
+            {
+                Translating.Add(body);
+                text = put(body);
+                Notes.Add($"{DateTime.Now:HH:mm:ss.fff} translation {Translating.Count}");
             }
             else
             {
@@ -242,6 +251,37 @@ static class EndToEnd
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [StructLayout(LayoutKind.Sequential)] struct LASTINPUTINFO { public uint cbSize, dwTime; }
     [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO i);
+    /// The Freefall that someone uses on this PC, perhaps from a phone: then nobody touches the keys, and still these
+    /// tests would take the screen, the mouse and the one place to act away from it. Its log says when it did something.
+    static double QuietSeconds()
+    {
+        try
+        {
+            using var f = new FileStream(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Freefall", "freefall.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            f.Seek(-Math.Min(f.Length, 60_000), SeekOrigin.End);
+            var lines = new StreamReader(f).ReadToEnd().Split('\n');
+            if (lines.LastOrDefault(l => l.Contains("phone: looks at") || l.Contains("phone: no longer looks")) is { } look && look.Contains("looks at")) return 0;
+            var last = lines.Select(l => DateTime.TryParseExact(l.Length > 23 ? l[..23] : "", "yyyy-MM-dd HH:mm:ss.fff", null, System.Globalization.DateTimeStyles.None, out var t) ? t : default).Max();
+            return (DateTime.Now - last).TotalSeconds;
+        }
+        catch (IOException) { return double.MaxValue; }
+    }
+    /// Ends the tests the moment it does something again.
+    static void GiveWay()
+    {
+        new Thread(() =>
+        {
+            while (QuietSeconds() > 5) Thread.Sleep(300);
+            Console.WriteLine("STOPPED: someone is using their own Freefall on this PC");
+            Console.Out.Flush();
+            try { _app?.Kill(true); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } // the tests go on until the last line here, so they keep their _app
+            foreach (var name in (string[])["Freefall-fixture", "Other-app"]) foreach (var p in Process.GetProcessesByName(name)) try { if (p.MainModule?.FileName.StartsWith(AppContext.BaseDirectory, StringComparison.OrdinalIgnoreCase) == true) p.Kill(); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            // Only what is really held down: a key of ours would look like the user's hand to the other one.
+            Send([.. ((ushort[])[0x10, 0x11, 0x12, 0x5B, 0x5C]).Where(k => GetAsyncKeyState(k) < 0).Select(k => Key(k, true))]);
+            Environment.Exit(4);
+        }) { IsBackground = true }.Start();
+    }
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     static double IdleSeconds() { var i = new LASTINPUTINFO { cbSize = 8 }; return GetLastInputInfo(ref i) ? unchecked(GetTickCount() - i.dwTime) / 1000.0 : 0; }
     [DllImport("kernel32.dll")] static extern uint GetTickCount();
     static string _work = "", _exe = "";
@@ -373,7 +413,8 @@ static class EndToEnd
         Environment.SetEnvironmentVariable("FREEFALL_VAULT", Vault); // before anything reads a key
         var only = a.Length > 2 ? a[2] : "";
         // These tests need the keyboard and the front window: never take them from someone who is working.
-        if (IdleSeconds() < 15 && !Until(() => IdleSeconds() >= 15, double.TryParse(Environment.GetEnvironmentVariable("E2E_WAIT"), out var w) ? w : 25)) { Console.WriteLine($"SKIPPED: this PC is in use (last input {IdleSeconds():0} s ago)"); return 3; }
+        if (!Until(() => IdleSeconds() >= 15 && QuietSeconds() >= (int.TryParse(Environment.GetEnvironmentVariable("E2E_QUIET"), out var q) ? q : 300), double.TryParse(Environment.GetEnvironmentVariable("E2E_WAIT"), out var w) ? w : 25)) { Console.WriteLine($"SKIPPED: this PC is in use (last input {IdleSeconds():0} s ago, its own Freefall {QuietSeconds():0} s ago)"); return 3; }
+        GiveWay();
         var clock = Stopwatch.StartNew();
         try
         {
@@ -1632,11 +1673,17 @@ static class EndToEnd
                     fx.Mark();
                     t = Do(fx.Window, "done \"model\"\n", 6, "save click pannu");
                     Check("in Latin letters, too", t is { Landed: true } && fx.Saw("click save") && Typed() == 0, string.Join(" / ", fx.New) + Say(t));
-                    // Whatever the language of the question, the answer is English
+                    // The answer is in the language of the question
                     Ask(fx.Window, "done \"model\"\n", "எனக்கு ரூம் 412 பிடிக்கும்னு ஞாபகம் வை");
-                    Check("told in Tamil, answered in English", Until(() => Read("Freefall").Any(x => x.Contains("I will remember")), 5) && Typed() == 0, string.Join(" | ", Read("Freefall")));
-                    t = Do(fx.Window, "done \"It is a small test window\"\n", 8, "இந்த விண்டோல என்ன இருக்குன்னு சொல்லு");
-                    lock (_model.Requests) Check("the model is told to answer in English", _model.Requests.Count > 0 && _model.Requests.All(r => r.Contains("Everything you tell the user is in English") && r.Contains("Tell the user everything in English")), _model.Requests.Count);
+                    Check("told in Tamil, answered in Tamil", Until(() => Read("Freefall").Any(x => x.Contains("நினைவில் வைத்துக்கொள்கிறேன்")), 5) && Typed() == 0, string.Join(" | ", Read("Freefall")));
+                    _model.Translates = _ => "இது ஒரு சிறிய சோதனை விண்டோ";
+                    t = Do(fx.Window, "answer \"It is a small test window\"\ndone \"ok\"\n", 8, "இந்த விண்டோல என்ன இருக்குன்னு சொல்லு");
+                    lock (_model.Requests) Check("the model is told to answer in Tamil", _model.Requests.Count > 0 && _model.Requests.All(r => r.Contains("in the language they ask in") && r.Contains("Tell the user everything in Tamil")), _model.Requests.Count);
+                    // The answer opens the panel, and that changes the screen: the model may be asked, and answer, once more.
+                    Check("a model that answers in English anyway: it is put into Tamil", _model.Translating.Count > 0 && _model.Translating.All(x => x.Contains("into Tamil")) && t?.Answer == "இது ஒரு சிறிய சோதனை விண்டோ", $"{_model.Translating.Count} {t?.Answer} {Say(t)} {string.Join(" || ", _model.Translating.Select(x => x[Math.Max(0, x.Length - 160)..]))}");
+                    t = Do(fx.Window, "answer \"It is a small test window\"\ndone \"ok\"\n", 8, "tell me what this window is for");
+                    Check("and nothing is translated then", _model.Translating.Count == 0 && t?.Answer == "It is a small test window", $"{_model.Translating.Count} {t?.Answer}");
+                    lock (_model.Requests) Check("then in English again", t is { Landed: true } && _model.Requests.Count > 0 && _model.Requests.All(r => r.Contains("Tell the user everything in English") && !r.Contains("Tell the user everything in Tamil")), _model.Requests.Count);
                     // Google writes down what was said, and it is a command after all
                     gemini.Picture = body => body.Contains("audio/wav") ? "சேவ் கிளிக் பண்ணு" : null;
                     fx.Mark(); _model.Play("done \"model\"\n");
@@ -1702,6 +1749,7 @@ static class EndToEnd
                     Console.WriteLine("       READY");
                     var end = Environment.TickCount64 + 180_000;
                     var (n, seen) = (-1, 0);
+                    _model.Translates = _ => "பழைய கணக்கு நீக்கப்பட்டது"; // for a request in Tamil
                     while (Environment.TickCount64 < end && !File.Exists(Pic("stop")))
                     {
                         if (Tasks().Count is var c && c != n) { if (n >= 0) Console.WriteLine($"       {DateTime.Now:HH:mm:ss} {Tasks()[0].Title}: {Told(Tasks()[0])}"); n = c; _model.Play($"click {At("delete")}\n---\nsay \"The old account is gone\"\ndone \"It is gone\"\n"); }
@@ -1758,7 +1806,7 @@ static class EndToEnd
                         var asked = Until(() => Line("question", "id").Length > 0, 10);
                         Check("before something risky the phone is asked", asked && Line("question", "ask").Contains("Delete account") && !fx.Saw("click delete"), S().ToString());
                         // The PC alone would have waited 4 seconds.
-                        if (yes) { Thread.Sleep(5500); Check("the question waits longer for a phone", Line("question", "id").Length > 0 && Part("Freefall asks", "Do it now") is not null, S().ToString()); }
+                        if (yes) { Thread.Sleep(32_000); Check("the question waits longer for a phone", Line("question", "id").Length > 0 && Part("Freefall asks", "Do it now") is not null, S().ToString()); }
                         ph.Say(new() { ["t"] = "answer", ["id"] = Guid.NewGuid().ToString("N"), ["q"] = "another question", ["yes"] = true });
                         Thread.Sleep(300);
                         Check("an answer to another question does nothing", !fx.Saw("click delete"));
@@ -1799,6 +1847,10 @@ static class EndToEnd
                     n = Tasks().Count;
                     ph.Do("click delete account");
                     var open = Until(() => Line("question", "id").Length > 0, 5);
+                    var same = Line("question", "id");
+                    // Only the first word of "இப்பவே பண்ணு" was heard
+                    ph.Do("இப்பவே");
+                    Check("half an answer leaves the question open", open && Until(() => S().GetProperty("question").GetProperty("again").GetInt32() > 0, 5) && Line("question", "id") == same && Tasks().Count == n && !fx.Saw("click delete"), S().ToString());
                     ph.Do("do it now");
                     Check("“do it now”, said on the phone", open && Until(() => fx.Saw("click delete"), 5), string.Join(" / ", fx.New) + LogTail());
 
@@ -1810,6 +1862,20 @@ static class EndToEnd
                     ph.Say(new() { ["t"] = "stop", ["id"] = Guid.NewGuid().ToString("N") });
                     Check("stopped from the phone", Until(() => Tasks().Count > n, 3) && Tasks()[0] is { Landed: false } ended && ended.Title.StartsWith("wait here") && Until(() => !S().GetProperty("busy").GetBoolean(), 2), Say(Tasks().FirstOrDefault()));
 
+                    // Two requests, one right after the other: the first still waits for a picture of the screen when it is stopped
+                    foreach (var pause in (int[])[0, 40, 400])
+                    {
+                        _model.Play("answer \"It is a test window\"\nwait 700\ndone \"ok\"\n"); Front(fx.Window);
+                        n = Tasks().Count;
+                        ph.Do("tell me the first thing about this window"); Thread.Sleep(pause); ph.Do("tell me the second thing about this window");
+                        Check($"a second request after {pause} ms: that one is done", Until(() => Tasks().Count > n && Tasks()[0] is { Landed: true } last && last.Title.Contains("second"), 12), Say(Tasks().FirstOrDefault()) + LogTail());
+                    }
+
+                    _model.Play("answer \"It is a test window\"\nwait 700\ndone \"ok\"\n"); Front(fx.Window); fx.Mark();
+                    n = Tasks().Count;
+                    ph.Do("tell me a third thing about this window"); ph.Do("click save");
+                    Check("a command right after a request: only the command is done", Until(() => fx.Saw("click save"), 5) && !Until(() => Tasks() is { Count: > 0 } all && all.Take(all.Count - n).Any(x => x.Landed && x.Title.Contains("third")), 4), Say(Tasks().FirstOrDefault()) + LogTail());
+
                     ph.Say(new() { ["t"] = "screen", ["id"] = Guid.NewGuid().ToString("N") });
                     var seen = Until(() => ph.Pictures.Count > 0, 8);
                     Check("the screen of the PC comes as a picture", seen && ph.Pictures[0] is [0xFF, 0xD8, ..], ph.Last("noscreen")?.ToString() + LogTail());
@@ -1818,7 +1884,11 @@ static class EndToEnd
                     _model.Play("done \"It is a test window\"\n"); Front(fx.Window);
                     n = Tasks().Count;
                     ph.Do("இந்த விண்டோல என்ன இருக்குன்னு சொல்லு");
-                    Check("in Tamil from the phone, with the wish for an English answer", Until(() => Tasks().Count > n, 10) && _model.Requests.Any(r => r.Contains("Everything you tell the user is in English")) && Tasks()[0].Title.Contains("விண்டோல"), Say(Tasks().FirstOrDefault()));
+                    Check("in Tamil from the phone, with the wish for a Tamil answer", Until(() => Tasks().Count > n, 10) && _model.Requests.Any(r => r.Contains("Tell the user everything in Tamil")) && Tasks()[0].Title.Contains("விண்டோல"), Say(Tasks().FirstOrDefault()));
+                    Check("the phone is told that it is Tamil", Until(() => S().Text("lang") == "ta", 3), S().ToString());
+                    n = Tasks().Count;
+                    ph.Do("click agree");
+                    Check("and English after an English request", Until(() => S().Text("lang") == "en", 5), S().ToString());
 
                     Check("nothing of it could be read at the relay", !relay.Seen.Any(x => Encoding.Latin1.GetString(x.Body) is var b && (b.Contains("save this") || b.Contains("Delete") || b.Contains(Environment.MachineName))));
                     Check("the log has no word of what was asked", !LogTail(4000).Contains("save this page") && LogTail(4000).Contains("phone: asked for something"));
@@ -1842,12 +1912,12 @@ static class EndToEnd
                     var phones = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["Id"] = id, ["Name"] = "Test phone" });
                     StartApp(Knowing(("PhoneOn", true), ("Phones", phones), ("PhoneRelay", relay.Address), ("DriveAllowed", true), ("Mode", "Drive")));
                     using var ph = new CodePhone(relay.Address, secret, "Test phone");
-                    var viewer = new Freefall.Tests.Live.Viewer();
+                    var viewer = new Freefall.Tests.Live.Viewer { Soft = true };
                     var shown = 0;
                     var biggest = 0L; // the largest piece since the last look
                     int Films() { lock (ph.Got) return ph.Film.Count; }
                     void Show() { lock (ph.Got) for (; shown < ph.Film.Count; shown++) { viewer.Show(ph.Film[shown].Packet); if (!viewer.Whole) biggest = Math.Max(biggest, viewer.Area); } }
-                    void Want(bool on) => ph.Say(new() { ["t"] = "live", ["id"] = Guid.NewGuid().ToString("N"), ["on"] = on, ["edge"] = 1600, ["rate"] = 200, ["whole"] = true });
+                    void Want(bool on, long look = 100) => ph.Say(new() { ["t"] = "live", ["id"] = Guid.NewGuid().ToString("N"), ["on"] = on, ["look"] = look, ["soft"] = true, ["edge"] = 1600, ["rate"] = 200, ["whole"] = true });
                     // A place of the test's window in the picture: how dark it is, and how much of it is not white.
                     int[] Greys(string name)
                     {
@@ -1867,8 +1937,10 @@ static class EndToEnd
                     var first = clock.ElapsedMilliseconds;
                     if (!came) { Check("the screen comes", false, ph.Last("noscreen")?.ToString() + LogTail()); return; }
                     Show();
-                    Check("the whole screen first", viewer.N == 1 && Math.Abs(viewer.W / (double)viewer.H - d.Bounds.W / d.Bounds.H) < 0.01 && Math.Max(viewer.W, viewer.H) <= 1600, $"{viewer.W} x {viewer.H}");
+                    Check("the whole screen first", viewer.Whole && Math.Abs(viewer.W / (double)viewer.H - d.Bounds.W / d.Bounds.H) < 0.01 && Math.Max(viewer.W, viewer.H) <= 1600, $"{viewer.W} x {viewer.H}");
                     Console.WriteLine($"       {first} ms to the first picture, {ph.Film[0].Packet.Length / 1024} KB, {viewer.W} x {viewer.H}");
+                    Check("the first picture is small enough for a slow line", ph.Film[0].Packet.Length < 45_000, ph.Film[0].Packet.Length);
+                    Thread.Sleep(2500); Show(); // now it is sharp
                     Check("the test's window is in it", Greys("canvas").Average() is > 205 and < 250 && Greys("save").Distinct().Count() > 20, Greys("canvas").Average());
                     Check("the password field is black", Greys("password").Average() < 6, Greys("password").Average());
                     Thread.Sleep(1500); Show();
@@ -1882,7 +1954,7 @@ static class EndToEnd
                     Check("what is typed appears on the phone", Until(() => { Show(); return Greys("name").Count(g => g < 100) > white + 60; }, 12), $"{white}, then {Greys("name").Count(g => g < 100)}" + LogTail());
                     Thread.Sleep(700); Show();
                     lock (ph.Got) Console.WriteLine($"       {ph.Film.Count - before} pieces, {ph.Film.Skip(before).Sum(f => f.Packet.Length) / 1024} KB for it");
-                    Check("the numbers have no gap", ph.Film.Select((f, i) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(f.Packet.AsSpan(1)) == i + 1).All(x => x));
+                    Check("the numbers have no gap", ph.Film.Select((f, i) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(f.Packet.AsSpan(1)) - i).Distinct().Count() == 1);
 
                     // From a change on the screen to the phone
                     var times = new List<long>();
@@ -1903,7 +1975,17 @@ static class EndToEnd
                     Console.WriteLine($"       {alone:0} % of one core without a phone, {part:0} % while it is watched ({Films() - pieces} pieces in 4 s)");
                     Check("it does not slow the PC down", part - alone < 45, $"{alone:0} %, then {part:0} %");
 
-                    Want(false); Thread.Sleep(700); before = Films();
+                    // Closed and opened again at once, and the "no longer" of the first look comes after the new one
+                    before = Films(); clock.Restart();
+                    Want(true, 200);
+                    Check("opened again: a whole picture at once", Until(() => { lock (ph.Got) return ph.Film.Skip(before).Any(f => f.Packet[13] == 1); }, 3), LogTail());
+                    Console.WriteLine($"       {clock.ElapsedMilliseconds} ms to the picture when it is opened again");
+                    Want(false, 100); Want(true, 100); Thread.Sleep(900); before = Films();
+                    ph.Do("click agree");
+                    Check("a late goodbye of the look before does not end this one", Until(() => Films() > before, 4), LogTail());
+                    Want(false, 200); Thread.Sleep(700); before = Films();
+                    Want(true, 200); Thread.Sleep(600);
+                    Check("and what was ended does not begin again by itself", Films() == before, Films() - before);
                     Thread.Sleep(1500);
                     Check("the phone stops looking, and nothing is sent", Films() == before, Films() - before);
                     Check("the log says when, not what", LogTail(3000) is var log && log.Contains("phone: looks at the screen, live") && log.Contains("phone: no longer looks"), LogTail());

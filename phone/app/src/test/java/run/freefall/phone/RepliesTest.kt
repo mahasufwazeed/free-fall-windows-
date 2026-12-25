@@ -11,6 +11,7 @@ import org.junit.Test
 /** What the phone says, and what it must not say. */
 class RepliesTest {
     private val r = Replies()
+    init { Tongue.load(java.io.File("src/main/assets/tongues.txt").readLines()) }
     private var now = 1000L
     private fun state(s: String) = Json.parseToJsonElement(s).jsonObject
     /** The state stays like this for a while: everything that is said meanwhile. */
@@ -54,6 +55,19 @@ class RepliesTest {
             ask()
             assertEquals(listOf(said), words(during("""{"busy":false,"line":"Needs a look","task":{"id":"t${now}","ended":true,"landed":false,"problem":"$problem"}}""")))
         }
+    }
+
+    /** Only "இப்பவே" of "இப்பவே பண்ணு" was heard: the question stays, and the phone asks for the answer once more. */
+    @Test fun halfAnAnswer() {
+        fun q(again: Int, id: String = "q1") = """{"busy":true,"lang":"ta","task":{"id":"t2","ended":false},"question":{"id":"$id","ask":"“Delete account” அழுத்தட்டுமா?","hands":false,"again":$again}}"""
+        ask()
+        assertEquals(1, during(q(2)).size)
+        ask(q(2))
+        val more = during(q(3), 3000)
+        assertEquals(listOf(Tongue.say("I did not get that. Please say it again.", "ta")), words(more))
+        assertTrue(more[0].listen && more[0].words[0].code in 0x0B80..0x0BFF)
+        assertEquals("a PC that does not count", emptyList<String>(), words(during(q(3).replace(",\"again\":3", ""))))
+        assertEquals("a new question is asked as ever", 1, during(q(3, "q2")).size)
     }
 
     private val asking = """{"busy":true,"line":"Waiting for you","task":{"id":"t2","ended":false},"question":{"id":"q1","ask":"Press “Delete account”?","why":"This cannot be undone","hands":false}}"""
@@ -104,6 +118,35 @@ class RepliesTest {
         assertEquals("a note", listOf("The PC is locked."), words(during("""{"busy":false,"note":"The PC is locked."}""")))
     }
 
+    /** Asked in Tamil, answered in Tamil. The PC sends its own words in that language already. */
+    @Test fun inTheLanguageOfTheRequest() {
+        fun ta(s: String) = s.replaceFirst("{", """{"lang":"ta",""")
+        ask()
+        assertEquals(listOf("இதோ, பார்க்கிறேன்."), words(during(ta("""{"busy":true,"line":"யோசிக்கிறேன்","news":false,"task":{"id":"t2","ended":false}}"""), 3000)))
+        assertEquals("only the name of a state", listOf("முடிந்தது."), words(during(ta("""{"busy":false,"line":"முடிந்தது","news":false,"task":{"id":"t2","ended":true,"landed":true}}"""))))
+        ask()
+        assertEquals(listOf("ஒலி அளவு 40%"), words(during(ta("""{"busy":false,"line":"ஒலி அளவு 40%","news":true,"task":{"id":"t3","ended":true,"landed":true}}"""))))
+        ask()
+        val q = during(ta(asking.replace("Press “Delete account”?", "“Delete account” அழுத்தட்டுமா?").replace("This cannot be undone", "இதைத் திரும்பப் பெற முடியாது")), 500).single()
+        assertEquals("உங்கள் பதில் வேண்டும். “Delete account” அழுத்தட்டுமா? இதைத் திரும்பப் பெற முடியாது. செய்யட்டுமா?", q.words)
+        assertTrue(q.listen)
+        r.drop()
+        for ((end, problem, said) in listOf(Triple("stopped", "நீங்கள் நிறுத்திவிட்டீர்கள்", "நிறுத்திவிட்டேன்."), Triple("taken", "நீங்களே எடுத்தீர்கள்", "யாரோ கணினியைப் பயன்படுத்தியதால் நிறுத்திவிட்டேன்."), Triple("", "மாடலை அடைய முடியவில்லை", "அது வேலை செய்யவில்லை. மாடலை அடைய முடியவில்லை."), Triple("", "அது வேலை செய்யவில்லை", "அது வேலை செய்யவில்லை."))) {
+            ask()
+            assertEquals(listOf(said), words(during(ta("""{"busy":false,"news":true,"line":"x","task":{"id":"t${now}","ended":true,"landed":false,"problem":"$problem","end":"$end"}}"""))))
+        }
+        ask()
+        assertEquals("the next one in English", listOf("Done."), words(during("""{"lang":"en","busy":false,"line":"Done","news":false,"task":{"id":"t99","ended":true,"landed":true}}""")))
+    }
+
+    @Test fun neverItsOwnYesInAnyLanguage() {
+        for (n in Tongue.names) for (s in listOf("I am on it.", "I need your answer.", "Should I?", "Done.", "Stopped.", "I will do that next.", "I stopped listening.", "That did not work.")) {
+            val t = Tongue.say(s, n.code)
+            assertNull("${n.code}: $t", Tongue.answer(t))
+            assertFalse("${n.code}: $t", Regex("(^|\\s)(ஆமா|சரி|பண்ணு|இப்பவே பண்ணு|yes|ok|okay|do it|do it now)([\\s.,?!]|$)", RegexOption.IGNORE_CASE).containsMatchIn(t))
+        }
+    }
+
     /** The PC may be in the same room, with a question open. */
     @Test fun neverItsOwnYes() {
         val yes = Regex("""(?i)\b(yes|ok|okay|do it|do it now|go ahead|freefall)\b""")
@@ -126,12 +169,10 @@ class RepliesTest {
     }
 
     @Test fun languages() {
-        assertEquals("en", Replies.language("Chennai is the capital of தமிழ்நாடு state."))
-        assertEquals("ta", Replies.language("காலை வணக்கம்"))
-        assertEquals("hi", Replies.language("नमस्ते"))
-        assertNull(Replies.language("こんにちは"))
-        assertEquals("en", Replies.language("42 %"))
-        assertEquals("do it now", Replies.heard("டூ இட் நவ்"))
-        assertEquals("இப்பவே பண்ணு", Replies.heard("இப்பவே பண்ணு"))
+        assertEquals("en", Tongue.of("Chennai is the capital of தமிழ்நாடு state."))
+        assertEquals("ta", Tongue.of("காலை வணக்கம்"))
+        assertEquals("hi", Tongue.of("नमस्ते"))
+        assertEquals("en", Tongue.of("42 %"))
+        assertEquals("ta", Tongue.of("42 %", "ta"))
     }
 }

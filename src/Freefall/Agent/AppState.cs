@@ -74,12 +74,18 @@ public sealed partial class AppState : Observable, ISessionHost
     /// The buddy's line: at most 40 characters.
     public string? Pill { get => _pill; private set { Set(ref _pill, value); Changed(nameof(StatusText), nameof(ShowPill)); } }
     public bool ShowPill => Status != Status.Idle || !string.IsNullOrEmpty(Pill);
-    public string StatusText => Status switch
+    public string StatusText => T(Status switch
     {
         Status.Listening => "Listening", Status.Thinking => "Thinking", Status.Working => "Working", Status.Waiting => "Waiting for you",
         Status.Paused => "Paused", Status.Error => "Needs a look", Status.Done => "Done",
         _ => Link switch { Link.Connecting => "Starting", Link.Problem => "Not connected", Link.Off => "Off", _ => LiveOn ? "Live" : "Ready" },
-    };
+    });
+    /// The language of the last request. Whatever Freefall says about it is in that language.
+    string _tongue = "en";
+    readonly HashSet<string> _voiceless = [];
+    public string InTongue => _tongue;
+    string T(string s) => Tongue.Put(s, _tongue);
+    string Fit(string s) => Notice.Fit(T(s));
     public bool IsBusy => Status is Status.Thinking or Status.Working or Status.Waiting;
     Link _link;
     public Link Link { get => _link; private set { Set(ref _link, value); Changed(nameof(StatusText)); } }
@@ -95,7 +101,7 @@ public sealed partial class AppState : Observable, ISessionHost
     public string? Answer { get => _answer; private set => Set(ref _answer, value); }
     string? _trouble;
     /// What went wrong with the last request, in full.
-    public string? Trouble { get => _trouble; private set { _aboutLive = false; Set(ref _trouble, value); } }
+    public string? Trouble { get => _trouble; private set { _aboutLive = false; Set(ref _trouble, value is null ? null : T(value)); } }
     bool _aboutLive;
     /// The same, unless it is about Live: the first-run pages have nothing to do with that.
     public string? TaskTrouble => _aboutLive ? null : _trouble;
@@ -127,6 +133,7 @@ public sealed partial class AppState : Observable, ISessionHost
         // Names in letters the English recogniser can read.
         Speech.Own = () => ["continue the task", "finish the task", .. Workflows.All.Select(w => string.Join(' ', Memory.Words(w.Name))).Where(n => n.Length > 1 && n.All(c => c < 128)).Select(n => "run " + n)];
         Speech.Called += t => On(() => Called(t));
+        Speech.NoVoice += c => On(() => { if (_voiceless.Add(c)) { Log.Write($"voice: Windows has none for {c}"); Say(Status.Done, $"Windows has no {Tongue.Name(c)} voice yet. See Settings > Voice", 6); } });
         Speech.Woke += () => On(() => { _ = TellNames(); if (Talking || LiveOn) return; if (!IsBusy) Say(Status.Listening, null, 6); });
         Speech.Asked += pcm => On(() =>
         {
@@ -187,6 +194,7 @@ public sealed partial class AppState : Observable, ISessionHost
             var was = IsBusy || LiveOn || Talking || Confirming is not null || _soon is not null;
             _soon = null;
             _queued = null;
+            _askedAt = 0;
             if (Talking) CancelTalk();
             if (Confirming is not null) Confirming = null;
             if (LiveOn || LiveStarting) EndLive();
@@ -286,7 +294,12 @@ public sealed partial class AppState : Observable, ISessionHost
     {
         text = text.Trim();
         _viaPhone = _phoneSpeaks;
-        if (text.Length == 0 || (!replay && TryHere(text, spoken))) return;
+        if (text.Length == 0) return;
+        // “Yes” to a question changes nothing. The phone knows what it listened for.
+        if (_phoneTongue is { } heard) _tongue = heard; else if (!Quick.Answers(text)) _tongue = Tongue.Of(text, _tongue);
+        if (!replay && TryHere(text, spoken)) return;
+        // One word that is no clear answer is a yes or a no that was heard only in part, not a new request that replaces the task.
+        if (!replay && spoken && Confirming is not null && !text.Any(char.IsWhiteSpace)) { _unclear++; if (_viaPhone) _phoneNote = Unclear; Say(Status.Waiting, Unclear); return; }
         // Freefall asked something: this is the answer. The planner sees when it is not.
         if (!replay && Question is { } q) GoOn(q, text, spoken);
         else ToModel(text, spoken, replay);
@@ -310,14 +323,8 @@ public sealed partial class AppState : Observable, ISessionHost
         }
         if (_session is not { Open: true } s) { Later(); if (Link is Link.Problem or Link.Off) Reconnect(false); Say(Status.Thinking, "Starting the brain"); return; }
         if (S.PrivateMode && S.PrivateApp.Length == 0) { Say(Status.Error, "Pick an app in Settings > Privacy", 5); return; }
-        if (Task is { Ended: null } || Confirming is not null)
-        {
-            // One task at a time: a new request replaces the one that is running.
-            Confirming = null;
-            s.Stop("user-input");
-            _replacedAt = Environment.TickCount64;
-            Finish(false, Replaced);
-        }
+        // One task at a time: a new request replaces the one that is running.
+        if (Running || Confirming is not null) Replace();
         (Answer, Trouble, Caption) = (null, null, "");
         Steps.Clear();
         Task = null;
@@ -325,11 +332,25 @@ public sealed partial class AppState : Observable, ISessionHost
         ClearPlan();
         Question = null;
         Say(Status.Thinking, null);
+        _askedAt = Environment.TickCount64;
+        if (Missions) s.Speak(_tongue);
         s.Remember(S.MemoryOn ? Memory.Context(answer is null ? text : $"{text} {answer}", MemoryRoom) : "");
         if (again is null) s.Ask(text, spoken, replay);
         else if (Missions) s.Resume(again, answer);
         else s.Ask(answer is null ? again.Goal : $"{again.Goal}\nYou asked: {again.Summary}\nMy answer: {answer}", spoken);
     }
+    /// When a request went to the brain that it has not begun yet. That counts as running: without it a second request
+    /// right after the first would send no stop, the first would run, and the second be refused.
+    long _askedAt;
+    bool Running => Task is { Ended: null } || (_askedAt > 0 && Environment.TickCount64 - _askedAt < 30_000);
+    void Replace()
+    {
+        (Confirming, _askedAt) = (null, 0);
+        _session?.Stop("user-input");
+        _replacedAt = Environment.TickCount64;
+        Finish(false, Replaced);
+    }
+
     /// The brain of this app takes more than another one may.
     int MemoryRoom => _brain.Running ? 3800 : 1900;
 
@@ -361,7 +382,7 @@ public sealed partial class AppState : Observable, ISessionHost
         Confirming = null;
         _yesTo = yes ? c.Id : "";
         _session?.Reply(c.Id, yes);
-        if (Steps.LastOrDefault(s => s.State == "waiting") is { } w) { w.State = yes ? "active" : "failed"; if (!yes) w.Time = "Cancelled"; }
+        if (Steps.LastOrDefault(s => s.State == "waiting") is { } w) { w.State = yes ? "active" : "failed"; if (!yes) w.Time = T("Cancelled"); }
         Say(yes ? Status.Working : Status.Thinking, yes ? null : "Cancelled");
     }
     public void Drawings(string kind, IEnumerable<string>? ids = null) => _session?.DrawEvent(kind, ids);
@@ -482,7 +503,10 @@ public sealed partial class AppState : Observable, ISessionHost
         Submit(text, spoken: true);
     });
     /// While a question waits, only an answer counts. Anything unclear leaves it open.
-    void OnlyAnswer(string text) { _answerDue = 0; if (text.Trim().Length == 0 || Quick.Parse(text, Quick_Around()) is not [{ What: Do.Yes or Do.No or Do.Stop }] || !TryDirect(text, true)) Say(Status.Waiting, "Say yes, no or do it now"); }
+    void OnlyAnswer(string text) { _answerDue = 0; if (text.Trim().Length == 0 || Quick.Parse(text, Quick_Around()) is not [{ What: Do.Yes or Do.No or Do.Stop }] || !TryDirect(text, true)) Say(Status.Waiting, Unclear); }
+    const string Unclear = "Say yes, no or do it now";
+    /// How often that happened, so that a phone can ask for the answer again.
+    int _unclear;
 
     async System.Threading.Tasks.Task Transcribe(byte[] pcm)
     {
@@ -560,6 +584,7 @@ public sealed partial class AppState : Observable, ISessionHost
         switch (state)
         {
             case "active":
+                _askedAt = 0;
                 if (Task is { Ended: null } now && now.Id == id) return;
                 _fromUser = origin == "user";
                 if (_run is { AtModel: true } run) { run.Id = id; Say(Status.Thinking, null); return; } // a part of the workflow that is shown already
@@ -574,11 +599,14 @@ public sealed partial class AppState : Observable, ISessionHost
         }
     });
 
+    /// Why it ended, for the phone, whatever the language.
+    string _end = "";
     void Finish(bool landed, string? problem)
     {
         if (Task is not { Ended: null } t) return;
         if (landed && Question is { } q) (landed, problem) = (false, $"Asked: {q.Summary}"); // not done yet
-        (t.Ended, t.Landed, t.Problem, t.Answer) = (DateTime.UtcNow, landed, landed ? null : problem, Answer);
+        (t.Ended, t.Landed, t.Problem, t.Answer) = (DateTime.UtcNow, landed, landed || problem is null ? null : problem == Replaced ? problem : T(problem), Answer);
+        _end = landed ? "" : problem?.StartsWith("Stopped") == true ? "stopped" : problem?.StartsWith("You took over") == true ? "taken" : "";
         foreach (var s in Steps.Where(s => s.State is "active" or "waiting")) { s.State = landed ? "done" : "failed"; s.Record.Status = s.State; }
         t.Steps = [.. _before, .. Steps.Select(s => s.Record)];
         _before.Clear();
@@ -590,7 +618,7 @@ public sealed partial class AppState : Observable, ISessionHost
         Changed(nameof(Recent), nameof(Task));
         if (Question is not null) { Say(Status.Idle, "It has a question for you", 8); AnswerWanted?.Invoke(); }
         else if (landed) Say(Status.Done, Mode == Mode.DryRun ? "Planned. Nothing was clicked" : null, 2.5);
-        else if (Status != Status.Paused) Say(Status.Error, Notice.Fit(problem ?? "That did not work"), 5);
+        else if (Status != Status.Paused) Say(Status.Error, Fit(problem ?? "That did not work"), 5);
         EndRun(t, landed, problem);
         if (_toRead && Question is null) AnswerWanted?.Invoke();
         _toRead = false;
@@ -600,14 +628,16 @@ public sealed partial class AppState : Observable, ISessionHost
 
     void ISessionHost.Say(string text) => On(() =>
     {
+        text = T(text); // “Done” of a small model
         Answer = Answer is { Length: > 0 } a && Task is { Ended: null } ? $"{a}\n\n{text}" : text;
         if (Task is { } t) { t.Answer = Answer; if (t.Ended is not null) History.Save(); }
-        if (S.SpeakReplies && !LiveOn) try { Speech.Say(text, S.Voice, S.VoiceRate); } catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception) { Log.Write($"voice: {e.Message}"); }
+        if (S.SpeakReplies && !LiveOn) SayAloud(text);
     });
 
     void ISessionHost.Problem(string code, string message, bool fallback) => On(() =>
     {
         Log.Write($"brain error {code}: {message}");
+        _askedAt = 0;
         if (fallback && _lastTalk.Length > 0) { var pcm = _lastTalk; _lastTalk = []; _ = Transcribe(pcm); return; }
         var n = Notice.Error(code, message, S.Provider == "Local");
         Trouble = n.Full;
@@ -621,10 +651,10 @@ public sealed partial class AppState : Observable, ISessionHost
         var wait = Patience(seconds);
         var q = Describe.Question(summary);
         if (Steps.LastOrDefault() is { State: "active" } s) s.State = "waiting";
-        else Steps.Add(new() { Text = q.Kept, State = "waiting", Record = new() { Text = q.Kept, CmdId = id } });
+        else Steps.Add(new() { Text = T(q.Kept), State = "waiting", Record = new() { Text = q.Kept, CmdId = id } });
         Log.Write($"question{(id.StartsWith(Session.Own) ? "" : " of the brain")}: {(q.Ask.StartsWith("Type ") ? q.Kept : q.Ask.TrimEnd('?'))}{((why ?? q.Why) is { Length: > 0 } w ? $" ({w})" : "")}");
         Say(Status.Waiting, null);
-        Confirming = new(id, q.Ask, why ?? q.Why, wait, DateTime.UtcNow) { HandsOnly = Risk.HandsOnly($"{summary} {why ?? q.Why}") };
+        Confirming = new(id, T(q.Ask), T(why ?? q.Why), wait, DateTime.UtcNow) { HandsOnly = Risk.HandsOnly($"{summary} {why ?? q.Why}") };
     });
 
     string _yesTo = "";
@@ -633,8 +663,8 @@ public sealed partial class AppState : Observable, ISessionHost
         if (LineIsQuiet(line)) return;
         var text = Describe.Line(line);
         // The line itself, or what the user has just said yes to: that is one step, not two.
-        if (Steps.LastOrDefault() is { } w && (w.Record.CmdId == cmd || (w.State == "active" && _yesTo.Length > 0 && w.Record.CmdId == _yesTo))) { (w.State, w.Text, w.Record.Text, w.Record.CmdId, _yesTo) = ("active", text, text, cmd, ""); return; }
-        Steps.Add(new() { Text = text, State = "active", Record = new() { Text = text, CmdId = cmd } });
+        if (Steps.LastOrDefault() is { } w && (w.Record.CmdId == cmd || (w.State == "active" && _yesTo.Length > 0 && w.Record.CmdId == _yesTo))) { (w.State, w.Text, w.Record.Text, w.Record.CmdId, _yesTo) = ("active", T(text), text, cmd, ""); return; }
+        Steps.Add(new() { Text = T(text), State = "active", Record = new() { Text = text, CmdId = cmd } });
         if (Steps.Count > 60) Steps.RemoveAt(0);
         Say(Status.Working, null);
     });
@@ -646,7 +676,7 @@ public sealed partial class AppState : Observable, ISessionHost
         if (Steps.LastOrDefault(s => s.Record.CmdId == cmd) is not { } s) return;
         s.Record.Ms = (DateTime.UtcNow - s.Record.Started).TotalMilliseconds;
         s.State = s.Record.Status = ok ? "done" : "failed";
-        s.Time = ok ? $"{s.Record.Ms / 1000:0.0} s" : Describe.Failure(error ?? "");
+        s.Time = ok ? $"{s.Record.Ms / 1000:0.0} s" : T(Describe.Failure(error ?? ""));
         if (!ok) Log.Write($"step failed: {s.Text}: {error}");
     });
 
@@ -684,7 +714,12 @@ public sealed partial class AppState : Observable, ISessionHost
         Changed(nameof(Recent));
     }
 
-    void ISessionHost.Transcript(string role, string text, bool final) => On(() => Caption = role == "user" ? $"“{text}”" : text);
+    void ISessionHost.Transcript(string role, string text, bool final) => On(() =>
+    {
+        // What Freefall itself asks and says during Live follows the last words, too.
+        if (role == "user" && Tongue.Of(text, _tongue) is var now && now != _tongue) { _tongue = now; if (Missions) _session?.Speak(now); }
+        Caption = role == "user" ? $"“{text}”" : text;
+    });
     void ISessionHost.LiveActivity(string who, bool active) { if (who == "user" && active) _player.Flush(); }
     void ISessionHost.Voice(byte[] pcm) => _player.Play(pcm);
     void ISessionHost.Capture(string? problem) => On(() => { if (problem is not null) { Trouble = problem; Say(Status.Error, Notice.Fit(problem), 4); } });
@@ -698,7 +733,7 @@ public sealed partial class AppState : Observable, ISessionHost
     {
         _until = seconds > 0 ? DateTime.UtcNow.AddSeconds(seconds) : null;
         Status = s;
-        Pill = pill;
+        Pill = pill is null ? null : T(pill);
     }
 
     static string Clock(double s) => $"{(int)s / 60}:{(int)s % 60:00}";

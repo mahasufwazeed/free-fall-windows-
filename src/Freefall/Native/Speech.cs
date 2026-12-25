@@ -13,6 +13,8 @@ public sealed class SpeechHelper : IDisposable
     readonly Lock _gate = new();
     TaskCompletionSource<JsonElement>? _heard, _info, _command;
     public event Action? Finished;
+    /// Windows has no voice for this language.
+    public event Action<string>? NoVoice;
     /// Hands free: a command after "Freefall", or the sound of a request in the user's own words.
     public event Action<string>? Called;
     public event Action<byte[]>? Asked;
@@ -47,6 +49,7 @@ public sealed class SpeechHelper : IDisposable
             switch (e.Str("kind"))
             {
                 case "heard": _heard?.TrySetResult(e); break;
+                case "novoice": NoVoice?.Invoke(e.Str("tongue")); break;
                 case "info": _info?.TrySetResult(e); break;
                 case "said": _quiet = Environment.TickCount64 + 300; Finished?.Invoke(); break;
                 case "command": _command?.TrySetResult(e); break;
@@ -134,11 +137,13 @@ public sealed class SpeechHelper : IDisposable
     }
 
     static string B64(string s) => Convert.ToBase64String(Encoding.UTF8.GetBytes(s));
-    public void Say(string text, string voice, double rate)
+    /// `tongue`: the language of the text, "ta-IN". Without a voice for it nothing is read, and `NoVoice` says so: an English
+    /// voice makes noise of Tamil.
+    public void Say(string text, string voice, double rate, string tongue = "en-GB")
     {
         if (text.Trim().Length == 0) return;
         _quiet = Environment.TickCount64 + 120_000;
-        Send($"say {(int)Math.Round((rate - 0.5) * 12)} {(voice.Length == 0 ? "-" : B64(voice))} {B64(text.Length > 1500 ? text[..1500] : text)}");
+        Send($"say {(int)Math.Round((rate - 0.5) * 12)} {(voice.Length == 0 ? "-" : B64(voice))} {B64(text.Length > 1500 ? text[..1500] : text)} {tongue}");
     }
     long _quiet;
     /// Its own voice is in the room: what the microphone hears now is not the user.

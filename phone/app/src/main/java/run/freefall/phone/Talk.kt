@@ -56,13 +56,13 @@ object Talk {
         tick(app)
     }
     /** That did not arrive, or the PC is gone. */
-    fun lost(app: App, words: String) { if (replies.open) { replies.drop(); if (may(app)) say(app, words, Replies.Kind.Result) } }
+    fun lost(app: App, words: String) { if (replies.open) { replies.drop(); if (may(app)) say(app, Tongue.say(words, app.store.tongue), Replies.Kind.Result, lang = app.store.tongue) } }
     fun drop() { replies.drop(); quiet() }
 
     private fun tick(app: App) { main.removeCallbacksAndMessages(TICK); if (replies.open) main.postAtTime({ look(app) }, TICK, SystemClock.uptimeMillis() + 350) }
     fun look(app: App) {
         if (app.line == Link.Line.Here && !hearing) replies.look(app.state, app.sending == null, SystemClock.elapsedRealtime())?.let {
-            if (may(app)) say(app, it.words, it.kind, it.listen && replies.spoken && app.store.listens)
+            if (may(app)) say(app, it.words, it.kind, it.listen && replies.spoken && app.store.listens, app.state?.text("lang").orEmpty().ifEmpty { "en" })
         }
         tick(app)
     }
@@ -74,21 +74,22 @@ object Talk {
     }
 
     /** Something of the app itself, such as "I could not hear that". */
-    fun note(app: App, words: String) { if (app.store.talk && app.visible && !hearing) say(app, words, Replies.Kind.Result) }
+    fun note(app: App, words: String, lang: String = app.store.tongue) { if (app.store.talk && app.visible && !hearing) say(app, Tongue.say(words, lang), Replies.Kind.Result, lang = lang) }
 
-    fun say(app: App, text: String, kind: Replies.Kind = Replies.Kind.Result, listens: Boolean = false) {
+    fun say(app: App, text: String, kind: Replies.Kind = Replies.Kind.Result, listens: Boolean = false, lang: String = app.state?.text("lang").orEmpty().ifEmpty { "en" }) {
         val sound = app.getSystemService(AudioManager::class.java)
         if (hearing) return
         if (sound.mode != AudioManager.MODE_NORMAL) return // a call
         voice(app) {
             val t = tts ?: return@voice
-            var words = Replies.speakable(text)
-            var tongue = Replies.language(words)
-            if (tongue != "en" && (tongue == null || t.isLanguageAvailable(Locale(tongue, "IN")) < TextToSpeech.LANG_AVAILABLE)) { words = "The answer is on the screen."; tongue = "en" }
-            if (tongue == "en") { if (!english(t, app.store.accent)) { trouble = "This phone has no English voice yet. Install one in the settings of Android, under text-to-speech."; return@voice } }
-            else t.language = Locale(tongue, "IN")
+            // Read in the language it is written in: an English voice makes noise of Tamil.
+            var tongue = Tongue.of(text, lang)
+            var words = Replies.speakable(text, tongue)
+            var lacks: String? = null
+            if (tongue != "en" && !other(t, tongue)) { lacks = Tongue.name(tongue)?.english ?: "such"; words = "The answer is on the screen."; tongue = "en" }
+            if (tongue == "en" && !english(t, app.store.accent)) { trouble = none("English"); return@voice }
             t.setSpeechRate(app.store.speed)
-            trouble = if (sound.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) "The media volume of this phone is at 0, so you cannot hear me." else null
+            trouble = if (sound.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) "The media volume of this phone is at 0, so you cannot hear me." else lacks?.let { none(it) }
             // "I am on it" may end before the result. Everything else gives way to what is newer.
             val behind = speaking && this.kind == Replies.Kind.Taken
             val id = "f${++count}"
@@ -139,15 +140,28 @@ object Talk {
         }
     }
 
-    /** The voice chosen in Android for this English, or a better one on the phone itself: no word has to leave it for this. */
+    private fun none(language: String) = "This phone has no $language voice yet. Install one in the settings of Android, under text-to-speech."
+    private fun other(t: TextToSpeech, code: String): Boolean {
+        val want = Locale.forLanguageTag(Tongue.tag(code)).let { if (t.isLanguageAvailable(it) >= TextToSpeech.LANG_AVAILABLE) it else Locale.forLanguageTag(code) }
+        if (t.isLanguageAvailable(want) < TextToSpeech.LANG_AVAILABLE) return false
+        t.language = want
+        here(t) { it.language == want.language }
+        return true
+    }
+    /** A voice on the phone itself, when there is one: no word has to leave it for this. */
+    private fun here(t: TextToSpeech, fits: (Locale) -> Boolean) {
+        if (t.voice?.isNetworkConnectionRequired == true) try {
+            t.voices.orEmpty().filter { fits(it.locale) && !it.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty() }.maxByOrNull { it.quality }?.let { t.voice = it }
+        } catch (_: RuntimeException) { } // some engines fail at this list
+    }
+
+    /** The voice chosen in Android for this English, or a better one on the phone itself. */
     private fun english(t: TextToSpeech, accent: String): Boolean {
         val place = listOf(accent, "US", "GB", "IN").firstOrNull { t.isLanguageAvailable(Locale("en", it)) >= TextToSpeech.LANG_COUNTRY_AVAILABLE }
         if (place == null && t.isLanguageAvailable(Locale.ENGLISH) < TextToSpeech.LANG_AVAILABLE) return false
         val want = if (place == null) Locale.ENGLISH else Locale("en", place)
         t.language = want
-        if (t.voice?.isNetworkConnectionRequired == true) try {
-            t.voices.orEmpty().filter { it.locale.language == want.language && it.locale.country == want.country && !it.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty() }.maxByOrNull { it.quality }?.let { t.voice = it }
-        } catch (_: RuntimeException) { } // some engines fail at this list
+        here(t) { it.language == want.language && it.country == want.country }
         return true
     }
 

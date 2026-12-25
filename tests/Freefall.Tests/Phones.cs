@@ -141,10 +141,22 @@ static class Phones
     /// what a PC would say: a task with steps, a question before "delete", an answer. "Remove this phone" does that.
     public static int Host(string relays, string? picture)
     {
-        var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "0.7.0", ["live"] = true, ["mode"] = "Drive", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
+        var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "0.8.0", ["live"] = true, ["mode"] = "Drive", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
         var gate = new Lock();
         var askedAt = 0L;
-        string Now() { lock (gate) { if (state["question"] is JsonObject q) q["left"] = Math.Max(0, 60 - (int)((Environment.TickCount64 - askedAt) / 1000)); return state.ToJsonString(); } }
+        string Now() { lock (gate) { if (state["question"] is JsonObject q) q["left"] = Math.Max(0, 60 - (int)((Environment.TickCount64 - askedAt) / 1000)); return Said(state).ToJsonString(); } }
+        // As the real one: its own words in the language of the request.
+        var tongue = "en";
+        JsonObject Said(JsonObject state)
+        {
+            var o = (JsonObject)state.DeepClone();
+            void Put(JsonNode? at, params string[] names) { if (at is JsonObject x) foreach (var n in names) if (x[n] is JsonValue v && v.TryGetValue(out string? t)) x[n] = Freefall.Core.Tongue.Put(t, tongue); }
+            o["lang"] = tongue;
+            o["news"] = (string?)o["line"] is not ("Done" or "Ready" or "Thinking" or "Working" or "Needs a look" or "Waiting for you" or "Stopped");
+            Put(o, "line", "asks"); Put(o["task"], "problem"); Put(o["question"], "ask", "why");
+            foreach (var part in (string[])["steps", "plan"]) if (o[part] is JsonArray all) foreach (var x in all) Put(x, "text");
+            return o;
+        }
         // It knows its phone after a restart, like the real one.
         const string known = "host-phone.json";
         using var host = new PhoneHost("TEST-PC", Now) { Keep = (d, s) => { File.WriteAllText(known, JsonSerializer.Serialize(d)); return KeyVault.Save($"phone-{d.Id}", Convert.ToBase64String(s)); } };
@@ -160,14 +172,14 @@ static class Phones
             stop = false;
             var me = Interlocked.Increment(ref turn); // a new request replaces the one that runs
             void If(Action<JsonObject> change) { if (me == turn) Set(change); }
-            bool Has(string w) => text.Contains(w, StringComparison.OrdinalIgnoreCase);
+            bool Has(params string[] w) => w.Any(x => text.Contains(x, StringComparison.OrdinalIgnoreCase));
             // What a real PC sends for a short command, a mistake, a question of the model and a plan
             void Over(bool landed, string line, string? problem = null, string? asks = null, string? says = null)
             {
                 If(s => { s["busy"] = false; s["line"] = line; s["task"] = new JsonObject { ["id"] = Guid.NewGuid().ToString("N"), ["title"] = text, ["ended"] = true, ["landed"] = landed, ["problem"] = problem }; s["steps"] = Steps((text, landed ? "done" : "failed")); s["answer"] = says; s["asks"] = asks; s.Remove("question"); s.Remove("plan"); });
                 Log($"over, landed {landed}");
             }
-            if (Has("volume")) { Over(true, "Volume 40 %"); return; }
+            if (Has("volume", "வால்யூம்", "आवाज")) { Over(true, "Volume 40%"); return; }
             if (Has("save")) { Over(false, "Needs a look", "There is no single “save” to click"); return; }
             if (Has("which")) { Over(false, "Waiting for you", asks: "Which Anna do you mean?"); return; }
             if (Has("tamil")) { Over(true, "Done", says: "காலை வணக்கம்"); return; }
@@ -188,7 +200,7 @@ static class Phones
             If(s => { s["line"] = "Working"; s["steps"] = Steps(("Open Chrome", "done"), ("Type 18 characters", "active")); });
             Thread.Sleep(1500);
             var ok = true;
-            if (text.Contains("delete", StringComparison.OrdinalIgnoreCase) || text.Contains("send", StringComparison.OrdinalIgnoreCase))
+            if (Has("delete", "send", "டெலிட்", "அனுப்பு"))
             {
                 while (answer.TryTake(out _)) { }
                 askedAt = Environment.TickCount64;
@@ -207,6 +219,7 @@ static class Phones
         }
         // A screen where something happens: the picture, a square that wanders, and a line for each step
         LiveView? view = null;
+        var lineWas = 0;
         var tick = 0;
         (PixelCanvas?, int, int) Screen(int edge, bool must)
         {
@@ -231,9 +244,10 @@ static class Phones
             Log($"wants {m.GetRawText()}");
             if (m.Text("t") == "live" && picture is not null)
             {
-                if (!m.GetProperty("on").GetBoolean()) { if (view is { } v) lock (trips) { trips.Sort(); Log($"live is over: {v.Pictures} pictures, {v.Bytes / 1024} KB, there and back in {(trips.Count > 0 ? trips[trips.Count / 2] : 0)} ms, 9 of 10 in {(trips.Count > 0 ? trips[trips.Count * 9 / 10] : 0)} ms"); trips.Clear(); } view?.Dispose(); view = null; return; }
+                if (!m.GetProperty("on").GetBoolean()) { if (view is { } v) lock (trips) { trips.Sort(); Log($"live is over: the first after {v.FirstSeen} ms, {v.LostOnes} lost, line {v.Speed / 1000} KB/s, {v.Pictures} pictures, {v.Bytes / 1024} KB, there and back in {(trips.Count > 0 ? trips[trips.Count / 2] : 0)} ms, 9 of 10 in {(trips.Count > 0 ? trips[trips.Count * 9 / 10] : 0)} ms"); trips.Clear(); } lineWas = view?.Speed ?? lineWas; view?.Dispose(); view = null; return; }
+                var soft = m.TryGetProperty("soft", out var so) && so.ValueKind == JsonValueKind.True;
                 var (edge, rate) = (m.GetProperty("edge").GetInt32(), m.GetProperty("rate").GetInt32() * 1000);
-                if (view is { Alive: true }) { view.Keep(edge, rate); if (m.GetProperty("whole").GetBoolean()) view.Again(); } else view = new LiveView(Screen, p => { sent[System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(p.AsSpan(1))] = Environment.TickCount64; host.Film(d, p); }, why => host.Post(d, new() { ["t"] = "noscreen", ["why"] = why }), edge, rate);
+                if (view is { Alive: true }) { view.Keep(edge, rate); if (m.GetProperty("whole").GetBoolean()) view.Again(); } else view = new LiveView(Screen, p => { sent[System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(p.AsSpan(1))] = Environment.TickCount64; host.Film(d, p); }, why => host.Post(d, new() { ["t"] = "noscreen", ["why"] = why }), edge, rate, soft, lineWas) { Lost = () => { Log("one got lost"); host.FilmLost(d); } };
                 return;
             }
             var text = m.Text("text");
@@ -241,7 +255,7 @@ static class Phones
             {
                 case "do" when text.Contains("remove this phone", StringComparison.OrdinalIgnoreCase): KeyVault.Delete($"phone-{d.Id}"); File.Delete(known); host.Remove(d); break;
                 case "do" when Now().Contains("\"question\":") && Freefall.Core.Quick.Parse(text, Freefall.Core.Around.Nothing with { Asking = true }) is [{ What: Freefall.Core.Do.Yes or Freefall.Core.Do.No } q]: answer.Add(q.What == Freefall.Core.Do.Yes); break;
-                case "do": _ = Task.Run(() => Play(text)); break;
+                case "do": tongue = m.TryGetProperty("lang", out var lang) ? lang.GetString()! : Freefall.Core.Tongue.Of(text, tongue); _ = Task.Run(() => Play(text)); break;
                 case "answer": answer.Add(m.GetProperty("yes").GetBoolean()); break;
                 case "stop": stop = true; answer.Add(false); break;
                 case "leave": KeyVault.Delete($"phone-{d.Id}"); File.Delete(known); host.Remove(d); break;
@@ -346,6 +360,13 @@ static class Phones
         r1.Post(topic, RandomNumberGenerator.GetBytes(5000));
         host.Picture(dev!, new byte[90_000]);
         Check("rubbish does no harm, and a picture arrives", CodePhone.Until(() => ph2.Pictures is [{ Length: 90_000 }]));
+        // The live picture goes over one relay; the one that loses it is left alone for a while
+        byte[] whole = [2, 0, 0, 0, 1, 0, 9, 0, 9, 0, 0, 0, 0, 1, 0, 0, .. new byte[3000]];
+        int Went(FakeRelay r) => r.Seen.Count(s => s.Topic != ph2.Out && s.Body.Length is > 3000 and < 3200);
+        host.Film(dev!, whole);
+        Check("a live picture takes the relay of the phone", CodePhone.Until(() => Went(r2) == 1) && Went(r1) == 0, $"{Went(r1)}, {Went(r2)}");
+        host.FilmLost(dev!); host.Film(dev!, whole);
+        Check("and the other one when it got lost there", CodePhone.Until(() => Went(r1) == 1) && Went(r2) == 1, $"{Went(r1)}, {Went(r2)}");
         Check("the relay saw no word of it", !r2.Seen.Concat(r1.Seen).Any(s => Encoding.Latin1.GetString(s.Body).Contains("Notepad") || Encoding.Latin1.GetString(s.Body).Contains("TEST-PC") || s.Topic.Contains("TEST")));
         r1.Dispose();
         ph2.Do("one relay is down");

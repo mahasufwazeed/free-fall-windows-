@@ -1,6 +1,7 @@
 package run.freefall.phone
 
 import android.content.Context
+import android.os.LocaleList
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -39,10 +40,17 @@ class Store(context: Context) {
             p.edit().putString("secret", Base64.encodeToString(c.iv + c.doFinal(v.secret), Base64.NO_WRAP)).putString("id", v.id).putString("name", v.name).putString("relays", v.relays).apply()
         }
 
-    /** What is spoken: a language tag, or "" for the phone's own. */
-    var language: String
-        get() = p.getString("language", null) ?: ""
-        set(v) = p.edit().putString("language", v).apply()
+    /** What the user speaks, up to three: "en", "ta". */
+    var languages: List<String>
+        get() = p.getString("languages", null)?.split(',')?.filter { Tongue.name(it) != null }?.takeIf { it.isNotEmpty() }
+            ?: (listOfNotNull(p.getString("language", null)?.takeIf { it.isNotEmpty() }?.let { Tongue.code(it) }) + Tongue.usual(LocaleList.getDefault().let { l -> List(l.size()) { l[it].toLanguageTag() } })).distinct().take(3)
+        set(v) = p.edit().putString("languages", v.joinToString(",")).apply()
+    /** The language spoken last. */
+    var tongue: String
+        get() = p.getString("tongue", null) ?: languages.first()
+        set(v) { if (v != tongue) p.edit().putString("tongue", v).apply() }
+    /** For the speech service, the last one first. */
+    val tags: List<String> get() = languages.sortedByDescending { it == tongue }.map { if (it == "en") "en-$accent" else Tongue.tag(it) }
     /** Freefall talks on this phone. */
     var talk: Boolean
         get() = p.getBoolean("talk", true)

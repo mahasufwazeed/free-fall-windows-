@@ -70,4 +70,13 @@ class ConversationTest {
         assertNull("too long", Pieces.read(packet(5, 1280, 720, 0) + 1))
         assertEquals(0, Pieces.read(packet(6, 1280, 720, 0))!!.parts.size)
     }
+
+    @Test fun aSentenceCanBeReadTwice() {
+        val s = Said(listOf(shortArrayOf(1), shortArrayOf(2)))
+        val got = java.util.Collections.synchronizedList(mutableListOf<Short>())
+        val reader = kotlin.concurrent.thread { var i = 0; while (true) got.add((s.piece(i++) ?: break)[0]) }
+        Thread.sleep(50); s.add(shortArrayOf(3)); Thread.sleep(50); s.end(); reader.join(2000)
+        assertEquals(listOf<Short>(1, 2, 3), got.toList())
+        assertEquals(listOf<Short>(1, 2, 3), generateSequence(0) { it + 1 }.map { s.piece(it) }.takeWhile { it != null }.map { it!![0] }.toList())
+    }
 }

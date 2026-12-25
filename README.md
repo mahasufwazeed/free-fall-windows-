@@ -4,7 +4,7 @@ Talk. It clicks. Hold a key, say what you want, and Freefall looks at your scree
 
 With [Freefall for Android](#from-your-phone) you can do the same from your phone, at home or on the way: see the screen of your PC live, talk with it, and hear the answers.
 
-This is a Windows desktop app for the open-source [Freefall](https://github.com/walidboulanouar/freefall) agent, which has its desktop app on the Mac. The agent itself (the "brain") is the original, unchanged, version 0.3.1; four small start files teach it Windows (`freefall_windows.py`, `freefall_windows_live.py`: the commands this app has, and the names Windows gives to buttons, fields, lists and tick boxes), long tasks (`freefall_windows_agent.py`) and to answer in English (`freefall_windows_english.py`). Everything you see and everything that touches Windows is new.
+This is a Windows desktop app for the open-source [Freefall](https://github.com/walidboulanouar/freefall) agent, which has its desktop app on the Mac. The agent itself (the "brain") is the original, unchanged, version 0.3.1; four small start files teach it Windows (`freefall_windows.py`, `freefall_windows_live.py`: the commands this app has, and the names Windows gives to buttons, fields, lists and tick boxes), long tasks (`freefall_windows_agent.py`) and to answer in your language (`freefall_windows_tongue.py`). Everything you see and everything that touches Windows is new.
 
 ## Install
 
@@ -38,9 +38,9 @@ Say on your phone what the PC should do, and it does it, in the same Wi-Fi or in
 
 **What it does**
 
-- **Talk or type**, in English or Tamil. "Open YouTube", "click Save" or a long task: everything you can ask for on the PC.
-- **Go live** (new in 1.1.0): you see the screen of the PC as it moves, and talk with it like on a call. Say something, watch it happen, hear the answer, say the next thing. The microphone stays ready, without a tap and without a beep.
-- **It talks to you** (new in 1.1.0), in English: the answer, what became of a request, each part of a long task, and its questions. After a question it listens for a few seconds, so you can just say "do it now" or "no".
+- **Talk or type**, in English, Tamil or another language, and change it from one sentence to the next (new in 1.2.0). "Open YouTube", "click Save" or a long task: everything you can ask for on the PC.
+- **Go live**: you see the screen of the PC as it moves, and talk with it like on a call. Say something, watch it happen, hear the answer, say the next thing. The microphone stays ready, without a tap and without a beep.
+- **It talks to you**, in the language you just spoke (new in 1.2.0): the answer, what became of a request, each part of a long task, and its questions. After a question it listens for a few seconds, so you can just say "do it now" or "no". There are 50 seconds to answer, and when only part of the answer was heard, it asks again.
 - **It asks you on the phone** before anything risky: **Do it now** or **No**. You have a minute. No answer means no. With the phone in your pocket the question comes as a notification.
 - **Stop** ends the task.
 
@@ -55,7 +55,9 @@ Say on your phone what the PC should do, and it does it, in the same Wi-Fi or in
 | Tap while it talks | It is quiet and listens. While it talks it does not hear you |
 | Two fingers, or tap twice on the picture | Closer. While the PC works, the picture then follows the pointer |
 
-The picture is about half a second behind. Only what changes on the screen is sent: at most 200 KB a second, and at most 60 KB (about 200 MB an hour) on mobile data. Password fields and password managers stay black. Whoever sits at the PC sees a note that your phone is looking, and *Show it the screen* in Settings > Phone switches it off. The live picture needs Freefall 0.7.0 on the PC; with 0.6.0 there is a new picture every few seconds.
+The picture is about half a second behind. Only what changes on the screen is sent: at most 200 KB a second, and at most 60 KB (about 200 MB an hour) on mobile data. Password fields and password managers stay black. Whoever sits at the PC sees a note that your phone is looking, and *Show it the screen* in Settings > Phone switches it off. On a slow connection it gets coarser instead of stopping (new in 1.2.0). The live picture needs Freefall 0.7.0 on the PC; answers in your language need 0.8.0.
+
+**Your languages**: in the settings of the app, under *I speak*, tick up to three. The app hears by itself which one it was. This needs Android 13; on an older phone you choose one with the button beside the microphone.
 
 **Its voice** is the one of your phone. In the settings of the app: only when you spoke, or also when you typed; Indian, American or British; slow or fast; and whether it may talk out loud while the app is closed (otherwise only with headphones). The loudspeaker at the top switches it off.
 
@@ -119,9 +121,12 @@ Clear commands need no model and no internet. Windows understands them on this P
 - **Hands free** (Settings > Voice, off at first): say "Freefall, next tab" without touching a key. The microphone stays open, and Windows listens for the name on this PC.
 - **Longer sentences** can be written down by Google or OpenAI instead of Windows (Settings > Voice). They understand more. They get nothing before you agree. Commands that Windows recognises stay on this PC; one it does not recognise counts as a sentence and goes to them.
 
-**It answers in English**
+**It answers in your language**
 
-You can speak and write to it in other languages, such as Tamil; what Freefall tells you is always in English. What it types for you is in the language you ask for.
+Ask in Tamil and the answer is in Tamil; ask in English and it is in English. That goes for what it shows and what it says, for its questions and for the parts of a long task, on the PC and on the phone, and it may change from one sentence to the next. Tamil in Latin letters ("indha window la enna iruku") is understood as Tamil. Hindi, Telugu, Malayalam, Kannada and others work the same way; a few short notes stay in English there. The buttons and the settings are in English.
+
+- **To hear it on the PC**, Windows needs a voice for the language. For Tamil: Windows Settings > Time & language > Speech > Add voices > Tamil. Without one, Freefall shows the answer and says once what is missing. Live has its own voice and speaks every language.
+- **To speak it on the PC**, use Live, or let Google or OpenAI write down what you say (Settings > Voice). The speech recognition of Windows has no Tamil.
 
 **Four ways to work**
 

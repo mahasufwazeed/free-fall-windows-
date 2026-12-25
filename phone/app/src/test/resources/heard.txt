@@ -1,0 +1,50 @@
+# Said by the phone's voices, and what Google's speech service on Android wrote down for each language it listened in at the same time.
+# language | said | tag = heard = how sure | ...    Left out: a language the service was too busy for.
+ta | வால்யூம் கொஞ்சம் குறை | en-IN = volume Konjam kurai = 0.84 | ta-IN = வால்யூம் கொஞ்சம் குறை = 0.61
+ta | அடுத்த பாட்டு போடு | en-IN = Aditya Pattu Podu = 0.81 | ta-IN = அடுத்த பாட்டு போடு = 0.69
+ta | நெக்ஸ்ட் சாங் பிளே பண்ணு | ta-IN = நெக்ஸ்ட் சாங் ப்ளே பண்ணு = 0.63 | en-IN = next song play Panna = 0.86
+ta | எனக்கு எத்தனை மெயில் வந்திருக்கு | ta-IN = எனக்கு எத்தனை மெயில் வந்திருக்கு = 0.64 | hi-IN = एनक्कू एथनाई मेल वंतु इरुक्कु = 0.82
+ta | டவுன்லோட்ஸ் ஃபோல்டர் ஓபன் பண்ணு | ta-IN = டவுன்லோட் போல்டர் ஓபன் பண்ணு = 0.69 | en-IN = download folder open = 0.89
+ta | வேண்டாம் | ta-IN = வேண்டாம் = 0.69 | en-IN = Vendum = 0.84
+ta | இப்பவே பண்ணு | en-IN =  = -1.00 | ta-IN = இப்பவே பண்ணு = 0.69
+ta | ரவிக்கு வாட்ஸ்அப்ல நாளைக்கு வரேன்னு மெசேஜ் அனுப்பு | ta-IN = எதுக்கு வாட்ஸ் அப்ல நாளைக்கு வரேன்னு மெசேஜ் அனுப்பு = 0.61 | en-IN = Ravi WhatsApp = 0.80
+ta | இந்த விண்டோவ மூடு | ta-IN = இந்த விண்டோவ மூடு = 0.67 | en-IN = in the window = 0.89
+ta | ஸ்க்ரீன்ஷாட் எடு | en-IN = screenshot = 0.89 | ta-IN = ஸ்க்ரீன் ஷாட் எடு = 0.68
+ta | இன்னைக்கு என்ன தேதி | ta-IN = இன்னைக்கு என்ன தேதி = 0.69 | en-IN = inaka Enna the = 0.84
+ta | கூகுள்ல பக்கத்துல இருக்கிற ஹோட்டல் தேடு | ta-IN = கூகுள்ல பக்கத்துல இருக்கிற ஹோட்டல் தேடு = 0.63 | hi-IN = गूगल पक्कठुला इरुकुरा होटल = 0.91
+ta | அந்த ஃபைல டெலிட் பண்ணிடு | ta-IN = அந்த பைலை டெலிட் பண்ணிடு = 0.68 | en-IN = and the file I delete pannidal = 0.86
+ta | பிரைட்னஸ் ஏத்து | en-IN = brightness 8 = 0.76 | ta-IN = பிரைட்னஸ் ஏத்து = 0.68
+ta | எக்செல்ல ஒரு புது ஷீட் கிரியேட் பண்ணு | ta-IN = என் செல்ல ஒரு புது சீட்டு கிரியேட் பண்ணு = 0.69 | en-IN = Action Replay sheet create Pannu = 0.79
+ta | ஆமா | ta-IN = ஆமா = 0.69 | en-IN = Amma = 0.74
+ta | சரி அப்புறம் யூடியூப் ஓபன் பண்ணி செய்தி போடு | en-IN = saryapuram YouTube Open funny seithi Podu = 0.84 | ta-IN = சரி அப்புறம் youtube ஓப்பன் பண்ணி செய்தி போடு = 0.64
+ta | என்னோட லேப்டாப் ஏன் மெதுவா இருக்கு | ta-IN = என்னோட லேட்டா ஏன் மெதுவா இருக்கு = 0.64 | en-IN = ennodu letter = 0.83
+ta | லைட் ஆஃப் பண்ணு | ta-IN = லைட் ஆஃப் பண்ணு = 0.69 | en-IN = light of Pannu = 0.86
+en | Turn the volume down a little | ta-IN =  = -1.00 | en-IN = turn the volume down = -1.00
+en | Open Chrome and show me my mail | ta-IN = ஓபன் க்ரோ மென் ஷோ மீ மை மீ = 0.57 | en-IN = Open Chrome and show me my mail = 0.89
+en | Take a screenshot | ta-IN = டேக் எ ஸ்க்ரீன் ஷாட் = 0.66 | en-IN = take a screenshot = 0.89
+en | Close this window | hi-IN = क्लोज थिस विंडो = 0.91 | en-IN = close this window = 0.89
+en | Do it now | en-IN = do it now = 0.89 | ta-IN = டு வித் நவ் = 0.48
+en | No, cancel | en-IN = no cancel = 0.89 | ta-IN = நோ கேன்சல் = 0.67
+en | Send a WhatsApp message to Ravi that I will come tomorrow | ta-IN = செண்ட் தி whatsapp மெசேஜ் டு ரவி தட் ஐ வில் கம் டுமாரோ = 0.65 | en-IN = send a WhatsApp message to Ravi that I will come tomorrow = 0.88
+en | Who are you | ta-IN = ஹூ ஆர் யூ = 0.69 | en-IN = who are you = 0.89
+en | Create a new sheet in Excel | ta-IN =  = -1.00 | en-IN = create a new sheet in Excel = 0.89
+en | Click save | ta-IN =  = -1.00 | en-IN = quick save = 0.80
+en | Search for hotels near me | en-IN = search for hotels near me = 0.89 | ta-IN =  = -1.00
+en | Why is my laptop slow | en-IN = why is my laptop slow = 0.86 | ta-IN = வாய்ஸ் மை வாட்ஸப் லவ் = 0.54
+en | Delete that file | ta-IN =  = -1.00 | en-IN = Doli that fire = 0.75
+en | Yes | en-IN = yes = 0.82 | ta-IN = எஸ் = 0.69
+en | Scroll down | en-IN =  = -1.00 | ta-IN = ப்ரோக்ராம் = 0.51
+en | How many emails did I get today | ta-IN =  = -1.00 | en-IN = how many emails did I get today = 0.89
+en | Brightness up | en-IN =  = -1.00 | ta-IN = பிரைட் நிசார் = 0.50
+en | Open the downloads folder | ta-IN = ஓப்பன் தி டவுன்லோட் ஸ்போர்ட்தா = 0.61 | en-IN = open the download folder = 0.89
+en | Pause the music | en-IN = pause the music = 0.89 | ta-IN = போஸ்ட் மியூசிக் = 0.58
+hi | क्रोम खोलो और मेरे मेल दिखाओ | ta-IN =  = -1.00 | hi-IN = क्रोम खोलो और मेरे मेल दिखाओ = 0.91
+hi | आवाज़ थोड़ी कम करो | ta-IN = ஆபாச சூரி கம்கரோ = 0.54 | hi-IN = आवाज थोड़ी कम करो = 0.91
+hi | अगला गाना चलाओ | hi-IN = अगला गाना चलाओ = 0.91 | en-IN = Agla gana chalao = 0.89
+hi | मुझे कितने ईमेल आए हैं | hi-IN = मुझे कितने ईमेल आए हैं = 0.80 | en-IN = mujhe kitne email Aaye Hain = 0.86
+hi | आज कौन सी तारीख है | en-IN = Aaj Kaun si tarikh hai = 0.89 | hi-IN = आज कौन सी तारीख है = 0.91
+hi | रवि को व्हाट्सएप पर मैसेज भेजो | ta-IN = ரவிக்கு whatsapp மெசேஜ் வேண்டும் = 0.51 | hi-IN = रवि को व्हाट्सएप पर मैसेज भेजो = 0.91
+es | Abre el bloc de notas | es-ES = abre el Bloc de notas = 0.92 | en-IN =  = -1.00
+es | Cierra esta ventana | es-ES = cierra esta ventana = 0.96 | en-IN = here I stabantana = 0.75
+fr | Ouvre le navigateur et montre mes messages | fr-FR = ouvre le navigateur et montre mes messages = 0.93 | en-IN = navigate = 0.72
+kn | ನೋಟ್‌ಪ್ಯಾಡ್ ತೆರೆಯಿರಿ | ta-IN = நோட் பேட் தெரியுது = 0.49 | kn-IN = ನೋಟ್ ಪ್ಯಾಡ್ ತೆರೆಯಿರಿ = 0.68

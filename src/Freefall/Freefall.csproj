@@ -10,8 +10,8 @@
     <RootNamespace>Freefall</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\freefall.ico</ApplicationIcon>
-    <Version>0.7.0</Version>
-    <FileVersion>0.7.0.0</FileVersion>
+    <Version>0.8.0</Version>
+    <FileVersion>0.8.0.0</FileVersion>
     <Product>Freefall for Windows</Product>
     <AssemblyTitle>Freefall</AssemblyTitle>
     <Description>Talk. It clicks. Freefall for Windows.</Description>
@@ -27,9 +27,10 @@
     <NoWarn>$(NoWarn);CA1416;SYSLIB1054</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="..\..\phone\app\src\main\assets\tongues.txt" LogicalName="tongues.txt" />
     <Resource Include="Assets\*.png" />
     <Resource Include="Assets\*.ico" />
   </ItemGroup>
-  <ItemGroup><Content Include="freefall_windows.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="freefall_windows_english.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="freefall_windows_live.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="freefall_windows_agent.py" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup><Content Include="freefall_windows.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="freefall_windows_tongue.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="freefall_windows_live.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="freefall_windows_agent.py" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="Freefall.Tests" /></ItemGroup>
 </Project>

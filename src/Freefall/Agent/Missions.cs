@@ -51,7 +51,7 @@ public sealed partial class AppState
     void ISessionHost.Mission(Unfinished m, string note) => On(() =>
     {
         if (Task is not { Ended: null } t || (_run is null ? t.Title != m.Goal : !_run.AtModel)) return; // replaced or stopped here meanwhile
-        List<(string, string)> rows = [.. m.Steps.Select(s => (s.Text, s.State))];
+        List<(string, string)> rows = [.. m.Steps.Select(s => (s.Shown, s.State))];
         if (_run is { AtModel: true } r)
         {
             (m.Workflow, m.Then) = (r.Name, [.. r.Rest]);
@@ -62,7 +62,7 @@ public sealed partial class AppState
         {
             case "working":
                 Unfinished.Put(m);
-                if (note.Length > 0) Say(Status.Thinking, Notice.Fit(note));
+                if (note.Length > 0) Say(Status.Thinking, Fit(note));
                 return;
             case "done":
                 Unfinished.Drop(m);
@@ -197,13 +197,14 @@ public sealed partial class AppState
     /// A short answer from Freefall itself. A task that runs is left alone.
     void Reply(string full, string? brief = null)
     {
-        if (Task is { Ended: null }) { Say(Status, Notice.Fit(brief ?? full), 3); return; }
+        if (Task is { Ended: null }) { Say(Status, Fit(brief ?? full), 3); return; }
+        (full, brief) = (T(full), T(brief ?? full));
         (Trouble, Task) = (null, null);
         Steps.Clear();
         ClearPlan();
         Question = null;
         Answer = full;
-        Say(Status.Done, Notice.Fit(brief ?? full), 3.5);
+        Say(Status.Done, Notice.Fit(brief), 3.5);
         if (full.Contains('\n') || Notice.Fit(full) != full) AnswerWanted?.Invoke();
         if (S.SpeakReplies) SayAloud(full);
     }
@@ -234,7 +235,7 @@ public sealed partial class AppState
         var answer = _directAnswer = new(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
         _asked = null;
         Say(Status.Waiting, null);
-        Confirming = new(id, ask, why, Math.Clamp(Math.Max(S.Countdown, 15), 1, 60), DateTime.UtcNow);
+        Confirming = new(id, T(ask), T(why), Math.Clamp(Math.Max(S.Countdown, 15), 1, 60), DateTime.UtcNow);
         while (!answer.Task.IsCompleted && Confirming?.Id == id) await System.Threading.Tasks.Task.Delay(25);
         return answer.Task.IsCompleted && answer.Task.Result;
     }

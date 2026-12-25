@@ -3,7 +3,7 @@
 // line and answers with one line of JSON. No network, no files.
 //
 //   listen <culture or -> <base64 of 16-bit mono 24 kHz PCM>
-//   say <rate -10..10> <base64 voice or -> <base64 text>
+//   say <rate -10..10> <base64 voice or -> <base64 text> [language, en-GB]    answers "novoice" when Windows has none for it
 //   stop
 //   info
 // Commands ("volume up", "open Notepad", "click Save") are listened for while the user is still talking:
@@ -27,12 +27,14 @@ using System.Threading.Tasks;
 
 [assembly: AssemblyTitle("Freefall speech helper")]
 [assembly: AssemblyProduct("Freefall for Windows")]
-[assembly: AssemblyVersion("0.7.0.0")]
+[assembly: AssemblyVersion("0.8.0.0")]
 
 static class FreefallSpeech
 {
     static readonly object Out = new object();
     static SpeechSynthesizer voice;
+    static string usual;
+    static void Quiet() { if (voice != null) voice.SpeakAsyncCancelAll(); Modern.Stop(); }
 
     static string Q(string s)
     {
@@ -376,12 +378,24 @@ static class FreefallSpeech
                             {
                                 voice = new SpeechSynthesizer();
                                 voice.SetOutputToDefaultAudioDevice();
+                                usual = voice.Voice == null ? null : voice.Voice.Name;
                                 voice.SpeakCompleted += (s, e) => Say("{\"kind\":\"said\"}");
                             }
-                            voice.SpeakAsyncCancelAll();
-                            voice.Rate = Math.Max(-10, Math.Min(10, int.Parse(a[1], CultureInfo.InvariantCulture)));
-                            if (a[2] != "-") try { voice.SelectVoice(Text(a[2])); } catch (ArgumentException) { }
-                            voice.SpeakAsync(Text(a[3]));
+                            Quiet();
+                            var rate = Math.Max(-10, Math.Min(10, int.Parse(a[1], CultureInfo.InvariantCulture)));
+                            var chosen = a[2] == "-" ? null : Text(a[2]);
+                            var tongue = (a.Length > 4 ? a[4] : "en").Split('-')[0].ToLowerInvariant();
+                            var fits = voice.GetInstalledVoices().Where(v => v.Enabled && v.VoiceInfo.Culture.TwoLetterISOLanguageName == tongue).Select(v => v.VoiceInfo.Name).ToList();
+                            if (tongue == "en" || fits.Count > 0)
+                            {
+                                voice.Rate = rate;
+                                // The user's voice when it speaks this language, else one that does.
+                                var name = chosen != null && (tongue == "en" || fits.Contains(chosen)) ? chosen : tongue == "en" ? null : fits[0];
+                                try { if (name != null) voice.SelectVoice(name); else if (usual != null) voice.SelectVoice(usual); } catch (ArgumentException) { }
+                                voice.SpeakAsync(Text(a[3]));
+                            }
+                            // The voices one adds in the Windows settings, Tamil and Hindi among them, are not in that list.
+                            else if (!Modern.Say(tongue, Text(a[3]), rate, () => Say("{\"kind\":\"said\"}"))) Say("{\"kind\":\"novoice\",\"tongue\":" + Q(tongue) + "}");
                             break;
                         case "words":
                             words = Text(a[1]).Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split('\t')).Where(l => l.Length == 2 && l[1].Trim().Length > 0).Select(l => new KeyValuePair<string, string>(l[0], l[1].Trim())).Distinct().ToList();
@@ -400,7 +414,7 @@ static class FreefallSpeech
                         case "answer": Answer(a[1] == "on"); break;
                         case "apcm": if (answers != null) { var pcm = Convert.FromBase64String(a[1]); foreach (var e in answers) e.Add(pcm); } break;
                         case "hpcm": if (hands != null) { var pcm = Convert.FromBase64String(a[1]); foreach (var e in hands) e.Add(pcm); InRoom(pcm); } break;
-                        case "stop": if (voice != null) voice.SpeakAsyncCancelAll(); break;
+                        case "stop": Quiet(); break;
                         case "info":
                             using (var s = new SpeechSynthesizer())
                                 Say("{\"kind\":\"info\",\"voices\":[" + string.Join(",", s.GetInstalledVoices().Where(v => v.Enabled).Select(v => Q(v.VoiceInfo.Name)))
@@ -412,6 +426,60 @@ static class FreefallSpeech
             }
         }
         return 0;
+    }
+}
+
+/// The voices of Windows itself (Settings > Time & language > Speech). They are only reached through Windows' newer
+/// interface, by name: so nothing extra has to be installed or linked, and where it is missing there simply is no voice.
+static class Modern
+{
+    static System.Media.SoundPlayer player;
+    static int turn;
+
+    public static void Stop() { Interlocked.Increment(ref turn); var p = player; if (p != null) p.Stop(); }
+
+    public static bool Say(string tongue, string text, int rate, Action said)
+    {
+        try
+        {
+            var type = Type.GetType("Windows.Media.SpeechSynthesis.SpeechSynthesizer, Windows.Media, ContentType=WindowsRuntime");
+            if (type == null) return false;
+            object fits = null;
+            foreach (var v in (System.Collections.IEnumerable)type.GetProperty("AllVoices", BindingFlags.Public | BindingFlags.Static).GetValue(null))
+                if (((string)v.GetType().GetProperty("Language").GetValue(v)).Split('-')[0].ToLowerInvariant() == tongue) { fits = v; break; }
+            if (fits == null) return false;
+            var mine = Interlocked.Increment(ref turn);
+            Task.Run(() =>
+            {
+                try
+                {
+                    var wav = Spoken(type, fits, text, rate);
+                    if (mine != Volatile.Read(ref turn)) return;
+                    using (var p = player = new System.Media.SoundPlayer(new MemoryStream(wav))) p.PlaySync();
+                    if (mine == Volatile.Read(ref turn)) said();
+                }
+                catch (Exception) { said(); }
+            });
+            return true;
+        }
+        catch (Exception) { return false; }
+    }
+
+    /// The text as a WAV file.
+    public static byte[] Spoken(Type type, object voice, string text, int rate)
+    {
+        var s = Activator.CreateInstance(type);
+        type.GetProperty("Voice").SetValue(s, voice);
+        try { var o = type.GetProperty("Options").GetValue(s); o.GetType().GetProperty("SpeakingRate").SetValue(o, Math.Pow(1.1, rate)); } catch (Exception) { }
+        var op = type.GetMethod("SynthesizeTextToStreamAsync").Invoke(s, new object[] { text });
+        var result = type.Assembly.GetType("Windows.Media.SpeechSynthesis.SpeechSynthesisStream") ?? Type.GetType("Windows.Media.SpeechSynthesis.SpeechSynthesisStream, Windows.Media, ContentType=WindowsRuntime");
+        var ext = Assembly.Load("System.Runtime.WindowsRuntime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089");
+        var asTask = ext.GetType("System.WindowsRuntimeSystemExtensions").GetMethods().First(m => m.Name == "AsTask" && m.IsGenericMethodDefinition && m.GetGenericArguments().Length == 1 && m.GetParameters().Length == 1);
+        var task = (Task)asTask.MakeGenericMethod(result).Invoke(null, new[] { op });
+        if (!task.Wait(15000)) throw new TimeoutException();
+        var stream = task.GetType().GetProperty("Result").GetValue(task);
+        var plain = (Stream)ext.GetType("System.IO.WindowsRuntimeStreamExtensions").GetMethods().First(m => m.Name == "AsStreamForRead" && m.GetParameters().Length == 1).Invoke(null, new[] { stream });
+        using (var o = new MemoryStream()) { plain.CopyTo(o); return o.ToArray(); }
     }
 }
 

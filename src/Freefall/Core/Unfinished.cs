@@ -8,6 +8,9 @@ namespace Freefall.Core;
 public sealed class PlanStep
 {
     public string Text { get; set; } = "";
+    /// The same in the user's language, when that is another one.
+    public string Say { get; set; } = "";
+    [JsonIgnore] public string Shown => Say.Length > 0 ? Say : Text;
     public string Until { get; set; } = "";
     public string State { get; set; } = "waiting";
     public string Result { get; set; } = "";

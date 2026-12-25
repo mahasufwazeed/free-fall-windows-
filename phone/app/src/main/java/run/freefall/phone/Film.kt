@@ -3,6 +3,8 @@ package run.freefall.phone
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -49,8 +51,14 @@ class Film {
     private var last = -1L
     private var missedAt = -2_000_000_000L
     @Volatile private var turn = 0
+    private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
     var image by mutableStateOf<ImageBitmap?>(null)
         private set
+    /** The picture is from the last time the user looked. Better than nothing until the new one is here, but it has to say so. */
+    var old by mutableStateOf(false)
+        private set
+    /** What is on the screen is what the PC shows. */
+    val now get() = image != null && !old
     /** Counts up with every change, so that the picture is drawn again. */
     var drawn by mutableIntStateOf(0)
         private set
@@ -79,7 +87,13 @@ class Film {
             if (f.whole) missedAt = -2_000_000_000L
             val to = if (f.whole && (bitmap?.width != f.w || bitmap?.height != f.h)) Bitmap.createBitmap(f.w, f.h, Bitmap.Config.ARGB_8888).also { bitmap = it; image = it.asImageBitmap() } else bitmap!!
             val c = Canvas(to)
-            f.parts.forEachIndexed { i, q -> c.drawBitmap(pictures[i], q.x.toFloat(), q.y.toFloat(), null); pictures[i].recycle() }
+            f.parts.forEachIndexed { i, q ->
+                // On a slow line the PC sends some of them smaller, and in full size a moment later.
+                if (pictures[i].width == q.w && pictures[i].height == q.h) c.drawBitmap(pictures[i], q.x.toFloat(), q.y.toFloat(), null)
+                else c.drawBitmap(pictures[i], null, Rect(q.x, q.y, q.x + q.w, q.y + q.h), smooth)
+                pictures[i].recycle()
+            }
+            if (f.whole) old = false
             pointer = if (f.x == 0xFFFF || f.y == 0xFFFF) null else Offset(f.x.toFloat(), f.y.toFloat())
             drawn++
             newsAt = System.nanoTime()
@@ -90,7 +104,9 @@ class Film {
     fun show(jpeg: ByteArray) {
         val mine = turn
         val b = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return
-        main.post { if (mine == turn) { bitmap = b; image = b.asImageBitmap(); pointer = null; drawn++; newsAt = System.nanoTime() } }
+        main.post { if (mine == turn) { bitmap = b; image = b.asImageBitmap(); old = false; pointer = null; drawn++; newsAt = System.nanoTime() } }
     }
-    fun end() { turn++; last = -1; bitmap = null; image = null; pointer = null }
+    /** The user looks away. The last picture stays for a moment, in case they come back. */
+    fun rest() { turn++; last = -1; missedAt = -2_000_000_000L; pointer = null; old = image != null }
+    fun end() { rest(); bitmap = null; image = null; old = false }
 }

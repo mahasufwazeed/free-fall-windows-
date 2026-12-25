@@ -21,9 +21,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.IOException
-import java.util.Locale
-import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
+import kotlin.concurrent.withLock
 import kotlin.math.sqrt
 
 /** Where a sentence begins and ends in 20 ms pieces of sound. Knows nothing of words. */
@@ -71,24 +71,44 @@ class Sentence {
     fun reset() { on = false; loud.fill(false); quiet = 0; length = 0; level = 0f }
 }
 
+/** One sentence while it is being said. It can be read again from the beginning: the speech service does not always answer the first time. */
+class Said(before: Collection<ShortArray>) {
+    private val pieces = ArrayList(before)
+    private var over = false
+    private val lock = ReentrantLock()
+    private val more = lock.newCondition()
+    fun add(p: ShortArray) = lock.withLock { pieces.add(p); more.signalAll() }
+    fun end() = lock.withLock { over = true; more.signalAll() }
+    /** Waits for piece `i`. Null: the sentence is over. */
+    val whole get() = lock.withLock { over }
+    fun piece(i: Int): ShortArray? = lock.withLock { while (i >= pieces.size && !over) more.await(); pieces.getOrNull(i) }
+}
+
 /**
  * Listens for as long as the user wants. Only when somebody talks does that sentence go to the phone's speech service,
  * from the word before it began. Silence stays here, and there is no beep every few seconds.
+ *
+ * Who speaks two languages is listened to in both at the same time: the one that makes sense counts (Tongue.pick). The
+ * service takes two at once; a third gets the recording afterwards, unless one of the two surely fits.
  */
 @RequiresApi(33)
 class Ear(private val context: Context, private val told: Told) {
     interface Told {
         fun words(now: String)
-        fun said(text: String, sure: Boolean)
+        fun said(text: String, sure: Boolean, lang: String)
         /** Somebody talked, and it could not be written down. `fatal`: this phone cannot do it this way. */
         fun not(why: Int, fatal: Boolean)
+        /** The speech service does not have this language. */
+        fun lacks(tag: String)
     }
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var run = 0
-    private var speech: SpeechRecognizer? = null
+    @Volatile private var wrap = false
+    /** One for each language, and used again: right after one is thrown away the service refuses the next one. */
+    private val services = mutableMapOf<String, SpeechRecognizer>()
+    @Volatile private var turn: Turn? = null
     private var worked = false
     private var failed = 0
-    private var turns = 0
     var on by mutableStateOf(false)
         private set
     var level by mutableFloatStateOf(0f)
@@ -97,89 +117,145 @@ class Ear(private val context: Context, private val told: Told) {
     var busy by mutableStateOf(false)
         private set
 
+    /** `once`: one sentence, then the microphone closes. */
     @SuppressLint("MissingPermission")
-    fun start(language: String) {
+    fun start(languages: List<String>, once: Boolean = false) {
         if (on) return
         on = true
+        wrap = false
         val mine = ++run
-        val pieces = LinkedBlockingQueue<ShortArray>()
         thread(name = "ear", isDaemon = true) {
             val rec = try { AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, RATE) } catch (_: RuntimeException) { null }
             if (rec?.state != AudioRecord.STATE_INITIALIZED) { rec?.release(); main.post { if (run == mine) { stop(); told.not(SpeechRecognizer.ERROR_AUDIO, false) } }; return@thread }
+            var to: Said? = null
+            var began = false
             try {
                 rec.startRecording()
                 val s = Sentence()
                 val before = ArrayDeque<ShortArray>()
-                var to: LinkedBlockingQueue<ShortArray>? = null
-                while (run == mine) {
+                while (run == mine && !wrap) {
                     val piece = ShortArray(RATE / 50)
                     val n = rec.read(piece, 0, piece.size)
                     if (n <= 0) { main.post { if (run == mine) { stop(); told.not(SpeechRecognizer.ERROR_AUDIO, false) } }; break }
                     val now = s.hear(piece, n)
                     val l = s.level
                     main.post { if (run == mine) level = l }
-                    if (to == null) { before.addLast(piece); if (before.size > 40) before.removeFirst() } else to.put(piece)
-                    if (now == Sentence.Now.Begins) { val q = LinkedBlockingQueue<ShortArray>(before); before.clear(); to = q; main.post { if (run == mine) write(q, language, mine) } }
-                    if (now == Sentence.Now.Ends) { to?.put(END); to = null }
+                    val open = to
+                    if (open == null) { before.addLast(piece); if (before.size > 40) before.removeFirst() } else open.add(piece)
+                    if (now == Sentence.Now.Begins) { val q = Said(before); before.clear(); to = q; began = true; main.post { if (run == mine) write(q, languages) } }
+                    if (now == Sentence.Now.Ends) { to?.end(); to = null; if (once) break }
                 }
-                to?.put(END)
-            } catch (e: RuntimeException) { Log.w("Freefall", "ear", e) } finally { try { rec.stop() } catch (_: RuntimeException) { }; rec.release() }
+            } catch (e: RuntimeException) { Log.w("Freefall", "ear", e) } finally { to?.end(); try { rec.stop() } catch (_: RuntimeException) { }; rec.release() }
+            main.post { if (run == mine) { level = 0f; if (wrap && !began) { stop(); told.not(SpeechRecognizer.ERROR_SPEECH_TIMEOUT, false) } } }
         }
     }
-    fun stop() { run++; on = false; level = 0f; busy = false; speech?.destroy(); speech = null }
+    /** The user is done talking: what was said until now is the sentence. */
+    fun finish() { wrap = true }
+    fun stop() {
+        run++; on = false; level = 0f; busy = false
+        if (turn != null) { turn = null; services.values.forEach { it.cancel() } }
+    }
+    /** For good. */
+    fun close() { stop(); services.values.forEach { it.destroy() }; services.clear() }
 
-    private fun write(from: LinkedBlockingQueue<ShortArray>, language: String, mine: Int) {
-        if (busy) { speech?.destroy(); told.words("") } // the sentence before is not written down yet, and the newer one counts
-        val turn = ++turns
+    private fun write(from: Said, languages: List<String>) {
+        if (turn != null) { services.values.forEach { it.cancel() }; told.words("") } // the sentence before is not written down yet, and the newer one counts
         busy = true
-        val (read, out) = ParcelFileDescriptor.createPipe()
-        thread(name = "ear out", isDaemon = true) {
-            try {
-                ParcelFileDescriptor.AutoCloseOutputStream(out).use { o ->
-                    while (run == mine) {
-                        val p = from.take()
-                        if (p === END) break
-                        val b = ByteArray(p.size * 2)
-                        for (i in p.indices) { b[2 * i] = p[i].toByte(); b[2 * i + 1] = (p[i].toInt() shr 8).toByte() }
-                        o.write(b)
-                    }
-                }
-            } catch (_: IOException) { } // the service heard enough
-        }
-        speech?.destroy()
-        speech = SpeechRecognizer.createSpeechRecognizer(context).also {
-            it.setRecognitionListener(Written(mine, turn))
-            it.startListening(Voice.wish(language).apply {
-                putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, read)
-                putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
-                putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
-                putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, RATE)
-            })
-        }
-        main.postDelayed({ try { read.close() } catch (_: IOException) { } }, 2000) // the service has its own copy
-        main.postDelayed({ if (run == mine && busy && turn == turns) { busy = false; speech?.destroy(); speech = null; miss(SpeechRecognizer.ERROR_SPEECH_TIMEOUT) } }, 28_000)
+        val t = Turn(from, languages)
+        turn = t // first this: the threads that carry the sound look whether it is still their turn
+        t.begin()
     }
     private fun miss(e: Int) { if (!worked) failed++; told.not(e, !worked && failed >= 3) }
 
-    private inner class Written(val mine: Int, val turn: Int) : RecognitionListener {
-        private val now get() = run == mine && turn == turns
-        private var had = ""
-        private fun first(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-        override fun onPartialResults(b: Bundle?) { if (now) first(b).takeIf { it.isNotBlank() }?.let { had = it; told.words(it) } }
-        override fun onResults(b: Bundle?) {
-            if (!now) return
-            busy = false
-            val text = first(b).ifBlank { had }
-            val sure = b?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull() ?: -1f
-            if (text.isBlank()) { miss(SpeechRecognizer.ERROR_NO_MATCH); return }
-            worked = true
-            told.said(Replies.heard(text), sure <= 0f || sure >= 0.4f)
+    /** One sentence, and what each language makes of it. */
+    private inner class Turn(val from: Said, languages: List<String>) {
+        private val all = languages.take(2).map { One(this, it) }.toMutableList()
+        private val rest = ArrayDeque(languages.drop(2))
+        private var firstAt = 0L
+        val now get() = turn === this
+        fun begin() { all.toList().forEach { it.begin() }; main.postDelayed({ if (now) decide() }, 28_000) }
+        private fun heard() = all.map { Heard(it.tag, it.had, it.sure) }
+        fun words() { Tongue.pick(heard())?.let { told.words(it.best.text) } }
+        fun ended() {
+            if (all.all { it.over }) decide()
+            else if (firstAt == 0L) { firstAt = 1; wait(0) }
         }
+        /** One language is ready. The other gets a moment more, counted from the end of the sentence. */
+        private fun wait(ms: Int) { if (now && all.any { !it.over }) if (ms >= 1500 && all.any { it.over && it.had.isNotBlank() }) decide() else main.postDelayed({ wait(if (from.whole) ms + 100 else 0) }, 100) }
+        private fun decide() {
+            if (!now) return
+            val it = Tongue.pick(heard())
+            if (rest.isNotEmpty() && it?.settled != true) { all.forEach { x -> x.over = true }; firstAt = 0; all += One(this, rest.removeFirst()).also { x -> x.begin() }; return }
+            if (all.any { x -> !x.over }) services.values.forEach { x -> x.cancel() }
+            turn = null
+            busy = false
+            if (it == null) {
+                val errors = all.map { x -> x.error }
+                miss(errors.firstOrNull { e -> e in PASSING } ?: errors.firstOrNull { e -> e !in LACKS && e != 0 } ?: errors.firstOrNull { e -> e != 0 } ?: SpeechRecognizer.ERROR_NO_MATCH)
+                return
+            }
+            worked = true
+            told.said(Replies.heard(it.best.text), it.sure, Tongue.spoken(it.best))
+        }
+    }
+
+    /** One language listens to one sentence. */
+    private inner class One(val turn: Turn, val tag: String) : RecognitionListener {
+        var had = ""
+        var sure = -1f
+        var error = 0
+        @Volatile var over = false
+        private var again = false
+        private val now get() = turn.now && !over
+
+        fun begin() {
+            val (read, out) = ParcelFileDescriptor.createPipe()
+            thread(name = "ear out", isDaemon = true) {
+                try {
+                    ParcelFileDescriptor.AutoCloseOutputStream(out).use { o ->
+                        var i = 0
+                        while (now) {
+                            val p = turn.from.piece(i++) ?: break
+                            val b = ByteArray(p.size * 2)
+                            for (k in p.indices) { b[2 * k] = p[k].toByte(); b[2 * k + 1] = (p[k].toInt() shr 8).toByte() }
+                            o.write(b)
+                        }
+                    }
+                } catch (_: IOException) { } // the service heard enough
+            }
+            services.getOrPut(tag) { SpeechRecognizer.createSpeechRecognizer(context) }.let {
+                it.setRecognitionListener(this)
+                it.startListening(Voice.wish(tag).apply {
+                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, read)
+                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, RATE)
+                })
+            }
+            main.postDelayed({ try { read.close() } catch (_: IOException) { } }, 2000) // the service has its own copy
+        }
+        /** How sure the service is often stands only beside the last words on the way, not beside the result. */
+        private fun take(b: Bundle?) {
+            b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { had = it } ?: return
+            b.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull()?.takeIf { it > 0f }?.let { sure = it }
+        }
+        override fun onPartialResults(b: Bundle?) { if (now) { take(b); turn.words() } }
+        override fun onResults(b: Bundle?) { if (now) { take(b); over = true; if (had.isBlank()) error = SpeechRecognizer.ERROR_NO_MATCH; turn.ended() } }
         override fun onError(e: Int) {
             if (!now) return
-            busy = false
-            Log.i("Freefall", "ear: $e")
-            if (had.isNotBlank()) { worked = true; told.said(Replies.heard(had), false) } else miss(e)
+            Log.i("Freefall", "ear: $tag $e")
+            if (had.isBlank() && !again && (e in PASSING || e in LACKS)) {
+                again = true
+                services.remove(tag)?.destroy()
+                main.postDelayed({ if (now) begin() }, 350)
+                return
+            }
+            over = true
+            error = e
+            if (e in LACKS) told.lacks(tag)
+            // What was heard until then may be only half of it.
+            if (had.isNotBlank() && e in PASSING) sure = 0.1f
+            turn.ended()
         }
         override fun onRmsChanged(db: Float) {}
         override fun onReadyForSpeech(b: Bundle?) {}
@@ -191,6 +267,9 @@ class Ear(private val context: Context, private val told: Told) {
 
     companion object {
         private const val RATE = 16_000
-        private val END = ShortArray(0)
+        /** The service was not ready, or its line broke. The sentence itself is fine. */
+        val PASSING = listOf(SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_SERVER, SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_RECOGNIZER_BUSY, 10, 11)
+        /** Not this language. Sometimes it says so by mistake, so it is asked twice. */
+        val LACKS = listOf(12, 13)
     }
 }
