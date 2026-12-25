@@ -43,9 +43,29 @@ class Store(context: Context) {
     var language: String
         get() = p.getString("language", null) ?: ""
         set(v) = p.edit().putString("language", v).apply()
-    var aloud: Boolean
-        get() = p.getBoolean("aloud", false)
-        set(v) = p.edit().putBoolean("aloud", v).apply()
+    /** Freefall talks on this phone. */
+    var talk: Boolean
+        get() = p.getBoolean("talk", true)
+        set(v) = p.edit().putBoolean("talk", v).apply()
+    /** Also to what was typed. */
+    var talkTyped: Boolean
+        get() = p.getBoolean("talkTyped", true)
+        set(v) = p.edit().putBoolean("talkTyped", v).apply()
+    /** Also out loud when the app is not on the screen. With headphones it always does. */
+    var talkAway: Boolean
+        get() = p.getBoolean("talkAway", false)
+        set(v) = p.edit().putBoolean("talkAway", v).apply()
+    /** Opens the microphone after a question. */
+    var listens: Boolean
+        get() = p.getBoolean("listens", true)
+        set(v) = p.edit().putBoolean("listens", v).apply()
+    /** The English of the voice: a country. */
+    var accent: String
+        get() = p.getString("accent", null) ?: "IN"
+        set(v) = p.edit().putString("accent", v).apply()
+    var speed: Float
+        get() = p.getFloat("speed", 1f)
+        set(v) = p.edit().putFloat("speed", v).apply()
     var recent: List<String>
         get() = try { JSONArray(p.getString("recent", "[]")).let { a -> List(a.length()) { a.getString(it) } } } catch (_: org.json.JSONException) { emptyList() }
         set(v) = p.edit().putString("recent", JSONArray(v.distinct().take(6)).toString()).apply()

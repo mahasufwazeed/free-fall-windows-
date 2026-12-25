@@ -28,9 +28,16 @@ public static class Paths
     public static void WriteAtomic(string path, string text)
     {
         // On the disk before it takes the old one's place: after a power cut there is the old file or the new one, never half of one.
+        // A virus scanner or a backup may hold either of them for a moment: then again, for about half a second.
         var tmp = path + ".tmp";
-        using (var f = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None)) { f.Write(System.Text.Encoding.UTF8.GetBytes(text)); f.Flush(true); }
-        System.IO.File.Move(tmp, path, true);
+        for (var wait = 10; ; wait *= 2)
+            try
+            {
+                using (var f = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None)) { f.Write(System.Text.Encoding.UTF8.GetBytes(text)); f.Flush(true); }
+                System.IO.File.Move(tmp, path, true);
+                return;
+            }
+            catch (Exception e) when (wait <= 320 && (e is UnauthorizedAccessException || e is IOException and not (DirectoryNotFoundException or PathTooLongException))) { Thread.Sleep(wait); }
     }
 }
 

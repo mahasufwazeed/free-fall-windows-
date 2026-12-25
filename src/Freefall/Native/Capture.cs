@@ -44,10 +44,11 @@ sealed unsafe class PixelCanvas : IDisposable
         return a;
     }
 
-    public byte[] Jpeg(int quality)
+    public byte[] Jpeg(int quality) => Jpeg(quality, 0, 0, W, H);
+    public byte[] Jpeg(int quality, int x, int y, int w, int h)
     {
         Win32.GdiFlush();
-        var src = BitmapSource.Create(W, H, 96, 96, PixelFormats.Bgr32, null, (nint)Bits, W * H * 4, W * 4);
+        var src = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, (nint)(Bits + ((long)y * W + x) * 4), (h - 1) * W * 4 + w * 4, W * 4);
         var enc = new JpegBitmapEncoder { QualityLevel = quality };
         enc.Frames.Add(BitmapFrame.Create(src));
         using var ms = new MemoryStream(256 * 1024);
@@ -81,19 +82,41 @@ public sealed class Capturer(Func<double> clock)
 
     public CapturedFrame Screen(DisplayInfo d)
     {
+        var (full, at) = Pixels(d);
+        using (full) return Encode(full!, d.Bounds, d.Id, null, at);
+    }
+    ulong? _was; // of the last picture for a phone, as Windows gave it
+    /// `unless`: nothing comes back if the screen is still the same as at the last call.
+    (PixelCanvas?, double At) Pixels(DisplayInfo d, bool unless = false)
+    {
         var hide = HidePasswordManagers ? PasswordManagers.Rects() : [];
         var at = clock();
         hide.AddRange(Secrets());
-        using var full = Grab(d.Bounds);
-        // Read again after the grab: what opened in between is hidden too.
-        hide.AddRange(Secrets());
-        if (HidePasswordManagers) hide.AddRange(PasswordManagers.Rects());
-        BlackOut(full, d.Bounds, hide);
-        return Encode(full, d.Bounds, d.Id, null, at);
+        var full = Grab(d.Bounds);
+        try
+        {
+            if (unless)
+            {
+                var hash = full.Hash();
+                if (hash == _was) { full.Dispose(); return (null, at); }
+                _was = hash;
+            }
+            // Read again after the grab: what opened in between is hidden too.
+            hide.AddRange(Secrets());
+            if (HidePasswordManagers) hide.AddRange(PasswordManagers.Rects());
+            BlackOut(full, d.Bounds, hide);
+            return (full, at);
+        }
+        catch { full.Dispose(); throw; }
     }
 
     /// Only the target's own windows. Anything else in the region stays black.
     public CapturedFrame App(Binding target)
+    {
+        var (o, region, display, windows, at) = Pixels(target);
+        using (o) return Encode(o, region, display, windows, at);
+    }
+    (PixelCanvas, RectD Region, uint Display, int Windows, double At) Pixels(Binding target)
     {
         var mine = WindowList.All().Where(w => w.OnScreen && w.Pid == target.Pid && !WindowList.IsShell(w.Class)).ToList();
         if (!Processes.Alive(target)) throw new CaptureException("The shared app was closed", true);
@@ -104,21 +127,39 @@ public sealed class Capturer(Func<double> clock)
         double x1 = parts.Min(p => p.Part.X), y1 = parts.Min(p => p.Part.Y), x2 = parts.Max(p => p.Part.Right), y2 = parts.Max(p => p.Part.Bottom);
         var region = new RectD(x1 - Padding, y1 - Padding, x2 - x1 + 2 * Padding, y2 - y1 + 2 * Padding).Intersect(d.Bounds)!.Value;
         var at = clock();
-        using var o = new PixelCanvas((int)region.W, (int)region.H);
-        o.Black(0, 0, o.W, o.H);
-        foreach (var (w, part) in Enumerable.Reverse(parts)) // back to front
+        var o = new PixelCanvas((int)region.W, (int)region.H);
+        try
         {
-            if (WindowList.OwnerOf(w.Hwnd).Pid != target.Pid) throw new CaptureException("A window changed owner");
-            Win32.GetWindowRect(w.Hwnd, out var outer);
-            if (outer.Width <= 0 || outer.Height <= 0) continue;
-            using var c = new PixelCanvas(outer.Width, outer.Height);
-            if (!Win32.PrintWindow(w.Hwnd, c.Dc, 2)) continue;
-            if (WindowList.OwnerOf(w.Hwnd).Pid != target.Pid || !Processes.Alive(target)) throw new CaptureException("The shared app was closed", true);
-            Win32.BitBlt(o.Dc, (int)(part.X - region.X), (int)(part.Y - region.Y), (int)part.W, (int)part.H, c.Dc, (int)part.X - outer.Left, (int)part.Y - outer.Top, Win32.SRCCOPY);
+            o.Black(0, 0, o.W, o.H);
+            foreach (var (w, part) in Enumerable.Reverse(parts)) // back to front
+            {
+                if (WindowList.OwnerOf(w.Hwnd).Pid != target.Pid) throw new CaptureException("A window changed owner");
+                Win32.GetWindowRect(w.Hwnd, out var outer);
+                if (outer.Width <= 0 || outer.Height <= 0) continue;
+                using var c = new PixelCanvas(outer.Width, outer.Height);
+                if (!Win32.PrintWindow(w.Hwnd, c.Dc, 2)) continue;
+                if (WindowList.OwnerOf(w.Hwnd).Pid != target.Pid || !Processes.Alive(target)) throw new CaptureException("The shared app was closed", true);
+                Win32.BitBlt(o.Dc, (int)(part.X - region.X), (int)(part.Y - region.Y), (int)part.W, (int)part.H, c.Dc, (int)part.X - outer.Left, (int)part.Y - outer.Top, Win32.SRCCOPY);
+            }
+            Win32.GdiFlush();
+            BlackOut(o, region, Secrets());
+            return (o, region, d.Id, parts.Count, at);
         }
-        Win32.GdiFlush();
-        BlackOut(o, region, Secrets());
-        return Encode(o, region, d.Id, parts.Count, at);
+        catch { o.Dispose(); throw; }
+    }
+
+    /// The same picture as for the model, not packed, with the place of the pointer in it (-1: elsewhere).
+    /// No picture if it is the same as last time, except when there `must` be one.
+    internal (PixelCanvas? Canvas, int X, int Y) Live(DisplayInfo? d, Binding? target, bool must)
+    {
+        PixelCanvas? c;
+        RectD r;
+        if (target is { } t) (c, r, _, _, _) = Pixels(t);
+        else { if (must) _was = null; (c, _) = Pixels(d!, true); r = d!.Bounds; }
+        var small = c is null ? null : Smaller(c);
+        if (small != c) c!.Dispose();
+        var k = Math.Min(1.0, MaxEdge / Math.Max(r.W, r.H));
+        return !Win32.GetCursorPos(out var p) || p.X < r.X || p.Y < r.Y || p.X >= r.Right || p.Y >= r.Bottom ? (small, -1, -1) : (small, (int)((p.X - r.X) * k), (int)((p.Y - r.Y) * k));
     }
 
     /// All screens as a PNG file, for the user.
@@ -160,12 +201,19 @@ public sealed class Capturer(Func<double> clock)
     CapturedFrame Encode(PixelCanvas c, RectD region, uint display, int? windows, double at)
     {
         var hash = c.Hash();
+        var s = Smaller(c);
+        try { return new(s.Jpeg(Quality), s.W, s.H, region, display, windows, hash, at); }
+        finally { if (s != c) s.Dispose(); }
+    }
+    /// At most MaxEdge long, or the same one.
+    PixelCanvas Smaller(PixelCanvas c)
+    {
         var k = Math.Min(1.0, MaxEdge / (double)Math.Max(c.W, c.H));
-        if (k >= 1) return new(c.Jpeg(Quality), c.W, c.H, region, display, windows, hash, at);
-        using var s = new PixelCanvas(Math.Max(1, (int)Math.Round(c.W * k)), Math.Max(1, (int)Math.Round(c.H * k)));
+        if (k >= 1) return c;
+        var s = new PixelCanvas(Math.Max(1, (int)Math.Round(c.W * k)), Math.Max(1, (int)Math.Round(c.H * k)));
         Win32.SetStretchBltMode(s.Dc, 4); // HALFTONE
         Win32.SetBrushOrgEx(s.Dc, 0, 0, 0);
         Win32.StretchBlt(s.Dc, 0, 0, s.W, s.H, c.Dc, 0, 0, c.W, c.H, Win32.SRCCOPY);
-        return new(s.Jpeg(Quality), s.W, s.H, region, display, windows, hash, at);
+        return s;
     }
 }

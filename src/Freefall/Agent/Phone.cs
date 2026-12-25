@@ -23,6 +23,7 @@ public sealed partial class AppState
     {
         var p = new PhoneHost(Environment.MachineName, () => _phoneState);
         p.Wants += (d, said) => { var m = said.Clone(); On(() => FromPhone(d, m)); };
+        p.Seen += (d, n, whole) => { if (_views.TryGetValue(d.Id, out var v)) v.Seen(n, whole); };
         var asked = false;
         p.Changed += () => On(() =>
         {
@@ -79,6 +80,7 @@ public sealed partial class AppState
                 if (text.Trim().Length == 0) return;
                 Log.Write($"phone: asked for something ({text.Length} characters)"); // never the words
                 _phoneNote = null;
+                if (_views.TryGetValue(d.Id, out var view)) view.Awake();
                 if (_locked && !OnlyThePc(text)) { _phoneNote = "The PC is locked. Unlock it first: nobody can click on a locked screen, not even Freefall."; break; }
                 if (Mode == Mode.Guide) { _phoneNote = "Freefall is in Guide mode on the PC: it only shows, and never clicks. Switch to Drive or Background there."; }
                 _phoneSpeaks = true;
@@ -89,6 +91,7 @@ public sealed partial class AppState
             case "stop": StopAll("you stopped it on the phone"); break;
             case "clear": if (!IsBusy) DismissAnswer(); _phoneNote = null; break;
             case "screen": _ = ShowPhone(d); break;
+            case "live": View(d, m); return;
             case "leave": RemovePhone(d); return;
         }
         TellPhones(true);
@@ -107,6 +110,38 @@ public sealed partial class AppState
         catch (Exception e) when (e is CaptureException or COMException or System.ComponentModel.Win32Exception or UiaException or InvalidOperationException) { No(e is CaptureException ? e.Message : "Windows did not allow a picture right now."); }
     }
 
+    /// The phones that look at the screen right now.
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, LiveView> _views = new();
+    public bool Watches(PhoneDevice d) => _views.ContainsKey(d.Id);
+    void View(PhoneDevice d, JsonElement m)
+    {
+        if (!m.TryGetProperty("on", out var on) || on.ValueKind != JsonValueKind.True) { EndView(d.Id); return; }
+        int N(string name, int other) => m.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : other;
+        var (edge, rate) = (N("edge", 1280), N("rate", 100) * 1000);
+        if (_views.TryGetValue(d.Id, out var had) && had.Alive) { had.Keep(edge, rate); if (m.TryGetProperty("whole", out var w) && w.ValueKind == JsonValueKind.True) had.Again(); return; }
+        Session? of = null;
+        Func<int, bool, (PixelCanvas?, int, int)>? grab = null;
+        _views[d.Id] = new LiveView((size, must) =>
+        {
+            if (!S.PhoneSees) throw new CaptureException("Showing the screen is switched off on the PC, in Settings > Phone.");
+            if (_locked) throw new CaptureException("The PC is locked.");
+            if (_session is not { Open: true } s) throw new CaptureException("The brain on the PC is not running yet.");
+            if (s != of) (of, grab, must) = (s, s.Live(), true);
+            return grab!(size, must);
+        }, packet => Phones.Film(d, packet), why => Phones.Post(d, new() { ["t"] = "noscreen", ["why"] = why }), edge, rate);
+        Log.Write("phone: looks at the screen, live");
+        // Whoever sits at the PC is told.
+        if (!IsBusy && !Talking && Pill is null) Say(Status.Idle, "Your phone sees this screen", 3);
+        Changed(nameof(Indicator));
+    }
+    void EndView(string id)
+    {
+        if (!_views.TryRemove(id, out var v)) return;
+        v.Dispose();
+        Log.Write($"phone: no longer looks ({v.Pictures} pictures, {v.Bytes / 1024} KB)");
+        Changed(nameof(Indicator));
+    }
+
     /// How long a question waits. Over the phone it has to travel, and the user has to look.
     double Patience(double seconds) => Math.Clamp(Math.Min(seconds, _viaPhone && _phones?.AnyHere == true ? 60 : S.Countdown), 1, 60);
 
@@ -117,13 +152,18 @@ public sealed partial class AppState
     void TellPhones(bool now = false)
     {
         if (_phones is not { } p) return;
-        if (Environment.TickCount64 - _phoneLook > 1000) { _phoneLook = Environment.TickCount64; p.Look(); }
+        if (Environment.TickCount64 - _phoneLook > 1000)
+        {
+            _phoneLook = Environment.TickCount64;
+            p.Look();
+            foreach (var (id, v) in _views) if (!v.Alive || !S.PhoneOn || S.Phones.Find(x => x.Id == id) is not { } d || !p.Connected(d)) EndView(id);
+        }
         if (!p.AnyHere && _phoneState.Length > 0 && !now) return;
         var needs = NeedsConsent ? $"Freefall asks on the PC whether {Disclosure.List(AskedRecipients)} may get your screen. Answer it there once." : !S.Onboarded ? "Finish the first steps of Freefall on the PC." : Link == Link.Problem ? Problem : null;
         var o = new JsonObject
         {
             ["t"] = "state", ["pc"] = Environment.MachineName, ["version"] = Log.AppVersion, ["mode"] = Mode.Title(), ["status"] = Status.ToString().ToLowerInvariant(), ["line"] = Pill ?? StatusText,
-            ["busy"] = IsBusy, ["locked"] = _locked, ["ready"] = Link == Link.Connected, ["note"] = _phoneNote ?? needs, ["sees"] = S.PhoneSees,
+            ["busy"] = IsBusy, ["locked"] = _locked, ["ready"] = Link == Link.Connected, ["note"] = _phoneNote ?? needs, ["sees"] = S.PhoneSees, ["live"] = true,
         };
         if (Task is { } t)
         {

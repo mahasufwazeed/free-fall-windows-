@@ -31,6 +31,7 @@ public sealed class PhoneHost : IDisposable
         public required string In, Out;
         public PhoneDevice? Device; // null: the code on the screen
         public PhoneSession? Now;
+        public Relay? Via, FilmVia; // the relay its last words came over first; the one its film goes over
         public string Name = "";
         public long Heard = -Quiet;
         public readonly List<(PhoneSession Session, string Name)> Fresh = [];
@@ -50,6 +51,8 @@ public sealed class PhoneHost : IDisposable
 
     /// A phone wants something. Anything but the state itself; already checked, and never the same one twice.
     public event Action<PhoneDevice, JsonElement>? Wants;
+    /// It shows picture `n` of the film. The last value: one was missing before it.
+    public event Action<PhoneDevice, uint, bool>? Seen;
     public event Action? Changed;
     public Func<PhoneDevice, byte[], bool> Keep { get; init; } = (d, s) => KeyVault.Save($"phone-{d.Id}", Convert.ToBase64String(s));
 
@@ -92,7 +95,7 @@ public sealed class PhoneHost : IDisposable
         foreach (var a in want.Where(a => !_relays.Any(r => r.Address == a)))
         {
             var r = new Relay(a);
-            r.Got += Got;
+            r.Got += (topic, body) => Got(r, topic, body);
             r.Changed += () => Changed?.Invoke();
             _relays.Add(r);
         }
@@ -166,7 +169,7 @@ public sealed class PhoneHost : IDisposable
 
     // The packets
 
-    void Got(string topic, byte[] body)
+    void Got(Relay via, string topic, byte[] body)
     {
         PhoneDevice? from = null;
         JsonDocument? said = null;
@@ -188,11 +191,17 @@ public sealed class PhoneHost : IDisposable
             try { said = JsonDocument.Parse(plain.AsMemory(1)); } catch (JsonException) { return; }
             news |= !Here(p);
             p.Heard = Environment.TickCount64;
+            p.Via = via;
             var t = said.RootElement.ValueKind == JsonValueKind.Object ? said.RootElement.Text("t") : "";
             if (p.Device is null) { AtTheDoor(p); news = true; }
             else
             {
                 p.Device.Seen = DateTime.UtcNow;
+                if (t == "seen" && !news)
+                {
+                    if (said.RootElement.TryGetProperty("n", out var num) && num.ValueKind == JsonValueKind.Number && num.TryGetUInt32(out var n)) Seen?.Invoke(p.Device, n, said.RootElement.TryGetProperty("whole", out var all) && all.ValueKind == JsonValueKind.True);
+                    return;
+                }
                 if (_joining?.Device.Id == p.Device.Id) { End(); Pairing = Pair.Joined; Lined(_relayText); news = true; }
                 if (said.RootElement.Text("id") is { Length: > 0 and <= 40 } id)
                 {
@@ -245,6 +254,19 @@ public sealed class PhoneHost : IDisposable
     public void Tell() { lock (_gate) foreach (var p in _peers) if (p.Device is not null && Here(p)) Tell(p); }
     public void Post(PhoneDevice to, JsonObject o) { lock (_gate) if (_peers.FirstOrDefault(p => p.Device?.Id == to.Id) is { } p) Post(p, o); }
     public void Picture(PhoneDevice to, byte[] jpeg) { lock (_gate) if (_peers.FirstOrDefault(p => p.Device?.Id == to.Id) is { Now: { } n } p) Out(p, n.Pack([1, .. jpeg])); }
+
+    /// A piece of the live picture. Over one relay only, the one that is quicker for this phone.
+    public void Film(PhoneDevice to, byte[] piece)
+    {
+        lock (_gate)
+        {
+            if (_peers.FirstOrDefault(p => p.Device?.Id == to.Id) is not { Now: { } n } p) return;
+            var packet = n.Pack(piece);
+            // On two ways the pieces would overtake each other. Another way only with a whole picture.
+            if (LiveView.Whole(piece) || p.FilmVia is null) p.FilmVia = p.Via;
+            if (p.FilmVia is { Up: true } r && _relays.Contains(r)) r.Send(p.Out, packet); else Out(p, packet);
+        }
+    }
 
     /// The phone is told, and its secret is gone.
     public void Remove(PhoneDevice d)

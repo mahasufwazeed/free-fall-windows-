@@ -64,12 +64,12 @@ public sealed partial class SettingsWindow
                 Button gone = null!;
                 var sure = false;
                 gone = Ui.Button("Remove", () => { if (!sure) { sure = true; gone.Content = "Really remove?"; return; } _app.RemovePhone(d); Fill(); }, "Ghost");
-                var row = Row(d.Name, !S.PhoneOn ? "Switched off" : p.Connected(d) ? "Connected now" : d.Seen is { } at ? $"Last here {Ui.Ago(at)}" : "Not here yet", gone);
+                var row = Row(d.Name, !S.PhoneOn ? "Switched off" : _app.Watches(d) ? "Looks at this screen now" : p.Connected(d) ? "Connected now" : d.Seen is { } at ? $"Last here {Ui.Ago(at)}" : "Not here yet", gone);
                 AutomationProperties.SetName(gone, $"Remove {d.Name}");
                 Add(l, row);
             }
             var m = Section("What it may do");
-            Toggle(m, "Show it the screen", "When you ask for it on the phone. Password fields and password managers stay black.", S.PhoneSees, x => { S.PhoneSees = x; S.Save(); });
+            Toggle(m, "Show it the screen", "When you look at it on the phone, also live. Password fields and password managers stay black.", S.PhoneSees, x => { S.PhoneSees = x; S.Save(); });
             Toggle(m, "Keep this PC awake", "A PC that sleeps or is locked cannot be used from afar. With this on it does neither by itself, so whoever is at the desk can use it, too.", S.PhoneAwake, x => { S.PhoneAwake = x; S.Save(); _app.UsePhones(); });
         }
 

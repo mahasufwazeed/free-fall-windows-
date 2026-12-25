@@ -15,6 +15,7 @@ if (args is ["looks", var album]) return Freefall.Tests.Looks.Run(album);
 if (args is ["qr", var words, var to]) return Freefall.Tests.Phones.Code(words, to);
 if (args is ["relay", var number]) return Freefall.Tests.Phones.Serve(int.Parse(number));
 if (args is ["host", ..]) return Freefall.Tests.Phones.Host(args.ElementAtOrDefault(1) ?? "", args.ElementAtOrDefault(2));
+if (args is ["livespeed"]) return Freefall.Tests.Live.Speed();
 if (args is ["windows"]) return Freefall.Tests.Pictures.Windows();
 if (args is ["capture", var folder]) return Freefall.Tests.Pictures.Run(folder);
 
@@ -29,6 +30,11 @@ bool SameKeys(IEnumerable<string> a, IEnumerable<string> b)
 }
 bool Refuses(string line) { try { LineParser.Parse(line); return false; } catch (LineException) { return true; } }
 Environment.SetEnvironmentVariable("FREEFALL_DATA", Path.Combine(Path.GetTempPath(), "freefall-tests-" + Environment.ProcessId));
+
+// `part logic|phone|live`: these do not depend on each other and can run at the same time
+var part = args is ["part", var one] ? one : null;
+if (part is "phone" or "live") return End();
+if (part is not null) args = [];
 
 // Command lines
 var l = LineParser.Parse("click 10 20");
@@ -162,6 +168,19 @@ Check("a question shows what is typed, the history does not", q.Ask == "Type “
 // History and settings survive a restart
 var h = new History(); h.Add(new TaskRecord { Id = "1", Title = "t", Landed = true, Ended = DateTime.UtcNow });
 Same("history is kept", 1, History.Load().Tasks.Count);
+// Something else, such as a virus scanner, has the file open just then
+{
+    var reader = new FileStream(Paths.File("history.json"), FileMode.Open, FileAccess.Read, FileShare.Read);
+    var free = Task.Run(() => { Thread.Sleep(150); reader.Dispose(); });
+    h.Add(new TaskRecord { Id = "2", Title = "t", Landed = true, Ended = DateTime.UtcNow });
+    free.Wait();
+    Same("history is kept while something reads the file", 2, History.Load().Tasks.Count);
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    var gaveUp = false;
+    using (new FileStream(Paths.File("history.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        try { Paths.WriteAtomic(Paths.File("history.json"), "[]"); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { gaveUp = true; }
+    Check("a file that stays locked does not hold Freefall up for long", gaveUp && clock.ElapsedMilliseconds < 2000 && History.Load().Tasks.Count == 2, clock.ElapsedMilliseconds);
+}
 s.Mode = Mode.Drive; s.Save();
 Check("settings are kept", Settings.Load() is { Mode: Mode.Drive } sl && sl.Covers(["OpenAI"]));
 File.WriteAllText(Paths.File("settings.json"), "{ broken");
@@ -233,7 +252,12 @@ LastEnd.Begin("9.9.9", null);
 Check("ended without a reason", LastEnd.Before?.StartsWith("ended without a reason") == true, LastEnd.Before);
 LastEnd.Say("Quit"); LastEnd.Say("something later");
 Check("a known end leaves nothing to explain", !File.Exists(note) && Log.Tail(3).Any(x => x.EndsWith("closing: Quit")) && !Log.Tail(3).Any(x => x.Contains("something later")), string.Join(" / ", Log.Tail(3)));
-Freefall.Tests.Phones.Run(Check);
-try { Directory.Delete(Paths.Data, true); } catch (IOException) { }
-Console.WriteLine($"{passed} passed, {failed} failed");
-return failed == 0 ? 0 : 1;
+int End()
+{
+    if (part is null or "phone") Freefall.Tests.Phones.Run(Check);
+    if (part is null or "live") Freefall.Tests.Live.Run(Check);
+    try { Directory.Delete(Paths.Data, true); } catch (IOException) { }
+    Console.WriteLine($"{part ?? "all"}: {passed} passed, {failed} failed");
+    return failed == 0 ? 0 : 1;
+}
+return End();

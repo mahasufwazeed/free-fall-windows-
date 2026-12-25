@@ -3,6 +3,7 @@ package run.freefall.phone
 import android.Manifest
 import android.content.ClipboardManager
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -13,15 +14,24 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -29,29 +39,42 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -67,6 +90,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         enableEdgeToEdge()
+        volumeControlStream = AudioManager.STREAM_MUSIC // the volume keys are for the voice, also between two sentences
         val app = application as App
         setContent {
             val dark = isSystemInDarkTheme()
@@ -171,8 +195,14 @@ private fun Remote(app: App) {
     var settings by rememberSaveable { mutableStateOf(false) }
     var looking by rememberSaveable { mutableStateOf(false) }
     var tamil by remember { mutableStateOf(app.store.language) }
-    val voice = remember { Voice(context.applicationContext) { said, sure -> if (sure) { check = false; app.ask(said, true) } else { text = said; check = true } } }
-    DisposableEffect(Unit) { onDispose { voice.cancel() } }
+    val voice = remember { Voice(context.applicationContext) { said, sure -> if (sure) { check = false; app.ask(said, true) } else { text = said; check = true; Talk.note(app, "I am not sure I understood. Please check the text, then send it.") } } }
+    DisposableEffect(Unit) {
+        Talk.listen = { if (!voice.on && text.isBlank() && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) voice.start(app.store.language, true) }
+        onDispose { Talk.listen = null; voice.cancel() }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { voice.cancel() }
+    LaunchedEffect(voice.problem) { voice.problem?.let { Talk.note(app, it) } }
+    var talks by remember { mutableStateOf(app.store.talk) }
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) voice.start(app.store.language) else voice.problem = "Freefall may not use the microphone. Allow it in the settings of Android, or type instead." }
     fun mayNotify() { if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) notify.launch(Manifest.permission.POST_NOTIFICATIONS) }
@@ -185,6 +215,9 @@ private fun Remote(app: App) {
     val here = app.line == Link.Line.Here && s != null
     val question = s?.part("question")
     val busy = here && s?.on("busy") == true
+    // Answered on the PC, or too late: nobody has to say anything any more.
+    val asked = question != null || asks(s)
+    LaunchedEffect(asked) { if (!asked && voice.on && voice.auto) voice.cancel() }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -201,7 +234,8 @@ private fun Remote(app: App) {
                     else -> "Connected. ${s?.text("mode")} mode"
                 })
             }
-            IconButton({ looking = true; app.look() }, enabled = here) { Icon(painterResource(R.drawable.screen), "Show the screen of the PC", tint = if (here) c.ink else c.edge) }
+            IconButton({ talks = !talks; app.store.talk = talks; if (!talks) Talk.drop() }) { Icon(painterResource(if (talks) R.drawable.sound else R.drawable.silent), if (talks) "Talking is on" else "Talking is off", tint = if (talks) c.ink else c.ink2) }
+            IconButton({ voice.cancel(); looking = true }, enabled = here) { Icon(painterResource(R.drawable.screen), "Live: see the PC and talk", tint = if (here) c.ink else c.edge) }
             IconButton({ settings = true }) { Icon(painterResource(R.drawable.more), "Settings", tint = c.ink) }
         }
         HorizontalDivider(color = c.edge)
@@ -210,23 +244,29 @@ private fun Remote(app: App) {
             app.problem?.let { Card(border = c.cutaway) { Note(it, color = c.ink) } }
             s?.text("note")?.takeIf { it.isNotEmpty() }?.let { Card(border = c.hold) { Note(it, color = c.ink) } }
             app.sending?.let { (_, t) -> Card { Note("Sending to ${pc.name}"); Spacer(Modifier.height(4.dp)); Text(t) } }
-            if (question != null) Question(question, app)
+            if (question != null) Question(question, app) { voice.cancel() }
             val task = s?.part("task")
             if (task != null) Task(s, task)
             val asks = s?.text("asks").orEmpty()
             val answer = s?.text("answer").orEmpty()
             if (asks.isNotEmpty()) Card(border = c.hold) { Text("Freefall asks", fontWeight = FontWeight.SemiBold, color = c.hold); Spacer(Modifier.height(6.dp)); SelectionContainer { Text(asks) }; Spacer(Modifier.height(6.dp)); Note("Say or type your answer.") }
-            else if (answer.isNotEmpty()) Card { SelectionContainer { Text(answer, lineHeight = 23.sp) } }
+            else if (answer.isNotEmpty()) Card {
+                Row {
+                    SelectionContainer(Modifier.weight(1f)) { Text(answer, lineHeight = 23.sp) }
+                    // The finger gets its 48 dp, the text is not pushed around.
+                    IconButton({ Talk.say(app, answer) }, Modifier.offset(x = 12.dp, y = (-12).dp)) { Icon(painterResource(R.drawable.sound), "Say it", Modifier.size(20.dp), tint = c.ink2) }
+                }
+            }
             val trouble = s?.text("trouble").orEmpty()
             if (trouble.isNotEmpty() && trouble != task?.text("problem")) Card(border = c.cutaway) { Note(trouble, color = c.ink) }
             if (task != null && !busy && question == null) TextButton({ app.clear() }) { Text("Clear", color = c.ink2) }
-            if (task == null && answer.isEmpty() && app.sending == null && question == null) Ideas(app, s?.text("left").orEmpty()) { app.ask(it, false); mayNotify() }
+            if (task == null && answer.isEmpty() && app.sending == null && question == null) Ideas(app, here, s?.text("left").orEmpty(), { voice.cancel(); looking = true }) { app.ask(it, false); mayNotify() }
         }
 
         HorizontalDivider(color = c.edge)
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            val shown = voice.problem ?: if (check) "Is this right? Then send it." else null
-            if (voice.on) Text(voice.words.ifEmpty { "Listening" }, Modifier.fillMaxWidth().padding(bottom = 8.dp), color = if (voice.words.isEmpty()) c.ink2 else c.ink, fontSize = 18.sp, textAlign = TextAlign.Center, maxLines = 5)
+            val shown = voice.problem ?: if (check) "Is this right? Then send it." else Talk.trouble
+            if (voice.on) Text(voice.words.ifEmpty { if (question != null) "Listening. Say “do it now” or “no”." else if (asks(s)) "Listening for your answer" else "Listening" }, Modifier.fillMaxWidth().padding(bottom = 8.dp), color = if (voice.words.isEmpty()) c.ink2 else c.ink, fontSize = 18.sp, textAlign = TextAlign.Center, maxLines = 5)
             else {
                 if (shown != null) Note(shown, Modifier.fillMaxWidth().padding(bottom = 8.dp), color = if (voice.problem != null) c.cutaway else c.hold, align = TextAlign.Center)
                 // Enter sends. A pasted text may have lines.
@@ -255,19 +295,19 @@ private fun Remote(app: App) {
                 else if (busy) Button({ app.stop() }, Modifier.align(Alignment.CenterEnd), colors = ButtonDefaults.buttonColors(containerColor = c.cutaway, contentColor = if (isSystemInDarkTheme()) Color.Black else Color.White), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 14.dp)) {
                     if (!narrow) { Icon(painterResource(R.drawable.stop), null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
                     Text("Stop")
-                }
+                } else if (Talk.speaking) TextButton({ Talk.quiet() }, Modifier.align(Alignment.CenterEnd)) { Text("Quiet", color = c.ink2) }
             }
         }
     }
 
-    if (looking) Screen(app) { looking = false; app.picture = null }
-    if (settings) ModalBottomSheet({ settings = false }, containerColor = c.surface) { Settings(app, tamil, { tamil = it }) { settings = false } }
+    if (looking) Live(app) { looking = false }
+    if (settings) ModalBottomSheet({ settings = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.surface) { Settings(app, tamil, { tamil = it }, talks, { talks = it }) { settings = false } }
 }
 
 private fun asks(s: JsonObject?) = s?.text("asks").orEmpty().isNotEmpty()
 
 @Composable
-private fun Question(q: JsonObject, app: App) {
+private fun Question(q: JsonObject, app: App, done: () -> Unit) {
     val c = LocalPaint.current
     val id = q.text("id")
     // The clock runs on the PC; this one goes along with it.
@@ -281,8 +321,8 @@ private fun Question(q: JsonObject, app: App) {
         q.text("why").takeIf { it.isNotEmpty() }?.let { Spacer(Modifier.height(4.dp)); Note(it) }
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button({ given = true; app.answer(id, true) }, Modifier.weight(1f).height(50.dp), enabled = !given, shape = RoundedCornerShape(12.dp)) { Text("Do it now", fontWeight = FontWeight.SemiBold) }
-            OutlinedButton({ given = true; app.answer(id, false) }, Modifier.weight(1f).height(50.dp), enabled = !given, shape = RoundedCornerShape(12.dp)) { Text("No", color = c.ink) }
+            Button({ given = true; done(); app.answer(id, true) }, Modifier.weight(1f).height(50.dp), enabled = !given, shape = RoundedCornerShape(12.dp)) { Text("Do it now", fontWeight = FontWeight.SemiBold) }
+            OutlinedButton({ given = true; done(); app.answer(id, false) }, Modifier.weight(1f).height(50.dp), enabled = !given, shape = RoundedCornerShape(12.dp)) { Text("No", color = c.ink) }
         }
         Spacer(Modifier.height(8.dp))
         Note("Without an answer nothing is done.")
@@ -327,11 +367,16 @@ private fun Step(x: JsonObject, large: Boolean) {
 }
 
 @Composable
-private fun Ideas(app: App, left: String, pick: (String) -> Unit) {
+private fun Ideas(app: App, here: Boolean, left: String, live: () -> Unit, pick: (String) -> Unit) {
     val c = LocalPaint.current
     Spacer(Modifier.height(4.dp))
     Text("What should your PC do?", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
     Note("Tap the microphone and say it, in English or Tamil. For example: “Open Chrome and search for trains to Madurai”.")
+    OutlinedButton(live, Modifier.fillMaxWidth().height(50.dp), enabled = here, shape = RoundedCornerShape(12.dp)) {
+        Icon(painterResource(R.drawable.screen), null, Modifier.size(20.dp), tint = if (here) c.accentText else c.ink2)
+        Spacer(Modifier.width(10.dp))
+        Text("Go live: see it and talk", color = if (here) c.ink else c.ink2)
+    }
     if (left.isNotEmpty()) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.raised).clickable { pick("continue the task") }.padding(14.dp)) { Column { Note("Go on with"); Text(left) } }
     val recent = app.store.recent
     if (recent.isNotEmpty()) Note("Again")
@@ -339,47 +384,184 @@ private fun Ideas(app: App, left: String, pick: (String) -> Unit) {
         Text(t, Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.raised).clickable { pick(t) }.padding(14.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
 
+/** The live page: the screen of the PC, and a conversation about what happens there. */
 @Composable
-private fun Screen(app: App, close: () -> Unit) {
+private fun Live(app: App, close: () -> Unit) {
     val c = LocalPaint.current
+    val context = LocalContext.current
+    val s = app.state
+    val here = app.line == Link.Line.Here && s != null
+    val busy = here && s?.on("busy") == true
+    val question = s?.part("question")
+    val talk = remember { Conversation(app) }
+    var talks by remember { mutableStateOf(app.store.talk) }
+    var refused by remember { mutableStateOf(false) }
+    var resume by rememberSaveable { mutableStateOf(true) } // paused stays paused, also after a call or in another colour
+    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> refused = !ok; if (ok) talk.start() }
+    fun may() = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     BackHandler { close() }
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var x by remember { mutableFloatStateOf(0f) }
-    var y by remember { mutableFloatStateOf(0f) }
-    var asked by remember { mutableStateOf(true) }
-    val jpeg = app.picture
-    val image = remember(jpeg) { jpeg?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
-    LaunchedEffect(jpeg, app.pictureProblem) { if (jpeg != null || app.pictureProblem != null) asked = false }
-    Surface(Modifier.fillMaxSize(), color = c.surface) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Text("Screen of ${app.pc?.name}", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis); Note("A picture, not a film. Pinch to zoom.") }
-                IconButton({ asked = true; app.look() }, enabled = !asked) { Icon(painterResource(R.drawable.refresh), "New picture", tint = if (asked) c.ink2 else c.ink) }
-                IconButton(close) { Icon(painterResource(R.drawable.close), "Close", tint = c.ink) }
-            }
-            HorizontalDivider(color = c.edge)
-            Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(0.dp)).pointerInput(Unit) {
-                detectTransformGestures { _, pan, z, _ ->
-                    zoom = (zoom * z).coerceIn(1f, 6f)
-                    val mx = size.width * (zoom - 1) / 2
-                    val my = size.height * (zoom - 1) / 2
-                    x = (x + pan.x).coerceIn(-mx, mx)
-                    y = (y + pan.y).coerceIn(-my, my)
+    val view = LocalView.current
+    DisposableEffect(Unit) {
+        // Here the conversation decides when to listen.
+        val before = Talk.listen
+        Talk.listen = null
+        view.keepScreenOn = true
+        if (!may()) microphone.launch(Manifest.permission.RECORD_AUDIO)
+        onDispose { view.keepScreenOn = false; talk.end(); app.unwatch(); Talk.listen = before }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { app.watch(); if (resume && may()) talk.start() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { app.unwatch(); resume = talk.on; if (talk.on) talk.pause(null) }
+
+    var closer by remember { mutableStateOf(false) }
+    val picture = @Composable { m: Modifier -> Monitor(app, busy, m) { closer = it } }
+    val head = @Composable {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(app.pc?.name.orEmpty(), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val live = here && app.film.image != null && app.pictureProblem == null
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (live) c.landed else c.hold))
+                    Spacer(Modifier.width(7.dp))
+                    Note(if (!here) "Connecting" else if (s?.on("live") != true) "Every few seconds" else if (live) "Live" else "Waiting for the picture")
                 }
-            }, Alignment.Center) {
-                val problem = app.pictureProblem
-                if (image != null) Image(image, "The screen of the PC", Modifier.fillMaxWidth().graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = x; translationY = y })
-                else if (problem == null) CircularProgressIndicator(color = c.accent)
-                if (problem != null) Note(problem, Modifier.align(if (image == null) Alignment.Center else Alignment.BottomCenter).padding(24.dp).background(c.surface), color = c.cutaway, align = TextAlign.Center)
+            }
+            IconButton({ talks = !talks; app.store.talk = talks; if (!talks) Talk.drop() }) { Icon(painterResource(if (talks) R.drawable.sound else R.drawable.silent), if (talks) "Talking is on" else "Talking is off", tint = if (talks) c.ink else c.ink2) }
+            IconButton(close) { Icon(painterResource(R.drawable.close), "Close", tint = c.ink) }
+        }
+    }
+    val words = @Composable {
+        val problem = app.problem ?: s?.text("note")?.takeIf { it.isNotEmpty() } ?: if (here && s?.on("live") != true) "For a moving picture, update Freefall on the PC to version 0.7.0." else null
+        if (problem != null) Note(problem, color = c.hold)
+        if (question != null) Question(question, app) {}
+        val said = talk.words.ifEmpty { talk.you }
+        if (said.isNotEmpty()) Text(said, color = if (talk.words.isEmpty()) c.ink2 else c.ink, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        val task = s?.part("task")
+        val step = (s?.get("steps") as? JsonArray)?.lastOrNull() as? JsonObject
+        val asks = s?.text("asks").orEmpty()
+        val answer = s?.text("answer").orEmpty()
+        if (question == null) when {
+            asks.isNotEmpty() -> Text(asks, fontSize = 18.sp, lineHeight = 25.sp)
+            busy -> if (step != null) Step(step, true) else Text(s?.text("line").orEmpty(), color = c.accentText)
+            answer.isNotEmpty() -> SelectionContainer { Text(answer, fontSize = 17.sp, lineHeight = 24.sp) }
+            task?.on("ended") == true -> Text(if (task.on("landed")) "Done" else task.text("problem").ifEmpty { "That did not work." }, color = if (task.on("landed")) c.landed else c.cutaway)
+        }
+        (talk.note ?: Talk.trouble)?.let { Note(it, color = c.hold) }
+        if (refused) Note("Freefall may not use the microphone. Allow it in the settings of Android.", color = c.cutaway)
+    }
+    val foot = @Composable {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Note(when {
+                Talk.speaking -> "Tap to interrupt"
+                !talk.on -> "Tap to talk"
+                !here -> "Connecting"
+                question != null -> "Say “do it now” or “no”"
+                asks(s) -> "Say your answer"
+                busy -> "Say “stop”, or what comes next"
+                else -> "Just talk"
+            }, align = TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth()) {
+                val size by animateFloatAsState(1f + (if (talk.listening) talk.level * 0.18f else 0f), label = "level")
+                val open = talk.on
+                Box(Modifier.align(Alignment.Center).scale(size).size(72.dp).clip(CircleShape).background(if (open) c.accent else c.raised).border(1.dp, if (open) c.accent else c.edge, CircleShape).clickable { if (may()) talk.touch() else microphone.launch(Manifest.permission.RECORD_AUDIO) }
+                    .semantics { contentDescription = if (Talk.speaking) "Interrupt" else if (open) "Pause the conversation" else "Talk" }, Alignment.Center) {
+                    Icon(painterResource(if (Talk.speaking) R.drawable.sound else R.drawable.mic), null, Modifier.size(32.dp), tint = if (open) Color.White else c.ink)
+                }
+                if (busy) Button({ app.stop() }, Modifier.align(Alignment.CenterEnd), colors = ButtonDefaults.buttonColors(containerColor = c.cutaway, contentColor = if (isSystemInDarkTheme()) Color.Black else Color.White), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Stop") }
+            }
+        }
+    }
+
+    Surface(Modifier.fillMaxSize(), color = c.surface) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+            val (wide, tall) = maxWidth to maxHeight
+            if (wide > tall) Row(Modifier.fillMaxSize()) {
+                picture(Modifier.weight(1f).fillMaxHeight())
+                Column(Modifier.width(280.dp).fillMaxHeight()) {
+                    head()
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { words() }
+                    foot()
+                }
+            } else Column(Modifier.fillMaxSize()) {
+                head()
+                // As high as the screen of the PC needs, and more for a closer look.
+                val image = app.film.image
+                val flat = wide * (if (image == null) 0.5625f else image.height / image.width.toFloat())
+                val high by animateDpAsState(if (closer) maxOf(flat, tall * 0.5f) else minOf(flat, tall * 0.5f), label = "picture")
+                picture(Modifier.fillMaxWidth().height(high))
+                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) { words() }
+                HorizontalDivider(color = c.edge)
+                foot()
             }
         }
     }
 }
 
+/** The picture itself. Two fingers or a double tap bring it closer; then it follows the pointer while the PC works. */
 @Composable
-private fun Settings(app: App, language: String, speak: (String) -> Unit, close: () -> Unit) {
+private fun Monitor(app: App, busy: Boolean, modifier: Modifier, closer: (Boolean) -> Unit) {
     val c = LocalPaint.current
-    var aloud by remember { mutableStateOf(app.store.aloud) }
+    val film = app.film
+    val image = film.image
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var at by remember { mutableStateOf(Offset.Zero) } // how far the middle is moved
+    var room by remember { mutableStateOf(IntSize.Zero) }
+    var touched by remember { mutableLongStateOf(0L) }
+    fun fit() = if (image == null || room.width == 0) 1f else minOf(room.width / image.width.toFloat(), room.height / image.height.toFloat())
+    fun hold(o: Offset, z: Float): Offset {
+        val i = image ?: return Offset.Zero
+        val mx = ((i.width * fit() * z - room.width) / 2).coerceAtLeast(0f)
+        val my = ((i.height * fit() * z - room.height) / 2).coerceAtLeast(0f)
+        return Offset(o.x.coerceIn(-mx, mx), o.y.coerceIn(-my, my))
+    }
+    LaunchedEffect(zoom > 1.2f) { closer(zoom > 1.2f) }
+    val pointer = film.pointer
+    LaunchedEffect(pointer, busy) {
+        if (busy && zoom > 1.2f && pointer != null && image != null && SystemClock.elapsedRealtime() - touched > 3000) {
+            val to = hold(Offset((image.width / 2f - pointer.x) * fit() * zoom, (image.height / 2f - pointer.y) * fit() * zoom), zoom)
+            animate(Offset.VectorConverter, at, to, animationSpec = tween(250)) { v, _ -> at = v }
+        }
+    }
+    Box(modifier.clipToBounds().background(Color(0xFF0B0C0F)).onSizeChanged { room = it; at = hold(at, zoom) }
+        .pointerInput(image) {
+            detectTransformGestures { centre, pan, z, _ ->
+                touched = SystemClock.elapsedRealtime()
+                val before = zoom
+                zoom = (zoom * z).coerceIn(1f, 8f)
+                val from = centre - Offset(room.width / 2f, room.height / 2f)
+                at = hold((at - from) * (zoom / before) + from + pan, zoom)
+            }
+        }
+        .pointerInput(image) {
+            detectTapGestures(onDoubleTap = { p ->
+                touched = SystemClock.elapsedRealtime()
+                val before = zoom
+                zoom = if (zoom > 1.2f) 1f else 3f
+                val from = p - Offset(room.width / 2f, room.height / 2f)
+                at = hold((at - from) * (zoom / before) + from, zoom)
+            })
+        }, Alignment.Center) {
+        if (image != null) Canvas(Modifier.fillMaxSize().semantics { contentDescription = "The screen of the PC" }) {
+            film.drawn // drawn again with every piece that comes
+            val k = fit() * zoom
+            val w = image.width * k
+            val h = image.height * k
+            val x = (size.width - w) / 2 + at.x
+            val y = (size.height - h) / 2 + at.y
+            drawImage(image, dstOffset = IntOffset(x.roundToInt(), y.roundToInt()), dstSize = IntSize(w.roundToInt(), h.roundToInt()), filterQuality = FilterQuality.Medium)
+            film.pointer?.let { p ->
+                val o = Offset(x + p.x * k, y + p.y * k)
+                drawCircle(Color.White, 6.dp.toPx(), o)
+                drawCircle(c.accent, 4.5.dp.toPx(), o)
+            }
+        } else if (app.pictureProblem == null) CircularProgressIndicator(color = c.accent)
+        app.pictureProblem?.let { Text(it, Modifier.align(if (image == null) Alignment.Center else Alignment.BottomCenter).padding(16.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xE60B0C0F)).padding(10.dp), color = Color.White, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center) }
+    }
+}
+
+@Composable
+private fun Settings(app: App, language: String, speak: (String) -> Unit, talks: Boolean, talk: (Boolean) -> Unit, close: () -> Unit) {
+    val c = LocalPaint.current
     var sure by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Settings", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
@@ -390,13 +572,46 @@ private fun Settings(app: App, language: String, speak: (String) -> Unit, close:
             }
         }
         Note("The phone's own speech service writes down what you say; with Google's, that can happen at Google. Freefall answers in English.")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { Text("Read answers aloud", fontWeight = FontWeight.SemiBold); Note("On this phone, in English.") }
-            Switch(aloud, { aloud = it; app.store.aloud = it })
+        HorizontalDivider(color = c.edge)
+        Choice("Freefall talks to you", "On this phone, in English: answers, questions and what became of a request.", talks, true) { app.store.talk = it; talk(it); if (!it) Talk.drop() }
+        if (talks) {
+            var typed by remember { mutableStateOf(app.store.talkTyped) }
+            var listens by remember { mutableStateOf(app.store.listens) }
+            var away by remember { mutableStateOf(app.store.talkAway) }
+            var accent by remember { mutableStateOf(app.store.accent) }
+            var speed by remember { mutableFloatStateOf(app.store.speed) }
+            Choice("Also when I type", null, typed) { typed = it; app.store.talkTyped = it }
+            Choice("Listen after a question", "When you spoke, the microphone opens by itself for your answer, for a few seconds.", listens) { listens = it; app.store.listens = it }
+            Choice("Out loud when the app is closed", "Off: then only with headphones.", away) { away = it; app.store.talkAway = it }
+            Pick("Voice", listOf("Indian" to "IN", "American" to "US", "British" to "GB"), accent) { accent = it; app.store.accent = it }
+            Pick("Speed", listOf("Slow" to 0.8f, "Normal" to 1f, "Fast" to 1.25f), speed) { speed = it; app.store.speed = it }
+            OutlinedButton({ Talk.say(app, "This is how I talk to you.") }, shape = RoundedCornerShape(10.dp)) { Text("Try it", color = c.ink) }
+            Talk.trouble?.let { Note(it, color = c.cutaway) }
         }
+        HorizontalDivider(color = c.edge)
         Text("Connected to ${app.pc?.name}", fontWeight = FontWeight.SemiBold)
         Note("Encrypted from this phone to the PC. The relay in between (${RelayAddress.all(app.pc?.relays).joinToString { it.host }}) sees that something is sent, never what.")
         OutlinedButton({ if (!sure) sure = true else { app.leave(); close() } }, shape = RoundedCornerShape(10.dp)) { Text(if (sure) "Really disconnect?" else "Disconnect this phone", color = c.cutaway) }
         Note("Freefall for Android ${BuildConfig.VERSION_NAME}")
+    }
+}
+
+@Composable
+private fun Choice(title: String, note: String?, on: Boolean, strong: Boolean = false, set: (Boolean) -> Unit) =
+    Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = set), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) { Text(title, fontWeight = if (strong) FontWeight.SemiBold else FontWeight.Normal); if (note != null) Note(note) }
+        Switch(on, null)
+    }
+
+@Composable
+private fun <T> Pick(title: String, all: List<Pair<String, T>>, now: T, set: (T) -> Unit) {
+    val c = LocalPaint.current
+    Column {
+        Text(title)
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(1.dp, c.edge, RoundedCornerShape(10.dp))) {
+            for ((label, value) in all) Text(label, Modifier.weight(1f).selectable(value == now, role = Role.RadioButton) { set(value) }.background(if (value == now) c.raised else Color.Transparent).padding(vertical = 12.dp),
+                color = if (value == now) c.ink else c.ink2, fontSize = 14.sp, fontWeight = if (value == now) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.Center)
+        }
     }
 }

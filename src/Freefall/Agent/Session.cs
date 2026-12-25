@@ -490,6 +490,22 @@ public sealed class Session : IDisposable
         return cap.App(_exec.Target ?? throw new CaptureException("Private mode is on, and no app is shared yet.")).Jpeg;
     }
 
+    /// The same, again and again, for a phone that looks on. To be called on one thread only.
+    internal Func<int, bool, (PixelCanvas?, int, int)> Live()
+    {
+        Capturer? cap = null;
+        return (edge, must) =>
+        {
+            if (cap is null)
+            {
+                var secrets = new SecretFields(new Uia());
+                cap = new Capturer(() => Now) { HidePasswordManagers = Cfg.HidePasswordManagers, Secrets = () => secrets.Look(Cfg.PrivateMode ? _exec.Target?.Pid : null) };
+            }
+            cap.MaxEdge = edge;
+            return !Cfg.PrivateMode ? cap.Live(Displays.UnderPointer(), null, must) : cap.Live(null, _exec.Target ?? throw new CaptureException("Private mode is on, and no app is shared yet."), must);
+        };
+    }
+
     volatile CapturedFrame? _lastFrame;
     /// 32 by 32 grey points of the last picture around a place on the screen.
     byte[]? Around(double x, double y)

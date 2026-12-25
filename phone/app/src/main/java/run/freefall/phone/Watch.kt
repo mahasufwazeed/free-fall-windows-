@@ -93,7 +93,8 @@ class Watch : Service() {
             val gone = app.line != Link.Line.Here
             if (over || gone) { if (quietSince == 0L) quietSince = now() } else quietSince = 0
             main.removeCallbacks(again)
-            if (quietSince > 0 && now() - quietSince > (if (gone) 600_000 else 1500)) {
+            if (quietSince > 0 && now() - quietSince > (if (gone) 600_000 else 1500) && !Talk.speaking) {
+                if (gone) Talk.lost(app, "The PC is no longer there.")
                 if (!app.visible) { show(app, ENDED, result(app, gone)) }
                 end(app)
                 if (!app.visible) app.close()

@@ -385,7 +385,7 @@ static class EndToEnd
             var k = 1366 / d.Bounds.W;
             string At(string name, double dx = 0.5, double dy = 0.5) { var r = fx.Rect(name); return $"{Math.Round((r.X + r.W * dx - d.Bounds.X) * k)} {Math.Round((r.Y + r.H * dy - d.Bounds.Y) * k)}"; }
             object Settings(string mode, bool drive = false, bool priv = false, bool seen = true) => new { Onboarded = true, OpenKeys = "Ctrl+Alt+Shift+F11", TalkKeys = "Ctrl+Alt+Shift+F12", Mode = mode, DriveAllowed = drive, Provider = "Local", Models = new Dictionary<string, string> { ["Local"] = "scripted" }, ModelSeesFreefall = seen, Accepted = Array.Empty<string>(), PrivateMode = priv, PrivateApp = priv ? "Freefall-fixture" : "", Countdown = 6, ShowBuddy = true };
-            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("phone", Phone), ("android", Android), ("real", Real), ("reallong", RealLong) };
+            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("phone", Phone), ("watch", Watch), ("android", Android), ("real", Real), ("reallong", RealLong) };
             foreach (var (name, go) in suites) if (only.Length == 0 ? name is not ("real" or "android") : only.Split(',').Contains(name)) { Console.WriteLine($"{name}  ({clock.Elapsed.TotalSeconds:0} s)"); go(); }
 
             void Background()
@@ -1796,17 +1796,19 @@ static class EndToEnd
                     Until(() => Tasks().Count > n && Line("question", "id").Length == 0, 5);
 
                     fx.Mark(); Front(fx.Window);
+                    n = Tasks().Count;
                     ph.Do("click delete account");
                     var open = Until(() => Line("question", "id").Length > 0, 5);
                     ph.Do("do it now");
                     Check("“do it now”, said on the phone", open && Until(() => fx.Saw("click delete"), 5), string.Join(" / ", fx.New) + LogTail());
 
+                    Until(() => Tasks().Count > n, 3); // it is in the history a moment after the click
                     _model.Play("wait 9000\ndone \"late\"\n"); Front(fx.Window);
                     n = Tasks().Count;
                     ph.Do("wait here for a while please");
                     Check("it is busy", Until(() => S().GetProperty("busy").GetBoolean() && Line("task", "title").StartsWith("wait here"), 6), S().ToString());
                     ph.Say(new() { ["t"] = "stop", ["id"] = Guid.NewGuid().ToString("N") });
-                    Check("stopped from the phone", Until(() => Tasks().Count > n, 3) && !Tasks()[0].Landed, Say(Tasks().FirstOrDefault()));
+                    Check("stopped from the phone", Until(() => Tasks().Count > n, 3) && Tasks()[0] is { Landed: false } ended && ended.Title.StartsWith("wait here") && Until(() => !S().GetProperty("busy").GetBoolean(), 2), Say(Tasks().FirstOrDefault()));
 
                     ph.Say(new() { ["t"] = "screen", ["id"] = Guid.NewGuid().ToString("N") });
                     var seen = Until(() => ph.Pictures.Count > 0, 8);
@@ -1823,6 +1825,96 @@ static class EndToEnd
 
                     ph.Say(new() { ["t"] = "leave", ["id"] = Guid.NewGuid().ToString("N") });
                     Check("the phone leaves: its secret is gone from the PC", Until(() => KeyVault.Read($"phone-{id}") is null, 4) && Until(() => relay.Clients == 1, 4), relay.Clients);
+                }
+                finally { KeyVault.Delete($"phone-{id}"); }
+            }
+
+            // The live view, from the real app to a phone made of code. What is on the screen is compared in memory only.
+            void Watch()
+            {
+                if (KeyVault.Vault != Vault) throw new InvalidOperationException("the tests would touch the user's own keys, so nothing was tried");
+                using var relay = new FakeRelay();
+                var secret = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+                const string id = "e2ewatch";
+                try
+                {
+                    KeyVault.Save($"phone-{id}", Convert.ToBase64String(secret));
+                    var phones = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["Id"] = id, ["Name"] = "Test phone" });
+                    StartApp(Knowing(("PhoneOn", true), ("Phones", phones), ("PhoneRelay", relay.Address), ("DriveAllowed", true), ("Mode", "Drive")));
+                    using var ph = new CodePhone(relay.Address, secret, "Test phone");
+                    var viewer = new Freefall.Tests.Live.Viewer();
+                    var shown = 0;
+                    var biggest = 0L; // the largest piece since the last look
+                    int Films() { lock (ph.Got) return ph.Film.Count; }
+                    void Show() { lock (ph.Got) for (; shown < ph.Film.Count; shown++) { viewer.Show(ph.Film[shown].Packet); if (!viewer.Whole) biggest = Math.Max(biggest, viewer.Area); } }
+                    void Want(bool on) => ph.Say(new() { ["t"] = "live", ["id"] = Guid.NewGuid().ToString("N"), ["on"] = on, ["edge"] = 1600, ["rate"] = 200, ["whole"] = true });
+                    // A place of the test's window in the picture: how dark it is, and how much of it is not white.
+                    int[] Greys(string name)
+                    {
+                        var r = fx.Rect(name); var q = viewer.W / d.Bounds.W;
+                        int x1 = (int)((r.X + 4 - d.Bounds.X) * q), y1 = (int)((r.Y + 4 - d.Bounds.Y) * q), x2 = (int)((r.X + r.W - 4 - d.Bounds.X) * q), y2 = (int)((r.Y + r.H - 4 - d.Bounds.Y) * q);
+                        return [.. from y in Enumerable.Range(y1, y2 - y1) from x in Enumerable.Range(x1, x2 - x1) let i = (y * viewer.W + x) * 4 select (viewer.Bits[i] + viewer.Bits[i + 1] + viewer.Bits[i + 2]) / 3];
+                    }
+                    Check("the phone reaches the PC", ph.Join(8) && Until(() => { ph.Ping(); return ph.Last("state") is { } st && st.GetProperty("ready").GetBoolean(); }, 8), LogTail());
+                    Check("the PC says that it can do this", ph.Last("state")!.Value.TryGetProperty("live", out var can) && can.GetBoolean());
+                    Front(fx.Window);
+                    double Costs(int ms) { _app!.Refresh(); var was = _app.TotalProcessorTime; var w = Stopwatch.StartNew(); Thread.Sleep(ms); _app.Refresh(); return (_app.TotalProcessorTime - was).TotalMilliseconds / w.ElapsedMilliseconds * 100; }
+                    Thread.Sleep(1500);
+                    var alone = Costs(3000);
+                    var clock = Stopwatch.StartNew();
+                    Want(true);
+                    var came = Until(() => Films() > 0, 6);
+                    var first = clock.ElapsedMilliseconds;
+                    if (!came) { Check("the screen comes", false, ph.Last("noscreen")?.ToString() + LogTail()); return; }
+                    Show();
+                    Check("the whole screen first", viewer.N == 1 && Math.Abs(viewer.W / (double)viewer.H - d.Bounds.W / d.Bounds.H) < 0.01 && Math.Max(viewer.W, viewer.H) <= 1600, $"{viewer.W} x {viewer.H}");
+                    Console.WriteLine($"       {first} ms to the first picture, {ph.Film[0].Packet.Length / 1024} KB, {viewer.W} x {viewer.H}");
+                    Check("the test's window is in it", Greys("canvas").Average() is > 205 and < 250 && Greys("save").Distinct().Count() > 20, Greys("canvas").Average());
+                    Check("the password field is black", Greys("password").Average() < 6, Greys("password").Average());
+                    Thread.Sleep(1500); Show();
+
+                    // A letter
+                    var before = Films(); biggest = 0;
+                    var white = Greys("name").Count(g => g < 100);
+                    clock.Restart();
+                    _model.Play($"click {At("name")}\ntype \"HELLO WORLD HELLO\"\ndone \"typed\"\n");
+                    ph.Do("write something into the name field for me");
+                    Check("what is typed appears on the phone", Until(() => { Show(); return Greys("name").Count(g => g < 100) > white + 60; }, 12), $"{white}, then {Greys("name").Count(g => g < 100)}" + LogTail());
+                    Thread.Sleep(700); Show();
+                    lock (ph.Got) Console.WriteLine($"       {ph.Film.Count - before} pieces, {ph.Film.Skip(before).Sum(f => f.Packet.Length) / 1024} KB for it");
+                    Check("the numbers have no gap", ph.Film.Select((f, i) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(f.Packet.AsSpan(1)) == i + 1).All(x => x));
+
+                    // From a change on the screen to the phone
+                    var times = new List<long>();
+                    for (var i = 0; i < 6; i++)
+                    {
+                        Until(() => { Show(); return true; }, 1); Thread.Sleep(400); Show();
+                        var was = Greys("agree"); clock.Restart();
+                        ph.Do("click agree");
+                        if (Until(() => { Show(); var g = Greys("agree"); return g.Zip(was).Count(p => Math.Abs(p.First - p.Second) > 60) > 12; }, 4)) times.Add(clock.ElapsedMilliseconds);
+                    }
+                    times.Sort();
+                    Check("said on the phone, done, and seen there", times.Count >= 5 && times[times.Count / 2] < 1200, string.Join(", ", times));
+                    if (times.Count > 0) Console.WriteLine($"       {times[times.Count / 2]} ms from the word to seeing it, with a relay on this PC ({string.Join(", ", times)})");
+
+                    // What it costs this PC
+                    Thread.Sleep(3500);
+                    var pieces = Films(); var part = Costs(4000);
+                    Console.WriteLine($"       {alone:0} % of one core without a phone, {part:0} % while it is watched ({Films() - pieces} pieces in 4 s)");
+                    Check("it does not slow the PC down", part - alone < 45, $"{alone:0} %, then {part:0} %");
+
+                    Want(false); Thread.Sleep(700); before = Films();
+                    Thread.Sleep(1500);
+                    Check("the phone stops looking, and nothing is sent", Films() == before, Films() - before);
+                    Check("the log says when, not what", LogTail(3000) is var log && log.Contains("phone: looks at the screen, live") && log.Contains("phone: no longer looks"), LogTail());
+
+                    // The user does not want it to be seen
+                    Check("nothing of it could be read at the relay", !relay.Seen.Any(x => x.Body.AsSpan().IndexOf(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 }) >= 0));
+                    StartApp(Knowing(("PhoneOn", true), ("Phones", phones.DeepClone()), ("PhoneRelay", relay.Address), ("PhoneSees", false)));
+                    using var other = new CodePhone(relay.Address, secret, "Test phone");
+                    Check("again after a restart", other.Join(10), LogTail());
+                    other.Say(new() { ["t"] = "live", ["id"] = "x1", ["on"] = true, ["edge"] = 1600, ["rate"] = 200 });
+                    Check("switched off on the PC, the phone hears why", Until(() => other.Last("noscreen")?.Text("why").Contains("switched off") == true, 5) && other.Film.Count == 0, other.Last("noscreen")?.ToString() + LogTail());
                 }
                 finally { KeyVault.Delete($"phone-{id}"); }
             }

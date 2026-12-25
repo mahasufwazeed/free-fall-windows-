@@ -89,6 +89,8 @@ sealed class CodePhone : IDisposable
     public PhoneSession? Session;
     public readonly List<JsonElement> Got = [];
     public readonly List<byte[]> Pictures = [];
+    /// The pieces of the live view, and when they came. It says at once that it shows them, like the app.
+    public readonly List<(byte[] Packet, long At)> Film = [];
     public string Out => "freefall/" + PhoneCrypto.Topic(_secret, "pc");
 
     public CodePhone(string relay, byte[] secret, string name)
@@ -101,6 +103,7 @@ sealed class CodePhone : IDisposable
         {
             if (b[0] == PhoneCrypto.Welcome) { if (Session is null && PhoneCrypto.Welcomed(_secret, _key, b) is { } w) Session = w.Session; return; }
             if (Session?.Unpack(b) is not { } plain) return;
+            if (plain[0] == 2) { lock (Got) Film.Add((plain, Environment.TickCount64)); Say(new() { ["t"] = "seen", ["n"] = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(plain.AsSpan(1)) }); return; }
             lock (Got) if (plain[0] == 1) Pictures.Add(plain[1..]); else Got.Add(JsonDocument.Parse(plain.AsMemory(1)).RootElement.Clone());
         };
     }
@@ -138,7 +141,7 @@ static class Phones
     /// what a PC would say: a task with steps, a question before "delete", an answer. "Remove this phone" does that.
     public static int Host(string relays, string? picture)
     {
-        var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "0.6.0", ["mode"] = "Drive", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
+        var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "0.7.0", ["live"] = true, ["mode"] = "Drive", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
         var gate = new Lock();
         var askedAt = 0L;
         string Now() { lock (gate) { if (state["question"] is JsonObject q) q["left"] = Math.Max(0, 60 - (int)((Environment.TickCount64 - askedAt) / 1000)); return state.ToJsonString(); } }
@@ -151,36 +154,93 @@ static class Phones
         var answer = new System.Collections.Concurrent.BlockingCollection<bool>();
         var stop = false;
         static JsonArray Steps(params (string, string)[] s) => new([.. s.Select(x => (JsonNode)new JsonObject { ["text"] = x.Item1, ["state"] = x.Item2, ["time"] = x.Item2 == "done" ? "0.8 s" : "" })]);
+        var turn = 0;
         void Play(string text)
         {
             stop = false;
+            var me = Interlocked.Increment(ref turn); // a new request replaces the one that runs
+            void If(Action<JsonObject> change) { if (me == turn) Set(change); }
+            bool Has(string w) => text.Contains(w, StringComparison.OrdinalIgnoreCase);
+            // What a real PC sends for a short command, a mistake, a question of the model and a plan
+            void Over(bool landed, string line, string? problem = null, string? asks = null, string? says = null)
+            {
+                If(s => { s["busy"] = false; s["line"] = line; s["task"] = new JsonObject { ["id"] = Guid.NewGuid().ToString("N"), ["title"] = text, ["ended"] = true, ["landed"] = landed, ["problem"] = problem }; s["steps"] = Steps((text, landed ? "done" : "failed")); s["answer"] = says; s["asks"] = asks; s.Remove("question"); s.Remove("plan"); });
+                Log($"over, landed {landed}");
+            }
+            if (Has("volume")) { Over(true, "Volume 40 %"); return; }
+            if (Has("save")) { Over(false, "Needs a look", "There is no single “save” to click"); return; }
+            if (Has("which")) { Over(false, "Waiting for you", asks: "Which Anna do you mean?"); return; }
+            if (Has("tamil")) { Over(true, "Done", says: "காலை வணக்கம்"); return; }
+            If(s => { s.Remove("asks"); s.Remove("plan"); });
+            if (Has("plan"))
+            {
+                for (var i = 0; i < 2 && !stop; i++)
+                {
+                    If(s => { s["busy"] = true; s["line"] = "Working"; s["task"] = new JsonObject { ["id"] = "plan", ["title"] = text, ["ended"] = false, ["landed"] = false }; s["answer"] = null; s["plan"] = Steps(("Open the mail", i == 0 ? "active" : "done"), ("Write to Anna", i == 0 ? "later" : "active")); });
+                    Thread.Sleep(6000);
+                }
+                Over(true, "Done", says: "The mail to Anna is written.");
+                return;
+            }
             var task = new JsonObject { ["id"] = Guid.NewGuid().ToString("N"), ["title"] = text, ["ended"] = false, ["landed"] = false, ["seconds"] = 0 };
-            Set(s => { s["busy"] = true; s["line"] = "Thinking"; s["task"] = task; s["steps"] = Steps(); s["answer"] = null; s.Remove("question"); });
+            If(s => { s["busy"] = true; s["line"] = "Thinking"; s["task"] = task; s["steps"] = Steps(); s["answer"] = null; s.Remove("question"); });
             Thread.Sleep(1200);
-            Set(s => { s["line"] = "Working"; s["steps"] = Steps(("Open Chrome", "done"), ("Type 18 characters", "active")); });
+            If(s => { s["line"] = "Working"; s["steps"] = Steps(("Open Chrome", "done"), ("Type 18 characters", "active")); });
             Thread.Sleep(1500);
             var ok = true;
             if (text.Contains("delete", StringComparison.OrdinalIgnoreCase) || text.Contains("send", StringComparison.OrdinalIgnoreCase))
             {
                 while (answer.TryTake(out _)) { }
                 askedAt = Environment.TickCount64;
-                Set(s => { s["line"] = "Waiting for you"; s["question"] = new JsonObject { ["id"] = "q" + Guid.NewGuid().ToString("N")[..6], ["ask"] = "Press “Delete account”?", ["why"] = "This cannot be undone.", ["hands"] = false, ["left"] = 60 }; });
+                If(s => { s["line"] = "Waiting for you"; s["question"] = new JsonObject { ["id"] = "q" + Guid.NewGuid().ToString("N")[..6], ["ask"] = "Press “Delete account”?", ["why"] = "This cannot be undone.", ["hands"] = false, ["left"] = 60 }; });
                 Log("asks");
-                ok = answer.TryTake(out var yes, 60_000) && yes;
+                var yes = false;
+                for (var n = 0; n < 600 && me == turn && !answer.TryTake(out yes, 100); n++) { }
+                ok = yes;
+                if (me != turn) return;
                 Log($"answered {ok}");
-                Set(s => s.Remove("question"));
+                If(s => s.Remove("question"));
             }
             for (var i = 0; i < (text.Contains("long") ? 40 : 3) && !stop; i++) Thread.Sleep(500);
-            Set(s => { s["busy"] = false; s["line"] = ok && !stop ? "Done" : "Stopped"; var t = task.DeepClone(); t["ended"] = true; t["landed"] = ok && !stop; if (!ok || stop) t["problem"] = "Stopped by you"; s["task"] = t; s["steps"] = Steps(("Open Chrome", "done"), ("Type 18 characters", ok ? "done" : "failed")); if (ok && !stop) s["answer"] = "There are 3 trains to Madurai tonight. The first one leaves at 20:40."; });
+            If(s => { s["busy"] = false; s["line"] = ok && !stop ? "Done" : "Stopped"; var t = task.DeepClone(); t["ended"] = true; t["landed"] = ok && !stop; if (!ok || stop) t["problem"] = "Stopped by you"; s["task"] = t; s["steps"] = Steps(("Open Chrome", "done"), ("Type 18 characters", ok ? "done" : "failed")); if (ok && !stop) s["answer"] = "There are 3 trains to Madurai tonight. The first one leaves at 20:40."; });
             Log($"over, landed {ok && !stop}");
         }
+        // A screen where something happens: the picture, a square that wanders, and a line for each step
+        LiveView? view = null;
+        var tick = 0;
+        (PixelCanvas?, int, int) Screen(int edge, bool must)
+        {
+            var from = new System.Windows.Media.Imaging.BitmapImage(new Uri(Path.GetFullPath(picture!)));
+            var bits = new System.Windows.Media.Imaging.FormatConvertedBitmap(from, System.Windows.Media.PixelFormats.Bgr32, null, 0);
+            int w = Math.Max(1280, bits.PixelWidth), h = Math.Max(720, bits.PixelHeight);
+            var c = new PixelCanvas(w, h);
+            Live.Fill(c, 0, 0, w, h, 0x604020);
+            unsafe { bits.CopyPixels(new System.Windows.Int32Rect(0, 0, bits.PixelWidth, bits.PixelHeight), (nint)(c.Bits + (((h - bits.PixelHeight) / 2) * w + (w - bits.PixelWidth) / 2) * 4), w * h * 4 - (((h - bits.PixelHeight) / 2) * w + (w - bits.PixelWidth) / 2) * 4, w * 4); }
+            var busy = Now().Contains("\"busy\":true");
+            var t = busy ? ++tick : tick;
+            Live.Fill(c, 40 + t * 6 % (w - 120), h - 60, 40, 40, 0x20A0FF);
+            return (c, 60 + t * 6 % (w - 120), h - 40);
+        }
+        var trips = new List<long>();
+        var sent = new System.Collections.Concurrent.ConcurrentDictionary<uint, long>();
+        host.Seen += (_, n, whole) => { view?.Seen(n, whole); if (sent.TryRemove(n, out var at)) lock (trips) trips.Add(Environment.TickCount64 - at); if (whole) Log($"one is missing before {n}"); };
+        // As one from before the live view
+        if (Environment.GetEnvironmentVariable("HOST_OLD") is not null) state.Remove("live");
         host.Wants += (d, m) =>
         {
             Log($"wants {m.GetRawText()}");
+            if (m.Text("t") == "live" && picture is not null)
+            {
+                if (!m.GetProperty("on").GetBoolean()) { if (view is { } v) lock (trips) { trips.Sort(); Log($"live is over: {v.Pictures} pictures, {v.Bytes / 1024} KB, there and back in {(trips.Count > 0 ? trips[trips.Count / 2] : 0)} ms, 9 of 10 in {(trips.Count > 0 ? trips[trips.Count * 9 / 10] : 0)} ms"); trips.Clear(); } view?.Dispose(); view = null; return; }
+                var (edge, rate) = (m.GetProperty("edge").GetInt32(), m.GetProperty("rate").GetInt32() * 1000);
+                if (view is { Alive: true }) { view.Keep(edge, rate); if (m.GetProperty("whole").GetBoolean()) view.Again(); } else view = new LiveView(Screen, p => { sent[System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(p.AsSpan(1))] = Environment.TickCount64; host.Film(d, p); }, why => host.Post(d, new() { ["t"] = "noscreen", ["why"] = why }), edge, rate);
+                return;
+            }
             var text = m.Text("text");
             switch (m.Text("t"))
             {
                 case "do" when text.Contains("remove this phone", StringComparison.OrdinalIgnoreCase): KeyVault.Delete($"phone-{d.Id}"); File.Delete(known); host.Remove(d); break;
+                case "do" when Now().Contains("\"question\":") && Freefall.Core.Quick.Parse(text, Freefall.Core.Around.Nothing with { Asking = true }) is [{ What: Freefall.Core.Do.Yes or Freefall.Core.Do.No } q]: answer.Add(q.What == Freefall.Core.Do.Yes); break;
                 case "do": _ = Task.Run(() => Play(text)); break;
                 case "answer": answer.Add(m.GetProperty("yes").GetBoolean()); break;
                 case "stop": stop = true; answer.Add(false); break;
