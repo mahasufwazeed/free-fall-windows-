@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -193,7 +194,7 @@ private fun Remote(app: App) {
     var text by rememberSaveable { mutableStateOf("") }
     var check by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
-    var looking by rememberSaveable { mutableStateOf(false) }
+    var looking by rememberSaveable { mutableStateOf(app.agent.on) } // it may go on since the app was closed
     var speaks by remember { mutableStateOf(app.store.languages) }
     var tongue by remember { mutableStateOf(app.store.tongue) }
     val voice = remember { Voice(context.applicationContext) { said, sure, lang -> if (sure) { check = false; app.ask(said, true, lang) } else { text = said; check = true; Talk.note(app, "I am not sure I understood. Please check the text, then send it.", lang) } } }
@@ -381,7 +382,7 @@ private fun Ideas(app: App, here: Boolean, left: String, live: () -> Unit, pick:
     OutlinedButton(live, Modifier.fillMaxWidth().height(50.dp), enabled = here, shape = RoundedCornerShape(12.dp)) {
         Icon(painterResource(R.drawable.screen), null, Modifier.size(20.dp), tint = if (here) c.accentText else c.ink2)
         Spacer(Modifier.width(10.dp))
-        Text("Go live: see it and talk", color = if (here) c.ink else c.ink2)
+        Text(if (app.store.agent && app.agent.names.isNotEmpty()) "Talk with ${app.agent.name} and see it" else "Go live: see it and talk", color = if (here) c.ink else c.ink2)
     }
     if (left.isNotEmpty()) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.raised).clickable { pick("continue the task") }.padding(14.dp)) { Column { Note("Go on with"); Text(left) } }
     val recent = app.store.recent
@@ -402,21 +403,39 @@ private fun Live(app: App, close: () -> Unit) {
     val talk = remember { Conversation(app) }
     var talks by remember { mutableStateOf(app.store.talk) }
     var refused by remember { mutableStateOf(false) }
+    // The Live model of the PC, when it has one and the user wants it. Otherwise the phone itself understands commands and requests.
+    val a = app.agent
+    val wants = remember { app.store.agent }
+    val agent = a.on || (wants && a.names.isNotEmpty())
+    var begun by rememberSaveable { mutableStateOf(false) } // who ended it, maybe in the notification, does not want it to begin again by itself
     var resume by rememberSaveable { mutableStateOf(true) } // paused stays paused, also after a call or in another colour
-    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> refused = !ok; if (ok) talk.start() }
+    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { all -> val ok = all[Manifest.permission.RECORD_AUDIO] == true; refused = !ok; if (ok) { if (agent) { begun = true; a.start() } else talk.start() } }
     fun may() = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-    BackHandler { close() }
+    // With notifications Android shows during the conversation that it goes on, and where it ends.
+    fun request() = microphone.launch(if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS) else arrayOf(Manifest.permission.RECORD_AUDIO))
+    fun leave() { a.end(); close() }
+    BackHandler { leave() }
     val view = LocalView.current
     DisposableEffect(Unit) {
         // Here the conversation decides when to listen.
         val before = Talk.listen
         Talk.listen = null
         view.keepScreenOn = true
-        if (!may()) microphone.launch(Manifest.permission.RECORD_AUDIO)
+        if (!may()) request()
         onDispose { view.keepScreenOn = false; talk.end(); app.unwatch(); Talk.listen = before }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { app.watch(); if (resume && may()) talk.start() }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { app.unwatch(); resume = talk.on; if (talk.on) talk.pause(null) }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { app.watch(); if (!agent && s != null && resume && may()) talk.start() }
+    // The Live conversation goes on, like a call.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { app.unwatch(); if (!agent) { resume = talk.on; if (talk.on) talk.pause(null) } }
+    LaunchedEffect(agent, s != null) {
+        if (s == null || !may() || !app.visible) return@LaunchedEffect
+        if (!agent) { if (resume) talk.start() } else { if (talk.on) talk.pause(null); if (!begun) { begun = true; a.start() } }
+    }
+    val activity = LocalActivity.current
+    DisposableEffect(a.on) {
+        activity?.volumeControlStream = if (a.on) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
+        onDispose { activity?.volumeControlStream = AudioManager.STREAM_MUSIC }
+    }
 
     var closer by remember { mutableStateOf(false) }
     val picture = @Composable { m: Modifier -> Monitor(app, busy, m) { closer = it } }
@@ -431,32 +450,50 @@ private fun Live(app: App, close: () -> Unit) {
                     Note(if (!here) "Connecting" else if (s?.on("live") != true) "Every few seconds" else if (live) "Live" else if (app.film.old) "The last picture. The new one is coming" else "Waiting for the picture")
                 }
             }
-            IconButton({ talks = !talks; app.store.talk = talks; if (!talks) Talk.drop() }) { Icon(painterResource(if (talks) R.drawable.sound else R.drawable.silent), if (talks) "Talking is on" else "Talking is off", tint = if (talks) c.ink else c.ink2) }
-            IconButton(close) { Icon(painterResource(R.drawable.close), "Close", tint = c.ink) }
+            IconButton({ talks = !talks; app.store.talk = talks; if (!talks) { Talk.drop(); if (a.on) a.quiet() } }) { Icon(painterResource(if (talks) R.drawable.sound else R.drawable.silent), if (talks) "Talking is on" else "Talking is off", tint = if (talks) c.ink else c.ink2) }
+            IconButton({ leave() }) { Icon(painterResource(R.drawable.close), "Close", tint = c.ink) }
         }
     }
     val words = @Composable {
-        val problem = app.problem ?: s?.text("note")?.takeIf { it.isNotEmpty() } ?: if (here && s?.on("live") != true) "For a moving picture, update Freefall on the PC to version 0.7.0." else null
+        val problem = app.problem ?: s?.text("note")?.takeIf { it.isNotEmpty() } ?: if (here && s?.on("live") != true) "For a moving picture, update Freefall on the PC to version 0.7.0."
+            else if (!here || !wants || agent) null else if (s?.part("talk") == null) "To talk with a Live model here, such as Gemini Live, update Freefall on the PC to version 0.9.0." else "To talk with a Live model here, add a key from Google (Gemini) or OpenAI on the PC, in Settings > Models."
         if (problem != null) Note(problem, color = c.hold)
         if (question != null) Question(question, app) {}
-        val said = talk.words.ifEmpty { talk.you }
-        if (said.isNotEmpty()) Text(said, color = if (talk.words.isEmpty()) c.ink2 else c.ink, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
-        val task = s?.part("task")
-        val step = (s?.get("steps") as? JsonArray)?.lastOrNull() as? JsonObject
-        val asks = s?.text("asks").orEmpty()
-        val answer = s?.text("answer").orEmpty()
-        if (question == null) when {
-            asks.isNotEmpty() -> Text(asks, fontSize = 18.sp, lineHeight = 25.sp)
-            busy -> if (step != null) Step(step, true) else Text(s?.text("line").orEmpty(), color = c.accentText)
-            answer.isNotEmpty() -> SelectionContainer { Text(answer, fontSize = 17.sp, lineHeight = 24.sp) }
-            task?.on("ended") == true -> Text(if (task.on("landed")) Tongue.say("Done.", s?.text("lang").orEmpty()) else task.text("problem").ifEmpty { Tongue.say("That did not work.", s?.text("lang").orEmpty()) }, color = if (task.on("landed")) c.landed else c.cutaway)
+        if (agent) {
+            if (a.you.isNotEmpty()) Text(a.you, color = c.ink2, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            if (a.it.isNotEmpty() && question == null) SelectionContainer { Text(a.it, fontSize = 18.sp, lineHeight = 26.sp) }
+            if (question == null) (s?.part("talk")?.part("step"))?.let { Step(it, true) }
+            (a.note ?: Talk.trouble)?.let { Note(it, color = c.hold) }
+            if (!a.on && a.you.isEmpty() && a.it.isEmpty()) Note("What you say goes through your PC to ${a.company.ifEmpty { "the company of the model" }}, as when you talk at the PC. ${a.name} sees the screen there and works on it.")
+        } else {
+            val said = talk.words.ifEmpty { talk.you }
+            if (said.isNotEmpty()) Text(said, color = if (talk.words.isEmpty()) c.ink2 else c.ink, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            val task = s?.part("task")
+            val step = (s?.get("steps") as? JsonArray)?.lastOrNull() as? JsonObject
+            val asks = s?.text("asks").orEmpty()
+            val answer = s?.text("answer").orEmpty()
+            if (question == null) when {
+                asks.isNotEmpty() -> Text(asks, fontSize = 18.sp, lineHeight = 25.sp)
+                busy -> if (step != null) Step(step, true) else Text(s?.text("line").orEmpty(), color = c.accentText)
+                answer.isNotEmpty() -> SelectionContainer { Text(answer, fontSize = 17.sp, lineHeight = 24.sp) }
+                task?.on("ended") == true -> Text(if (task.on("landed")) Tongue.say("Done.", s?.text("lang").orEmpty()) else task.text("problem").ifEmpty { Tongue.say("That did not work.", s?.text("lang").orEmpty()) }, color = if (task.on("landed")) c.landed else c.cutaway)
+            }
+            (talk.note ?: Talk.trouble)?.let { Note(it, color = c.hold) }
         }
-        (talk.note ?: Talk.trouble)?.let { Note(it, color = c.hold) }
         if (refused) Note("Freefall may not use the microphone. Allow it in the settings of Android.", color = c.cutaway)
     }
     val foot = @Composable {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Note(when {
+            if (agent) Note(when {
+                !a.on -> "Tap to talk with ${a.name}"
+                !here -> "Connecting"
+                question?.on("hands") == true -> "Tap your answer"
+                question != null -> sayIt(app)
+                !a.live -> "Starting ${a.name}"
+                a.speaking -> "Talk or tap to interrupt"
+                a.muted -> "It does not hear you. Tap to go on"
+                else -> "Just talk"
+            }, align = TextAlign.Center) else Note(when {
                 Talk.speaking -> "Tap to interrupt"
                 !talk.on -> "Tap to talk"
                 !here -> "Connecting"
@@ -467,12 +504,14 @@ private fun Live(app: App, close: () -> Unit) {
             }, align = TextAlign.Center)
             Spacer(Modifier.height(8.dp))
             Box(Modifier.fillMaxWidth()) {
-                val size by animateFloatAsState(1f + (if (talk.listening) talk.level * 0.18f else 0f), label = "level")
-                val open = talk.on
-                Box(Modifier.align(Alignment.Center).scale(size).size(72.dp).clip(CircleShape).background(if (open) c.accent else c.raised).border(1.dp, if (open) c.accent else c.edge, CircleShape).clickable { if (may()) talk.touch() else microphone.launch(Manifest.permission.RECORD_AUDIO) }
-                    .semantics { contentDescription = if (Talk.speaking) "Interrupt" else if (open) "Pause the conversation" else "Talk" }, Alignment.Center) {
-                    Icon(painterResource(if (Talk.speaking) R.drawable.sound else R.drawable.mic), null, Modifier.size(32.dp), tint = if (open) Color.White else c.ink)
+                val size by animateFloatAsState(1f + (if (agent) a.level * 0.18f else if (talk.listening) talk.level * 0.18f else 0f), label = "level")
+                val open = if (agent) a.on && !a.muted else talk.on
+                val loud = if (agent) a.speaking else Talk.speaking
+                Box(Modifier.align(Alignment.Center).scale(size).size(72.dp).clip(CircleShape).background(if (open) c.accent else c.raised).border(1.dp, if (open) c.accent else c.edge, CircleShape).clickable { if (!may()) request() else if (!agent) talk.touch() else if (!a.on) a.start() else if (a.speaking) a.quiet() else a.mute(!a.muted) }
+                    .semantics { contentDescription = if (loud) "Interrupt" else if (!open) "Talk" else if (agent) "Close the microphone" else "Pause the conversation" }, Alignment.Center) {
+                    Icon(painterResource(if (loud) R.drawable.sound else if (agent && a.muted) R.drawable.mic_off else R.drawable.mic), null, Modifier.size(32.dp), tint = if (open) Color.White else c.ink)
                 }
+                if (agent && a.on) OutlinedButton({ a.end() }, Modifier.align(Alignment.CenterStart), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 16.dp)) { Text("End", color = c.ink) }
                 if (busy) Button({ app.stop() }, Modifier.align(Alignment.CenterEnd), colors = ButtonDefaults.buttonColors(containerColor = c.cutaway, contentColor = if (isSystemInDarkTheme()) Color.Black else Color.White), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Stop") }
             }
         }
@@ -601,6 +640,15 @@ private fun Settings(app: App, speaks: List<String>, speak: (List<String>) -> Un
             OutlinedButton({ Talk.say(app, Tongue.say("This is how I talk to you.", app.store.tongue), lang = app.store.tongue) }, shape = RoundedCornerShape(10.dp)) { Text("Try it", color = c.ink) }
             Talk.trouble?.let { Note(it, color = c.cutaway) }
         }
+        HorizontalDivider(color = c.edge)
+        var agent by remember { mutableStateOf(app.store.agent) }
+        val names = app.agent.names
+        Choice("Live agent", when {
+            names.isNotEmpty() -> "On the live page ${app.agent.name} listens, answers and works, as on the PC. Your voice goes through the PC to ${app.agent.company}. Off: the phone itself understands commands and requests."
+            app.state?.part("talk") != null -> "Needs a key from Google (Gemini) or OpenAI on the PC, in Settings > Models."
+            else -> "Gemini Live or OpenAI Realtime on the live page, with Freefall 0.9.0 or newer on the PC."
+        }, agent, true) { agent = it; app.store.agent = it }
+        if (agent && names.size > 1) Pick("Talk with", names.map { it to it }, app.agent.name) { app.agent(it) }
         HorizontalDivider(color = c.edge)
         Text("Connected to ${app.pc?.name}", fontWeight = FontWeight.SemiBold)
         Note("Encrypted from this phone to the PC. The relay in between (${RelayAddress.all(app.pc?.relays).joinToString { it.host }}) sees that something is sent, never what.")

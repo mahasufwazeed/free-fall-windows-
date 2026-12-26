@@ -23,7 +23,9 @@ class App : Application() {
     private var link: Link? = null
     private var pairing: Link? = null
     private var shown = 0
-    private val later = Runnable { if (shown == 0 && !Watch.on) close() }
+    private val later = Runnable { if (shown == 0 && !Watch.on && !agent.on) close() }
+    /** The Live model of the PC, on this phone. */
+    val agent = Agent(this)
 
     // What the screen shows. Written on the main thread only.
     var pc by mutableStateOf<Pc?>(null)
@@ -74,6 +76,7 @@ class App : Application() {
             override fun line(now: Link.Line) = on { val back = now == Link.Line.Here && line != now; line = now; Watch.look(this@App); if (back && watching) watch(true) }
             override fun said(o: JsonObject) = on { hear(o) }
             override fun picture(jpeg: ByteArray) { film.show(jpeg); on { pictureProblem = null } }
+            override fun sound(p: Piece) { if (link === mine) agent.sound(p) }
             override fun film(p: ByteArray) { film.show(p) { n, missing -> pictureProblem = null; mine.seen(n, missing) } }
             override fun arrived(id: String) = on { if (sending?.first == id) sending = null }
             override fun lost(what: JsonObject) = on {
@@ -82,9 +85,10 @@ class App : Application() {
                     "do" -> problem = "Not sent: ${p.name} did not answer. Is it on, and is Freefall running there?"
                     // Known only half a minute later. By then a newer request may have brought the picture.
                     "screen", "live" -> if (watching && !film.now) pictureProblem = "${p.name} did not answer."
-                    "answer", "stop" -> problem = "That did not reach ${p.name}."
+                    "talk" -> if (what.on("on")) agent.end("${p.name} did not answer.")
+                    "answer", "reply", "stop" -> problem = "That did not reach ${p.name}."
                 }
-                if (what.text("t") !in listOf("screen", "live")) Talk.lost(this@App, "That did not reach the PC. Is it on and awake?")
+                if (what.text("t") !in listOf("screen", "live", "talk", "agent")) Talk.lost(this@App, "That did not reach the PC. Is it on and awake?")
                 Watch.look(this@App)
             }
         })
@@ -95,7 +99,8 @@ class App : Application() {
 
     private fun hear(o: JsonObject) {
         when (o.text("t")) {
-            "state" -> { state = o; stateAt = android.os.SystemClock.elapsedRealtime(); Talk.look(this); Watch.look(this) }
+            "state" -> { state = o; stateAt = android.os.SystemClock.elapsedRealtime(); Talk.look(this); Watch.look(this); agent.look() }
+            "words" -> agent.words(o)
             "noscreen" -> pictureProblem = o.text("why")
             "gone" -> forget("${pc?.name ?: "The PC"} removed this phone. Connect it again if that was not meant.")
         }
@@ -117,7 +122,15 @@ class App : Application() {
         Watch.begin(this)
     }
     fun answer(question: String, yes: Boolean) { Talk.quiet(); open(); link?.ask("answer", mapOf("q" to JsonPrimitive(question), "yes" to JsonPrimitive(yes))) }
-    fun stop() { Talk.quiet(); link?.ask("stop") }
+    fun stop() { Talk.quiet(); link?.ask("stop"); agent.end("Stopped.") }
+    /** What was said to a question during a Live conversation. */
+    fun reply(question: String, text: String) { link?.ask("reply", mapOf("q" to JsonPrimitive(question), "text" to JsonPrimitive(text))) }
+    fun talk(on: Boolean, round: Long) { open(); link?.ask("talk", mapOf("on" to JsonPrimitive(on), "round" to JsonPrimitive(round)), true); if (watching) watch(false) }
+    fun sound(p: Piece) { link?.sound(p) }
+    /** Which Live model, by its name. */
+    fun agent(name: String) { link?.ask("agent", mapOf("name" to JsonPrimitive(name)), true) }
+    /** Nobody looks, and nothing runs: the line is not needed much longer. */
+    fun closeSoon() { main.removeCallbacks(later); main.postDelayed(later, 5000) }
     fun clear() { problem = null; link?.ask("clear") }
 
     /** The live view is on the phone's screen. */
@@ -136,7 +149,7 @@ class App : Application() {
         val live = state?.on("live") == true
         // Paid by the megabyte: smaller, and with more patience.
         val dear = getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
-        if (live) link?.ask("live", mapOf("on" to JsonPrimitive(true), "look" to JsonPrimitive(look), "soft" to JsonPrimitive(true), "edge" to JsonPrimitive(if (dear) 1280 else 1600), "rate" to JsonPrimitive(if (dear) 60 else 200), "whole" to JsonPrimitive(whole)), true)
+        if (live) link?.ask("live", mapOf("on" to JsonPrimitive(true), "look" to JsonPrimitive(look), "soft" to JsonPrimitive(true), "edge" to JsonPrimitive(if (dear) 1280 else 1600), "rate" to JsonPrimitive(if (agent.on) (if (dear) 40 else 130) else if (dear) 60 else 200) /* the voices need room */, "whole" to JsonPrimitive(whole)), true)
         else if (line == Link.Line.Here && state != null) link?.ask("screen") // a PC from before the live view: a picture now and then
         main.postDelayed(keep, if (live) 20_000 else if (state == null) 500 else if (dear) 6000 else 2500)
     }
@@ -195,6 +208,7 @@ class App : Application() {
         watching = false
         film.end()
         joinProblem = why
+        agent.end(tell = false)
         Talk.drop()
         Watch.end(this)
     }

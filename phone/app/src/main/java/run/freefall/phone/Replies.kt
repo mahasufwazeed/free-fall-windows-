@@ -57,10 +57,7 @@ class Replies {
             }
             question = q.text("id")
             again = q.again()
-            val why = q.text("why").let { if (it.isEmpty()) "" else " " + ended(it) }
-            // A password or a payment: the PC wants a finger, not a voice.
-            return if (q.on("hands")) Say("${my("I need your answer.")} ${ended(q.text("ask"))}$why ${my("Please tap it on the phone.")}", Kind.Asks)
-            else Say("${my("I need your answer.")} ${ended(q.text("ask"))}$why ${my("Should I?")}", Kind.Asks, true)
+            return asks(q, lang)
         }
         if (s.on("busy")) {
             quiet = 0
@@ -105,9 +102,18 @@ class Replies {
 
     companion object {
         /** The names of a state, not something that was done. */
-        private val NOTHING_NEW = setOf("", "Done", "Ready", "Live", "Starting", "Not connected", "Off", "Listening", "Thinking", "Working", "Waiting for you", "Paused", "Needs a look")
+        private val NOTHING_NEW = setOf("", "Done", "Ready", "Live", "Live on your phone", "Live, from your phone", "Starting", "Not connected", "Off", "Listening", "Thinking", "Working", "Waiting for you", "Paused", "Needs a look")
         private const val LONG = 420
         private const val ON_SCREEN = "The rest is on the screen."
+
+        /** A question of the PC, read out. */
+        fun asks(q: JsonObject, lang: String): Say {
+            fun my(sentence: String) = Tongue.say(sentence, lang)
+            val why = q.text("why").let { if (it.isEmpty()) "" else " " + ended(it) }
+            // A password or a payment: the PC wants a finger, not a voice.
+            return if (q.on("hands")) Say("${my("I need your answer.")} ${ended(q.text("ask"))}$why ${my("Please tap it on the phone.")}", Kind.Asks)
+            else Say("${my("I need your answer.")} ${ended(q.text("ask"))}$why ${my("Should I?")}", Kind.Asks, true)
+        }
 
         private fun ended(t: String) = t.trim().let { if (it.isEmpty() || it.last() in ".?!…:।؟。？！") it else "$it." }
 

@@ -56,6 +56,8 @@ public sealed class PhoneHost : IDisposable
     public event Action<PhoneDevice, JsonElement>? Wants;
     /// It shows picture `n` of the film. The last value: one was missing before it.
     public event Action<PhoneDevice, uint, bool>? Seen;
+    /// A piece of sound from its microphone, perhaps twice and not in order.
+    public event Action<PhoneDevice, SoundPiece>? Heard;
     public event Action? Changed;
     public Func<PhoneDevice, byte[], bool> Keep { get; init; } = (d, s) => KeyVault.Save($"phone-{d.Id}", Convert.ToBase64String(s));
 
@@ -176,6 +178,7 @@ public sealed class PhoneHost : IDisposable
     {
         PhoneDevice? from = null;
         JsonDocument? said = null;
+        (PhoneDevice From, SoundPiece Piece)? sound = null;
         var news = false;
         lock (_gate)
         {
@@ -190,34 +193,43 @@ public sealed class PhoneHost : IDisposable
                 (plain, p.Now, p.Name, news) = (first, fresh, name, true);
                 p.Fresh.Clear();
             }
-            if (plain is not { Length: > 1 } || plain[0] != 0) return;
-            try { said = JsonDocument.Parse(plain.AsMemory(1)); } catch (JsonException) { return; }
-            news |= !Here(p);
-            p.Heard = Environment.TickCount64;
-            p.Via = via;
-            var t = said.RootElement.ValueKind == JsonValueKind.Object ? said.RootElement.Text("t") : "";
-            if (p.Device is null) { AtTheDoor(p); news = true; }
+            if (plain is { Length: > 1 } && plain[0] == SoundPiece.Mark && p.Device is { } talks && SoundPiece.Read(plain) is { } piece)
+            {
+                news |= !Here(p);
+                (p.Heard, sound) = (Environment.TickCount64, (talks, piece));
+            }
             else
             {
-                p.Device.Seen = DateTime.UtcNow;
-                if (t == "seen" && !news)
+                if (plain is not { Length: > 1 } || plain[0] != 0) return;
+                try { said = JsonDocument.Parse(plain.AsMemory(1)); } catch (JsonException) { return; }
+                news |= !Here(p);
+                p.Heard = Environment.TickCount64;
+                p.Via = via;
+                var t = said.RootElement.ValueKind == JsonValueKind.Object ? said.RootElement.Text("t") : "";
+                if (p.Device is null) { AtTheDoor(p); news = true; }
+                else
                 {
-                    if (said.RootElement.TryGetProperty("n", out var num) && num.ValueKind == JsonValueKind.Number && num.TryGetUInt32(out var n)) Seen?.Invoke(p.Device, n, said.RootElement.TryGetProperty("whole", out var all) && all.ValueKind == JsonValueKind.True);
-                    return;
+                    p.Device.Seen = DateTime.UtcNow;
+                    if (t == "seen" && !news)
+                    {
+                        if (said.RootElement.TryGetProperty("n", out var num) && num.ValueKind == JsonValueKind.Number && num.TryGetUInt32(out var n)) Seen?.Invoke(p.Device, n, said.RootElement.TryGetProperty("whole", out var all) && all.ValueKind == JsonValueKind.True);
+                        return;
+                    }
+                    if (_joining?.Device.Id == p.Device.Id) { End(); Pairing = Pair.Joined; Lined(_relayText); news = true; }
+                    if (said.RootElement.Text("id") is { Length: > 0 and <= 40 } id)
+                    {
+                        var again = p.Did.Contains(id);
+                        if (!again) { p.Did.Enqueue(id); if (p.Did.Count > 300) p.Did.Dequeue(); }
+                        Post(p, new() { ["t"] = "got", ["id"] = id });
+                        if (!again) from = p.Device;
+                    }
+                    if (t == "ping" && !news) Tell(p); // to one that just came the app sends what is true now
+                    if (t == "bye") { p.Heard = -Quiet; news = true; }
                 }
-                if (_joining?.Device.Id == p.Device.Id) { End(); Pairing = Pair.Joined; Lined(_relayText); news = true; }
-                if (said.RootElement.Text("id") is { Length: > 0 and <= 40 } id)
-                {
-                    var again = p.Did.Contains(id);
-                    if (!again) { p.Did.Enqueue(id); if (p.Did.Count > 300) p.Did.Dequeue(); }
-                    Post(p, new() { ["t"] = "got", ["id"] = id });
-                    if (!again) from = p.Device;
-                }
-                if (t == "ping" && !news) Tell(p); // to one that just came the app sends what is true now
-                if (t == "bye") { p.Heard = -Quiet; news = true; }
             }
         }
         if (news) Changed?.Invoke();
+        if (sound is { } s) Heard?.Invoke(s.From, s.Piece);
         if (from is not null && said is not null) Wants?.Invoke(from, said.RootElement);
     }
 
@@ -257,6 +269,9 @@ public sealed class PhoneHost : IDisposable
     public void Tell() { lock (_gate) foreach (var p in _peers) if (p.Device is not null && Here(p)) Tell(p); }
     public void Post(PhoneDevice to, JsonObject o) { lock (_gate) if (_peers.FirstOrDefault(p => p.Device?.Id == to.Id) is { } p) Post(p, o); }
     public void Picture(PhoneDevice to, byte[] jpeg) { lock (_gate) if (_peers.FirstOrDefault(p => p.Device?.Id == to.Id) is { Now: { } n } p) Out(p, n.Pack([1, .. jpeg])); }
+
+    /// A piece of the Live model's voice. Over every relay: a gap can be heard, and the phone takes each piece once.
+    public void Sound(PhoneDevice to, byte[] piece) { lock (_gate) if (_peers.FirstOrDefault(p => p.Device?.Id == to.Id) is { Now: { } n } p) Out(p, n.Pack(piece)); }
 
     /// A piece of the live picture. Over one relay only, the one that is quicker for this phone.
     public void Film(PhoneDevice to, byte[] piece)

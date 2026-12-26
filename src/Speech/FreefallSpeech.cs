@@ -27,7 +27,7 @@ using System.Threading.Tasks;
 
 [assembly: AssemblyTitle("Freefall speech helper")]
 [assembly: AssemblyProduct("Freefall for Windows")]
-[assembly: AssemblyVersion("0.8.0.0")]
+[assembly: AssemblyVersion("0.9.0.0")]
 
 static class FreefallSpeech
 {

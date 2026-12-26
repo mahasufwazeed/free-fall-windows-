@@ -49,6 +49,8 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
         fun picture(jpeg: ByteArray) {}
         /** Pieces of the live view. */
         fun film(p: ByteArray) {}
+        /** The voice of the Live model, perhaps twice and not in order. */
+        fun sound(p: Piece) {}
         fun digits(four: String) {}
         /** What was asked for did not reach the PC. */
         fun lost(what: JsonObject) {}
@@ -90,6 +92,9 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
 
     /** This piece of the live view is on the screen. Sent once: the next one says it again. */
     fun seen(n: Long, missing: Boolean) = later { session?.let { post(it, buildJsonObject { put("t", "seen"); put("n", n); if (missing) put("whole", true) }) } }
+
+    /** What the microphone hears, for the Live model. Over every relay: the PC takes each piece once. */
+    fun sound(p: Piece) = later { session?.let { out(it.pack(p.bytes())) } }
 
     fun again() { thread(isDaemon = true) { relays.forEach { it.again() } } }
 
@@ -156,6 +161,7 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
         if (plain.isEmpty()) return
         if (plain[0] == 1.toByte()) { told.picture(plain.copyOfRange(1, plain.size)); return }
         if (plain[0] == 2.toByte()) { told.film(plain); return }
+        if (plain[0] == Piece.MARK) { Piece.read(plain)?.let { told.sound(it) }; return }
         val o = try { Json.parseToJsonElement(String(plain, 1, plain.size - 1)) as? JsonObject } catch (_: IllegalArgumentException) { null } ?: return
         if (o.text("t") == "got") { if (waiting.remove(o.text("id")) != null) told.arrived(o.text("id")) } else told.said(o)
         look()

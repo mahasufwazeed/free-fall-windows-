@@ -32,9 +32,9 @@ bool SameKeys(IEnumerable<string> a, IEnumerable<string> b)
 bool Refuses(string line) { try { LineParser.Parse(line); return false; } catch (LineException) { return true; } }
 Environment.SetEnvironmentVariable("FREEFALL_DATA", Path.Combine(Path.GetTempPath(), "freefall-tests-" + Environment.ProcessId));
 
-// `part logic|phone|live|slow`: these do not depend on each other and can run at the same time
+// `part logic|phone|sound|live|slow`: these do not depend on each other and can run at the same time
 var part = args is ["part", var one] ? one : null;
-if (part is "phone" or "live" or "slow") return End();
+if (part is "phone" or "live" or "slow" or "sound") return End();
 if (part is not null) args = [];
 
 // Command lines
@@ -257,6 +257,7 @@ Check("a known end leaves nothing to explain", !File.Exists(note) && Log.Tail(3)
 int End()
 {
     if (part is null or "phone") Freefall.Tests.Phones.Run(Check);
+    if (part is null or "sound") Freefall.Tests.Sounds.Run(Check);
     if (part is null or "live") Freefall.Tests.Live.Run(Check);
     if (part is null or "slow") Freefall.Tests.SlowLine.Run(Check);
     try { Directory.Delete(Paths.Data, true); } catch (IOException) { }

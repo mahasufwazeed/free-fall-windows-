@@ -2,7 +2,7 @@
 
 Talk. It clicks. Hold a key, say what you want, and Freefall looks at your screen and does it: it clicks, types, scrolls, opens apps, draws on the screen to show you things, and answers questions about what you see.
 
-With [Freefall for Android](#from-your-phone) you can do the same from your phone, at home or on the way: see the screen of your PC live, talk with it, and hear the answers.
+With [Freefall for Android](#from-your-phone) you can do the same from your phone, at home or on the way: see the screen of your PC live, talk with Gemini Live or OpenAI Realtime about it, and hear the answers.
 
 This is a Windows desktop app for the open-source [Freefall](https://github.com/walidboulanouar/freefall) agent, which has its desktop app on the Mac. The agent itself (the "brain") is the original, unchanged, version 0.3.1; four small start files teach it Windows (`freefall_windows.py`, `freefall_windows_live.py`: the commands this app has, and the names Windows gives to buttons, fields, lists and tick boxes), long tasks (`freefall_windows_agent.py`) and to answer in your language (`freefall_windows_tongue.py`). Everything you see and everything that touches Windows is new.
 
@@ -40,11 +40,25 @@ Say on your phone what the PC should do, and it does it, in the same Wi-Fi or in
 
 - **Talk or type**, in English, Tamil or another language, and change it from one sentence to the next (new in 1.2.0). "Open YouTube", "click Save" or a long task: everything you can ask for on the PC.
 - **Go live**: you see the screen of the PC as it moves, and talk with it like on a call. Say something, watch it happen, hear the answer, say the next thing. The microphone stays ready, without a tap and without a beep.
+- **Talk with the Live model** (new in 1.3.0): with a Gemini or OpenAI key on the PC, Gemini Live or OpenAI Realtime answers on the live page, with its own voice. It sees the screen of the PC and works on it, just as in *Live conversation* on the PC.
 - **It talks to you**, in the language you just spoke (new in 1.2.0): the answer, what became of a request, each part of a long task, and its questions. After a question it listens for a few seconds, so you can just say "do it now" or "no". There are 50 seconds to answer, and when only part of the answer was heard, it asks again.
 - **It asks you on the phone** before anything risky: **Do it now** or **No**. You have a minute. No answer means no. With the phone in your pocket the question comes as a notification.
 - **Stop** ends the task.
 
-**On the live page**
+**With the Live model**
+
+| Say or do this | What happens |
+| --- | --- |
+| Just talk, in any language | It answers in the same one, and does what you ask for on the PC |
+| Talk while it speaks, or tap the microphone | It stops and listens |
+| Tap the microphone while it is silent | It does not hear you until the next tap |
+| Before anything risky | The phone reads out the question of the PC. Say "do it now" or "no" in your language, or tap |
+| Leave the app, or switch the screen off | The conversation goes on, like a call. A notification shows it, with *End* |
+| **End**, or close the page | It is over. So it is after ten quiet minutes, and when the PC does not hear the phone for 20 seconds |
+
+Only the microphone and the loudspeaker are those of the phone. The model talks with the PC, and the key stays there. The phone uses its loudspeaker, or your headset when one is connected. When Live already runs on the PC it goes on with the phone, and the microphone of the PC closes. Sound takes about 20 KB a second while somebody talks (up to 90 MB an hour), and next to nothing in silence. With keys for both companies you choose the model in the settings of the app; there you also switch *Live agent* off. This needs Freefall 0.9.0 on the PC.
+
+**On the live page without a Live model**
 
 | Say or do this | What happens |
 | --- | --- |
@@ -66,6 +80,7 @@ The picture is about half a second behind. Only what changes on the screen is se
 - The PC is on, awake and unlocked, and Freefall is running. *Keep this PC awake* is in Settings > Phone. A locked PC does only what needs no screen, such as "mute".
 - Both are on the internet and may use port 8883. Some company and hotel networks block it.
 - Your voice becomes text with the speech service of the phone. With Google's, that can happen at Google. On the live page only sentences go there, not the silence in between (Android 13 or newer; older phones beep now and then, and pause after a minute of silence).
+- With the Live model your voice goes from the phone, encrypted, to your PC, and from there to Google (Gemini) or OpenAI, together with one picture of the screen a second, as when you talk at the PC. That costs what Live costs there. Only the answer to a question of the PC is heard by the speech service of the phone.
 - The camera is only for the code. The app reads it on the phone, keeps no picture and sends nobody statistics. Without the camera you can paste the code.
 
 **How they find each other**
@@ -179,12 +194,12 @@ Tests are in `tests/Freefall.Tests`:
 
 ```
 Freefall.Tests [lines_cases.json]        the parts without a screen; the file is from the Freefall repository
-Freefall.Tests part logic|phone|live     a third of it; the three can run at the same time
+Freefall.Tests part logic|phone|sound|live   a part of it; the four can run at the same time
 Freefall.Tests livespeed                 what a picture for the phone costs this PC
 Freefall.Tests pc                        the same, and volume, brightness and windows on this PC (it puts them back)
 Freefall.Tests capture <folder>          what a screenshot contains
 Freefall.Tests looks <folder>            a picture of every window, light and dark
-Freefall.Tests e2e <Freefall.exe> <folder> [background,drive,private,guide,asks,covered,live,closing,tools,flows,direct,web,enter,sentences,long,workflows,memory,tamil,phone,watch]
+Freefall.Tests e2e <Freefall.exe> <folder> [background,drive,private,guide,asks,covered,live,closing,tools,flows,direct,web,enter,sentences,long,workflows,memory,tamil,phone,watch,call]
 Freefall.Tests e2e <Freefall.exe> <folder> real qwen3.5:4b
 Freefall.Tests e2e <Freefall.exe> <folder> reallong qwen3.5:4b
 Freefall.Tests e2e <Freefall.exe> <folder> android    the real Freefall for the Android app: the code is in <folder>/pair.png

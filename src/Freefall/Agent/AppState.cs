@@ -78,7 +78,7 @@ public sealed partial class AppState : Observable, ISessionHost
     {
         Status.Listening => "Listening", Status.Thinking => "Thinking", Status.Working => "Working", Status.Waiting => "Waiting for you",
         Status.Paused => "Paused", Status.Error => "Needs a look", Status.Done => "Done",
-        _ => Link switch { Link.Connecting => "Starting", Link.Problem => "Not connected", Link.Off => "Off", _ => LiveOn ? "Live" : "Ready" },
+        _ => Link switch { Link.Connecting => "Starting", Link.Problem => "Not connected", Link.Off => "Off", _ => !LiveOn ? "Ready" : _call is null ? "Live" : "Live on your phone" },
     });
     /// The language of the last request. Whatever Freefall says about it is in that language.
     string _tongue = "en";
@@ -122,7 +122,7 @@ public sealed partial class AppState : Observable, ISessionHost
     public string ModeNote => Providers.Named(S.Provider).Scripted && S.Mode is Mode.Background or Mode.Drive ? "The Demo model only plans. Pick a real model to let it act." : Mode.Note();
     public string? PrivateAppName => !S.PrivateMode ? null : S.PrivateApp.Length == 0 ? "" : WindowList.Shareable().FirstOrDefault(a => a.Exe.Equals(S.PrivateApp, StringComparison.OrdinalIgnoreCase)).Name ?? S.PrivateApp;
     public List<string> Recipients => Disclosure.Recipients(S.Provider, S.Model, LiveOn || LiveStarting ? _liveNow.Spec : null, S.SpeechSpec, _info?.Decider);
-    public string Indicator => Disclosure.Indicator(S.PrivateMode, PrivateAppName, Recipients, _session?.Sending == true, S.VoiceLocal && !LiveOn) + (!_views.IsEmpty ? ". Your phone sees this screen live" : _phones?.AnyHere == true ? ". Your phone is connected" : "");
+    public string Indicator => Disclosure.Indicator(S.PrivateMode, PrivateAppName, Recipients, _session?.Sending == true, S.VoiceLocal && !LiveOn) + (PhoneTalks ? $". Your phone talks with {LiveName}" : "") + (!_views.IsEmpty ? ". Your phone sees this screen live" : _phones?.AnyHere == true ? ". Your phone is connected" : "");
     public List<TaskRecord> Recent => [.. History.Tasks.Take(4)];
 
     public AppState()
@@ -360,8 +360,9 @@ public sealed partial class AppState : Observable, ISessionHost
         S.Save();
         NeedsConsent = false;
         if (_session is null) Connect(); else Refresh();
-        if (_wantLive) { _wantLive = false; StartLive(); }
+        if (_wantLive && !_callAsks) { _wantLive = false; StartLive(); }
         else if (_session is not null) RunQueued();
+        if (_callAsks) (_callAsks, _wantLive, _callWhy) = (false, false, null);
     }
     void RunQueued() { if (_queued is { } q) { _queued = null; q(); } }
 
@@ -442,7 +443,7 @@ public sealed partial class AppState : Observable, ISessionHost
             if (_commanding) Speech.Pcm(pcm);
         }
         else if (_along && !LiveOn && !LiveStarting) { if (!Speech.Speaking) { if (_answering) Speech.Answer(pcm); Speech.Hands(pcm); } }
-        else if (LiveOn && (S.Headphones || !_player.Speaking)) { _session?.Audio(pcm); if (_answering) Speech.Answer(pcm); } // half duplex, so it does not hear itself
+        else if (LiveOn && _call is null && (S.Headphones || !_player.Speaking)) { _session?.Audio(pcm); if (_answering) Speech.Answer(pcm); } // half duplex, so it does not hear itself
         On(() => Level = level);
     }
 
@@ -545,12 +546,19 @@ public sealed partial class AppState : Observable, ISessionHost
     void StartLive()
     {
         _liveNow = NextLive;
-        if (!KeyVault.Has(_liveNow.Key)) { LiveTrouble($"Live needs a key from Google (Gemini) or OpenAI. Add {string.Join(" or ", Providers.Live.Select(l => l.Key))} in Settings > Models.", "Live needs a key", 4); return; }
+        if (!KeyVault.Has(_liveNow.Key)) { LiveTrouble($"Live needs a key from Google (Gemini) or OpenAI. Add {string.Join(" or ", Providers.Live.Select(l => l.Key))} in Settings > Models.", "Live needs a key", 4); EndCall(Trouble); return; }
         LiveStarting = true;
-        if (!S.Covers(Recipients)) { LiveStarting = false; _wantLive = true; NeedsConsent = true; S.Accepted ??= []; return; }
-        if (_session is not { Open: true } s) { LiveStarting = false; Say(Status.Error, "The brain is not ready yet", 3); return; }
-        Log.Write($"live: starting with {_liveNow.Label}, mode {Mode.Wire()}");
-        s.StartLive(_liveNow.Spec, S.LiveSpeaks);
+        if (!S.Covers(Recipients))
+        {
+            (LiveStarting, _wantLive, NeedsConsent, _callAsks) = (false, true, true, _call is not null);
+            S.Accepted ??= [];
+            EndCall("Answer the question of Freefall on the PC first, then try again.");
+            return;
+        }
+        if (_session is not { Open: true } s) { LiveStarting = false; EndCall("The brain on the PC is not running yet."); Say(Status.Error, "The brain is not ready yet", 3); return; }
+        Log.Write($"live: starting with {_liveNow.Label}, mode {Mode.Wire()}{(_call is null ? "" : ", for the phone")}");
+        (_youBefore, _youNow) = ("", "");
+        s.StartLive(_liveNow.Spec, S.LiveSpeaks || _call is not null); // the phone has its own switch for the voice
     }
     /// Consent for Live names its company too.
     public List<string> AskedRecipients => Disclosure.Recipients(S.Provider, S.Model, _wantLive ? _liveNow.Spec : null, S.SpeechSpec);
@@ -560,6 +568,7 @@ public sealed partial class AppState : Observable, ISessionHost
         CloseMic();
         _player.Flush();
         (LiveOn, LiveStarting, Level) = (false, false, 0);
+        EndCall(problem);
         Changed(nameof(Indicator));
         KeepLive(problem);
     }
@@ -683,18 +692,24 @@ public sealed partial class AppState : Observable, ISessionHost
     void ISessionHost.Aim(double x, double y) => _overlay.FlyTo(x, y);
     void ISessionHost.Live(bool on, string? error) => On(() =>
     {
+        // It ended where it was, to go on with the phone.
+        if (_handOver) { if (on) return; _handOver = false; var c = _call; _call = null; EndLive(); _call = c; StartLive(); return; }
         var asked = LiveStarting;
         if (on)
         {
-            _talkedLive = new() { Id = "live", Title = "Live conversation", ModeName = Mode.Title(), Live = true };
+            if (!asked) return; // switched off again before it began
+            _talkedLive = new() { Id = "live", Title = _call is null ? "Live conversation" : "Live conversation, on the phone", ModeName = Mode.Title(), Live = true };
+            if (_call is not null) { (LiveStarting, LiveOn, Caption) = (false, true, ""); Say(Status.Idle, "Live, from your phone", 3); TellPhones(true); return; }
             try { _mic.Open(S.Microphone); } catch (InvalidOperationException e) { _session?.StopLive(); EndLive(); LiveTrouble(e.Message, "The microphone did not open", 5); return; }
             (LiveStarting, LiveOn, Caption) = (false, true, "");
             Say(Status.Idle, "Live. Just talk", 3);
             return;
         }
         if (error is not null) Log.Write($"live: {(asked ? "did not start" : "ended")}: {error}");
+        var n = error is null ? null : Notice.Live(_liveNow.Label, error, asked);
         EndLive(error);
-        if (error is not null) { var n = Notice.Live(_liveNow.Label, error, asked); LiveTrouble(n.Full, n.Short, 5); } else if (!asked) Say(Status.Idle, "Live is off", 2);
+        if (_callWhy is not null && n is not null) _callWhy = n.Full;
+        if (n is not null) { LiveTrouble(n.Full, n.Short, 5); } else if (!asked) Say(Status.Idle, "Live is off", 2);
     });
     TaskRecord? _talkedLive;
     /// One thing Live did. It is in the log already; the steps are kept with the conversation in the history.
@@ -718,10 +733,16 @@ public sealed partial class AppState : Observable, ISessionHost
     {
         // What Freefall itself asks and says during Live follows the last words, too.
         if (role == "user" && Tongue.Of(text, _tongue) is var now && now != _tongue) { _tongue = now; if (Missions) _session?.Speak(now); }
+        // Some models only ever add to what they heard. An answer in between begins a new sentence.
+        if (role == "user") _youNow = text; else if (final) _youBefore = _youNow;
+        if (role == "user") text = SaidNow.After(_youBefore, text);
+        if (_call is { } c) { if (role == "user") c.You = text; else c.It = text; }
         Caption = role == "user" ? $"“{text}”" : text;
     });
-    void ISessionHost.LiveActivity(string who, bool active) { if (who == "user" && active) _player.Flush(); }
-    void ISessionHost.Voice(byte[] pcm) => _player.Play(pcm);
+    string _youBefore = "", _youNow = "";
+    /// The user began to talk, or the model stopped in the middle because of that.
+    void ISessionHost.LiveActivity(string who, bool active) { if (who == "user" == active) { _player.Flush(); _call?.Voice.Hush(); } }
+    void ISessionHost.Voice(byte[] pcm) { if (_call is { } c) c.Voice.Play(pcm); else _player.Play(pcm); }
     void ISessionHost.Capture(string? problem) => On(() => { if (problem is not null) { Trouble = problem; Say(Status.Error, Notice.Fit(problem), 4); } });
     void ISessionHost.Closed(string why) => On(() => { _attempt = 0; Lost(why.Length > 0 ? Notice.ForWindows(why) : "Lost the brain. Reconnecting"); });
     void ISessionHost.Tookover() { }
@@ -744,6 +765,7 @@ public sealed partial class AppState : Observable, ISessionHost
         if (_until is { } u && DateTime.UtcNow > u) { _until = null; if (!IsBusy && !Talking) { Status = Status.Idle; Pill = null; } }
         if (Task is { Ended: null } t) Elapsed = Clock(t.Seconds);
         Timed();
+        LookAfterCall();
         TellPhones();
         if (Confirming is { } c)
         {

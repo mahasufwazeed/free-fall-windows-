@@ -51,6 +51,10 @@ class Store(context: Context) {
         set(v) { if (v != tongue) p.edit().putString("tongue", v).apply() }
     /** For the speech service, the last one first. */
     val tags: List<String> get() = languages.sortedByDescending { it == tongue }.map { if (it == "en") "en-$accent" else Tongue.tag(it) }
+    /** On the live page the Live model of the PC listens, when it has one. Off: only commands and requests, as on the first page. */
+    var agent: Boolean
+        get() = p.getBoolean("agent", true)
+        set(v) = p.edit().putBoolean("agent", v).apply()
     /** Freefall talks on this phone. */
     var talk: Boolean
         get() = p.getBoolean("talk", true)

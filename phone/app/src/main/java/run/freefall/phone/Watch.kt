@@ -75,6 +75,12 @@ class Watch : Service() {
         /** The user looks at the app: what the notifications say is on the screen. */
         fun seen(app: App) = NotificationManagerCompat.from(app).run { cancel(ASKS); cancel(ENDED) }
 
+        /** A question during a Live conversation, or null when it is answered. */
+        fun asked(app: App, q: kotlinx.serialization.json.JsonObject?) {
+            if (on) return // then it shows them itself
+            if (q == null) NotificationManagerCompat.from(app).cancel(ASKS) else if (!app.visible) show(app, ASKS, question(app, q.text("id"), q.text("ask"), q.text("why")))
+        }
+
         private fun now() = android.os.SystemClock.elapsedRealtime()
         private val again = Runnable { (me?.application as? App)?.let { look(it) } }
 
@@ -97,12 +103,12 @@ class Watch : Service() {
                 if (gone) Talk.lost(app, "The PC is no longer there.")
                 if (!app.visible) { show(app, ENDED, result(app, gone)) }
                 end(app)
-                if (!app.visible) app.close()
+                if (!app.visible && !app.agent.on) app.close()
             } else main.postDelayed(again, 1000)
         }
 
         private fun open(app: App) = PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
-        private fun base(app: App, channel: String) = NotificationCompat.Builder(app, channel).setSmallIcon(R.drawable.screen).setColor(0xFFFF6536.toInt()).setContentIntent(open(app))
+        fun base(app: App, channel: String) = NotificationCompat.Builder(app, channel).setSmallIcon(R.drawable.screen).setColor(0xFFFF6536.toInt()).setContentIntent(open(app))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
 
         private fun running(app: App): Notification {

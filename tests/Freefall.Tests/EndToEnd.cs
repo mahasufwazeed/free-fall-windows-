@@ -147,6 +147,9 @@ sealed class LiveServer : IDisposable
     public Func<string, string?>? Picture;
     public int Pictures, Sounds;
     public string Setup = "";
+    /// What the model heard, 16 000 samples a second. Only while `Records`.
+    public readonly List<short> Heard = [];
+    public bool Records;
     System.Net.WebSockets.WebSocket? _live;
     readonly SemaphoreSlim _send = new(1, 1);
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> _calls = new();
@@ -173,6 +176,20 @@ sealed class LiveServer : IDisposable
         if (_live is not { } ws) return;
         _send.Wait();
         try { ws.SendAsync(JsonSerializer.SerializeToUtf8Bytes(message), System.Net.WebSockets.WebSocketMessageType.Text, true, default).Wait(3000); } finally { _send.Release(); }
+    }
+
+    void Keep(string text)
+    {
+        using var d = JsonDocument.Parse(text);
+        if (d.RootElement.TryGetProperty("realtimeInput", out var i) && i.TryGetProperty("audio", out var a) && a.TryGetProperty("data", out var x))
+            lock (Heard) Heard.AddRange(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(x.GetBytesFromBase64()).ToArray());
+    }
+    /// The model says something: all of it at once, as Gemini does.
+    public void Speak(short[] pcm, string? words = null)
+    {
+        foreach (var part in pcm.Chunk(24000))
+            Send(new { serverContent = new { modelTurn = new { parts = new[] { new { inlineData = new { mimeType = "audio/pcm;rate=24000", data = Convert.ToBase64String(System.Runtime.InteropServices.MemoryMarshal.AsBytes<short>(part)) } } } } } });
+        if (words is not null) Send(new { serverContent = new { outputTranscription = new { text = words } } });
     }
 
     static async Task<string?> Read(System.Net.WebSockets.WebSocket ws, byte[] b)
@@ -214,7 +231,7 @@ sealed class LiveServer : IDisposable
             Send(new { setupComplete = new { } });
             while (await Read(ws, b) is { } text)
             {
-                if (!text.Contains("\"toolResponse\"")) { if (text.Contains("\"audio")) Interlocked.Increment(ref Sounds); continue; }
+                if (!text.Contains("\"toolResponse\"")) { if (text.Contains("\"audio")) { Interlocked.Increment(ref Sounds); if (Records) Keep(text); } continue; }
                 using var r = JsonDocument.Parse(text);
                 foreach (var f in r.RootElement.GetProperty("toolResponse").GetProperty("functionResponses").EnumerateArray())
                     if (_calls.TryRemove(f.GetProperty("id").GetString()!, out var w)) w.TrySetResult(f.GetProperty("response").Clone());
@@ -413,7 +430,8 @@ static class EndToEnd
         Environment.SetEnvironmentVariable("FREEFALL_VAULT", Vault); // before anything reads a key
         var only = a.Length > 2 ? a[2] : "";
         // These tests need the keyboard and the front window: never take them from someone who is working.
-        if (!Until(() => IdleSeconds() >= 15 && QuietSeconds() >= (int.TryParse(Environment.GetEnvironmentVariable("E2E_QUIET"), out var q) ? q : 300), double.TryParse(Environment.GetEnvironmentVariable("E2E_WAIT"), out var w) ? w : 25)) { Console.WriteLine($"SKIPPED: this PC is in use (last input {IdleSeconds():0} s ago, its own Freefall {QuietSeconds():0} s ago)"); return 3; }
+        // Five minutes: who looks at pictures or reads does not touch anything for a while, and is still there.
+        if (!Until(() => IdleSeconds() >= (int.TryParse(Environment.GetEnvironmentVariable("E2E_IDLE"), out var still) ? still : 300) && QuietSeconds() >= (int.TryParse(Environment.GetEnvironmentVariable("E2E_QUIET"), out var q) ? q : 300), double.TryParse(Environment.GetEnvironmentVariable("E2E_WAIT"), out var w) ? w : 25)) { Console.WriteLine($"SKIPPED: this PC is in use (last input {IdleSeconds():0} s ago, its own Freefall {QuietSeconds():0} s ago)"); return 3; }
         GiveWay();
         var clock = Stopwatch.StartNew();
         try
@@ -426,7 +444,7 @@ static class EndToEnd
             var k = 1366 / d.Bounds.W;
             string At(string name, double dx = 0.5, double dy = 0.5) { var r = fx.Rect(name); return $"{Math.Round((r.X + r.W * dx - d.Bounds.X) * k)} {Math.Round((r.Y + r.H * dy - d.Bounds.Y) * k)}"; }
             object Settings(string mode, bool drive = false, bool priv = false, bool seen = true) => new { Onboarded = true, OpenKeys = "Ctrl+Alt+Shift+F11", TalkKeys = "Ctrl+Alt+Shift+F12", Mode = mode, DriveAllowed = drive, Provider = "Local", Models = new Dictionary<string, string> { ["Local"] = "scripted" }, ModelSeesFreefall = seen, Accepted = Array.Empty<string>(), PrivateMode = priv, PrivateApp = priv ? "Freefall-fixture" : "", Countdown = 6, ShowBuddy = true };
-            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("phone", Phone), ("watch", Watch), ("android", Android), ("real", Real), ("reallong", RealLong) };
+            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("phone", Phone), ("watch", Watch), ("call", Calling), ("android", Android), ("real", Real), ("reallong", RealLong) };
             foreach (var (name, go) in suites) if (only.Length == 0 ? name is not ("real" or "android") : only.Split(',').Contains(name)) { Console.WriteLine($"{name}  ({clock.Elapsed.TotalSeconds:0} s)"); go(); }
 
             void Background()
@@ -805,7 +823,7 @@ static class EndToEnd
             {
                 (_realInput, _mine) = (false, GetTickCount());
                 Polite();
-                Press(OpenPanel);
+                if (Part("Freefall", "Live conversation") is null) Press(OpenPanel); // the keys close it, too
                 Until(() => Part("Freefall", "Live conversation") is not null, 4);
                 Part("Freefall", "Live conversation")?.SetFocus(); Thread.Sleep(80); Press(0x20);
                 Until(() => LogTail(8).Contains("live: ended"), 6);
@@ -1724,9 +1742,41 @@ static class EndToEnd
                 if (KeyVault.Vault != Vault) throw new InvalidOperationException("the tests would touch the user's own keys, so nothing was tried");
                 string Pic(string name) => Path.Combine(_work, name);
                 File.Delete(Pic("stop"));
+                // With a Live model: what it does stands in the file model.cmd, line by line (say <file> <words>, you <words>, act <line>, hush).
+                using var gemini = Environment.GetEnvironmentVariable("E2E_LIVE") is not null ? new LiveServer { Accept = true, Records = true } : null;
+                File.WriteAllText(Pic("model.cmd"), "");
+                var (done, talking) = (0, 0L);
+                var somebody = false;
+                void Model()
+                {
+                    if (gemini is null) return;
+                    foreach (var line in File.ReadAllText(Pic("model.cmd")).Split('\n').SkipLast(1).Skip(done))
+                    {
+                        done++;
+                        var (what, rest) = line.Trim().Split(' ', 2) is [var x, var y] ? (x, y) : (line.Trim(), "");
+                        Console.WriteLine($"       {DateTime.Now:HH:mm:ss.fff} model: {line.Trim()}");
+                        if (what == "say") { gemini.Speak(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(File.ReadAllBytes(rest.Split(' ', 2)[0])).ToArray(), rest.Split(' ', 2)[1]); gemini.Send(new { serverContent = new { turnComplete = true } }); }
+                        if (what == "you") gemini.Send(new { serverContent = new { inputTranscription = new { text = rest } } });
+                        if (what == "hush") gemini.Send(new { serverContent = new { interrupted = true } });
+                        // Never in a window of somebody who uses this PC in the meantime.
+                        if (what == "act" && (Volatile.Read(ref somebody) || Win32.GetForegroundWindow() != fx.Window)) { Console.WriteLine("STOPPED: someone uses this PC, so nothing is clicked"); File.WriteAllText(Pic("stop"), ""); return; }
+                        if (what == "act") _ = System.Threading.Tasks.Task.Run(() => Console.WriteLine($"       {DateTime.Now:HH:mm:ss.fff} model: done, {gemini.Use("act", new { lines = new[] { rest } }, 70).Result}"));
+                    }
+                    short[] heard;
+                    lock (gemini.Heard) { heard = [.. gemini.Heard]; }
+                    var loud = heard.Length > 3200 && heard.TakeLast(3200).Any(v => Math.Abs((int)v) > 400);
+                    if (loud) { if (talking == 0) Console.WriteLine($"       {DateTime.Now:HH:mm:ss.fff} model: hears somebody"); talking = Environment.TickCount64; }
+                    if (talking == 0 || Environment.TickCount64 - talking < 700) return;
+                    talking = 0;
+                    lock (gemini.Heard) gemini.Heard.Clear();
+                    File.WriteAllBytes(Pic("heard.pcm"), System.Runtime.InteropServices.MemoryMarshal.AsBytes<short>(heard).ToArray());
+                    Console.WriteLine($"       {DateTime.Now:HH:mm:ss.fff} model: heard {heard.Count(v => v != 0) / 16000.0:0.0} s");
+                }
                 try
                 {
-                    StartApp(Knowing(("PhoneRelay", Environment.GetEnvironmentVariable("E2E_RELAY") ?? ""), ("DriveAllowed", true), ("Mode", "Drive"), ("Countdown", 4)));
+                    if (gemini is not null && !KeyVault.Save(LiveKey, TestKey)) throw new InvalidOperationException("the test key was not saved");
+                    StartApp(gemini is null ? Knowing(("PhoneRelay", Environment.GetEnvironmentVariable("E2E_RELAY") ?? ""), ("DriveAllowed", true), ("Mode", "Drive"), ("Countdown", 4))
+                        : Knowing(("PhoneRelay", Environment.GetEnvironmentVariable("E2E_RELAY") ?? ""), ("DriveAllowed", true), ("Mode", "Drive"), ("Countdown", 4), ("Provider", "Gemini"), ("LiveSpec", "openai-realtime:gpt-realtime-2.1"), ("Accepted", new System.Text.Json.Nodes.JsonArray("Google"))));
                     Press(OpenPanel);
                     if (!Until(() => Part("Freefall", "Settings") is not null, 3) || !Push("Freefall", "Settings") || !Until(() => Part("Freefall settings", "Phone") is not null, 5)) { Check("Settings opens", false, LogTail()); return; }
                     ((SelectionItemPattern)Part("Freefall settings", "Phone")!.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
@@ -1745,7 +1795,14 @@ static class EndToEnd
                     Check("and it is connected", Until(() => Texts("Freefall settings").Contains("Connected now"), 15), string.Join(" | ", Texts("Freefall settings")));
                     Shot(Pic("connected.png"), Win("Freefall settings")!.Current.NativeWindowHandle);
                     ((WindowPattern)Win("Freefall settings")!.GetCurrentPattern(WindowPattern.Pattern)).Close();
+                    if (Touched() || Win32.IsIconic(fx.Window) || Win32.IsIconic(other.Window)) throw new InUse(); // somebody is here, or put the windows of this test away
+                    // Freefall itself uses the real mouse from here on, so the time of the last input says nothing about a person.
+                    // Its input carries a mark; a person's does not, and neither does the key that Front sends.
+                    using var hands = new Hooks();
+                    hands.Input += (_, tag, _, _) => { if (tag != Arbiter.EventTag) Volatile.Write(ref somebody, true); };
                     Front(fx.Window);
+                    Check("a person's hand on this PC is noticed", Until(() => Volatile.Read(ref somebody), 2));
+                    somebody = false;
                     Console.WriteLine("       READY");
                     var end = Environment.TickCount64 + 180_000;
                     var (n, seen) = (-1, 0);
@@ -1755,11 +1812,14 @@ static class EndToEnd
                         if (Tasks().Count is var c && c != n) { if (n >= 0) Console.WriteLine($"       {DateTime.Now:HH:mm:ss} {Tasks()[0].Title}: {Told(Tasks()[0])}"); n = c; _model.Play($"click {At("delete")}\n---\nsay \"The old account is gone\"\ndone \"It is gone\"\n"); }
                         foreach (var l in fx.New.Skip(seen)) Console.WriteLine($"       {DateTime.Now:HH:mm:ss} window: {l}");
                         seen = fx.New.Count();
+                        if (Volatile.Read(ref somebody)) throw new InUse();
+                        Model();
                         Thread.Sleep(100);
                     }
                 }
                 finally
                 {
+                    if (gemini is not null) KeyVault.Delete(LiveKey);
                     if (System.Text.Json.Nodes.JsonNode.Parse(File1("settings.json") is { Length: > 0 } t ? t : "{}")!["Phones"] is System.Text.Json.Nodes.JsonArray all)
                         foreach (var d in all) KeyVault.Delete($"phone-{d!["Id"]}");
                 }
@@ -1900,6 +1960,196 @@ static class EndToEnd
             }
 
             // The live view, from the real app to a phone made of code. What is on the screen is compared in memory only.
+            /// Live with the phone: its microphone, its loudspeaker, and the same conversation as on the PC.
+            void Calling()
+            {
+                if (KeyVault.Vault != Vault) throw new InvalidOperationException("the tests would touch the user's own keys, so nothing was tried");
+                using var relay = new FakeRelay();
+                using var gemini = new LiveServer { Accept = true, Records = true };
+                var secret = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+                const string id = "e2ecall";
+                try
+                {
+                    KeyVault.Save($"phone-{id}", Convert.ToBase64String(secret));
+                    if (!KeyVault.Save(LiveKey, TestKey)) throw new InvalidOperationException("the test key was not saved");
+                    var phones = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["Id"] = id, ["Name"] = "Test phone" });
+                    StartApp(Knowing(("PhoneOn", true), ("Phones", phones), ("PhoneRelay", relay.Address), ("DriveAllowed", true), ("Mode", "Drive"), ("Provider", "Gemini"), ("LiveSpec", "gemini-live:gemini-live-1"), ("Accepted", new System.Text.Json.Nodes.JsonArray("Google")), ("Countdown", 6), ("LiveSpeaks", false)));
+                    using var ph = new CodePhone(relay.Address, secret, "Test phone");
+                    JsonElement S() { ph.Ping(); return ph.Last("state") ?? default; }
+                    string Line(string part, string name) => S() is { ValueKind: JsonValueKind.Object } st && st.TryGetProperty(part, out var x) && x.ValueKind == JsonValueKind.Object ? x.Text(name) : "";
+                    bool On(long round) => S() is { ValueKind: JsonValueKind.Object } st && st.TryGetProperty("talk", out var t) && t.GetProperty("on").GetBoolean() && t.GetProperty("round").GetInt64() == round;
+                    void Say(string what, params (string, System.Text.Json.Nodes.JsonNode)[] more) { var o = new System.Text.Json.Nodes.JsonObject { ["t"] = what, ["id"] = Guid.NewGuid().ToString("N") }; foreach (var (k, v) in more) o[k] = v; ph.Say(o); }
+                    void Call(long round, bool on) => Say("talk", ("on", on), ("round", round));
+                    static short[] Tone(int n, double rate, double hertz) => [.. Enumerable.Range(0, n).Select(i => (short)(9000 * Math.Sin(2 * Math.PI * hertz * i / rate)))];
+                    // What the app sends: pieces of 80 ms, in time, each one twice. `lose`: every so many does not arrive.
+                    var number = 0u;
+                    var packer = new Adpcm.Packer();
+                    void Talks(long round, double seconds, double hertz = 440, int lose = 0)
+                    {
+                        var i = 0;
+                        foreach (var part in Tone((int)(seconds * 16000), 16000, hertz).Chunk(1280)) { var p = new SoundPiece((byte)round, SoundKind.Sound, ++number, packer.Pack(part)); if (lose == 0 || ++i % lose != 0) ph.Sound(p); Thread.Sleep(78); }
+                        ph.Sound(new((byte)round, SoundKind.Quiet, ++number, []));
+                    }
+                    // As long as nobody talks the app says once a second that it is there.
+                    long beats = 0;
+                    var over = false;
+                    using var beat = new Timer(_ => { if (Interlocked.Read(ref beats) is > 0 and var r && !over) lock (packer) ph.Sound(new((byte)r, SoundKind.Quiet, ++number, [])); }, null, 1000, 1000);
+
+                    Check("the phone reaches the PC", ph.Join(8) && Until(() => S().Text("pc") == Environment.MachineName && S().GetProperty("ready").GetBoolean(), 8), LogTail());
+                    Check("and sees which Live model it can talk with", Line("talk", "name") == "Gemini Live" && Line("talk", "company") == "Google" && S().GetProperty("talk").GetProperty("agents").EnumerateArray().Select(x => x.GetString()).SequenceEqual(["Gemini Live"]) && !On(0), S().ToString());
+
+                    // Sound from nowhere does nothing
+                    ph.Sound(new(9, SoundKind.Sound, 1, packer.Pack(new short[1280])));
+                    var round = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    var clock = Stopwatch.StartNew();
+                    Call(round, true);
+                    Check("the phone starts Live", Until(() => gemini.Connected && On(round), 10), S() + LogTail());
+                    Console.WriteLine($"       {clock.ElapsedMilliseconds} ms from the tap until it listens, with a Gemini on this PC");
+                    Check("the PC says so", Until(() => LogTail(12).Contains("for the phone")), LogTail(12));
+                    Thread.Sleep(1500);
+                    short[] Now() { lock (gemini.Heard) return [.. gemini.Heard]; }
+                    var silence = Now();
+                    Check("until somebody talks the model hears silence, not the microphone of the PC", silence.Length > 8000 && silence.All(x => x == 0), $"{silence.Length} samples, loudest {(silence.Length == 0 ? 0 : silence.Max(x => Math.Abs((int)x)))}");
+
+                    lock (gemini.Heard) gemini.Heard.Clear();
+                    lock (packer) Talks(round, 3);
+                    Thread.Sleep(700);
+                    var loud = Now().SkipWhile(x => Math.Abs((int)x) < 300).Reverse().SkipWhile(x => Math.Abs((int)x) < 300).Reverse().ToArray();
+                    double Pitch(short[] x) => x.Length < 2 ? 0 : Enumerable.Range(1, x.Length - 1).Count(i => x[i - 1] < 0 && x[i] >= 0) / (x.Length / 16000.0);
+                    Check("what is said on the phone reaches the model: once, whole and at the right pitch", loud.Length is > 47000 and < 49000 && Math.Abs(Pitch(loud) - 440) < 4, $"{loud.Length / 16000.0:0.00} s, {Pitch(loud):0} Hz");
+                    lock (gemini.Heard) gemini.Heard.Clear();
+                    lock (packer) Talks(round, 2.4, 600, lose: 10);
+                    Thread.Sleep(900);
+                    loud = [.. Now().Where(x => x != 0)];
+                    Check("lost pieces are left out, the rest arrives", loud.Length is > 32000 and < 36500, $"{loud.Length / 16000.0:0.00} s of 2.40");
+
+                    // The voice of the model, although Live is silent on the PC
+                    int Pieces() { lock (ph.Got) return ph.Voice.Count(x => x.Piece.Kind == SoundKind.Sound); }
+                    double Lasts() { lock (ph.Got) return ph.Voice.Sum(x => x.Piece.Kind == SoundKind.Sound ? Adpcm.Unpack(x.Piece.Body).Length : 0) / 24000.0; }
+                    int Hushes() { lock (ph.Got) return ph.Voice.Count(x => x.Piece.Kind == SoundKind.Hush); }
+                    gemini.Send(new { serverContent = new { inputTranscription = new { text = "what is on my screen" } } });
+                    clock.Restart();
+                    gemini.Speak(Tone(24000 * 5, 24000, 300), "A small test window");
+                    Check("the model's voice comes to the phone", Until(() => Pieces() > 3, 4), LogTail());
+                    Console.WriteLine($"       {clock.ElapsedMilliseconds} ms from the model to the phone");
+                    Thread.Sleep(1000);
+                    Check("a little ahead of what is heard, not all at once", Lasts() is > 1.4 and < 3.2, $"{Lasts():0.0} s after {clock.Elapsed.TotalSeconds:0.0} s");
+                    Check("and what both said", Until(() => ph.Last("words") is { } w && w.Text("you").Contains("what is on my screen") && w.Text("it").Contains("A small test window") && w.GetProperty("round").GetInt64() == round), ph.Last("words"));
+                    Check("the whole answer", Until(() => Lasts() > 4.95, 5) && Lasts() < 5.05, Lasts());
+                    byte[] played; lock (ph.Got) played = [.. ph.Voice.Where(x => x.Piece.Kind == SoundKind.Sound).SelectMany(x => System.Runtime.InteropServices.MemoryMarshal.AsBytes<short>(Adpcm.Unpack(x.Piece.Body)).ToArray())];
+                    var tone = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(played).ToArray();
+                    Check("it sounds as it should", Math.Abs(Enumerable.Range(1, tone.Length - 1).Count(i => tone[i - 1] < 0 && tone[i] >= 0) / (tone.Length / 24000.0) - 300) < 3 && tone.Max() is > 8000 and < 10500, null);
+
+                    // Interrupted by the user's voice: the model says so
+                    gemini.Send(new { serverContent = new { turnComplete = true } });
+                    var had = Hushes();
+                    gemini.Speak(Tone(24000 * 6, 24000, 300), "This is a long story");
+                    Until(() => Lasts() > 6, 4);
+                    gemini.Send(new { serverContent = new { interrupted = true } });
+                    Check("interrupted: the phone is told to be silent", Until(() => Hushes() > had, 2), LogTail());
+                    var far = Lasts();
+                    Thread.Sleep(1200);
+                    Check("and nothing comes after it", Lasts() - far < 0.15 && far < 9, $"{far:0.0} s, then {Lasts() - far:0.0} s");
+                    // Tapped on the phone
+                    had = Hushes();
+                    gemini.Speak(Tone(24000 * 6, 24000, 300), "Another long story");
+                    Until(() => Lasts() > far + 1, 4);
+                    lock (packer) ph.Sound(new((byte)round, SoundKind.Hush, ++number, []));
+                    Check("a tap on the phone does the same", Until(() => Hushes() > had, 2), LogTail());
+                    far = Lasts();
+                    Thread.Sleep(1200);
+                    Check("the rest of that answer stays away", Lasts() - far < 0.15, $"{Lasts() - far:0.0} s");
+                    gemini.Send(new { serverContent = new { turnComplete = true } });
+
+                    // It works, and what is risky is asked on the phone
+                    Interlocked.Exchange(ref beats, round);
+                    fx.Mark(); Front(fx.Window); _realInput = true;
+                    var (_, ms) = gemini.Use("act", new { lines = new[] { "click @\"Save\"" } });
+                    Check("the model works on the PC", Until(() => fx.Saw("click save"), 5), string.Join(" / ", fx.New) + LogTail());
+                    Check("the phone sees the step", Until(() => S().GetProperty("talk").TryGetProperty("step", out var st) && st.Text("state") == "done" && st.Text("text").Contains("Save")), S().ToString());
+                    foreach (var (said, yes) in ((string[], bool)[])[(["well let me think", "வேண்டாம்"], false), (["do it now"], true)])
+                    {
+                        fx.Mark(); Front(fx.Window);
+                        var act = System.Threading.Tasks.Task.Run(() => gemini.Use("act", new { lines = new[] { "click @\"Delete account\"" } }, 60));
+                        var asked = Until(() => Line("question", "id").Length > 0, 8);
+                        var q = Line("question", "id");
+                        Check("before something risky the phone is asked", asked && Line("question", "ask").Contains("Delete account") && !fx.Saw("click delete"), S().ToString());
+                        if (!yes)
+                        {
+                            Thread.Sleep(24_000); // longer than a phone may be silent, and than the PC alone would wait
+                            Check("it waits for the phone, and Live goes on", Line("question", "id") == q && On(round), S().ToString());
+                            Say("reply", ("q", "another"), ("text", "do it now"));
+                            Thread.Sleep(300);
+                            Check("an answer to another question does nothing", Line("question", "id") == q && !fx.Saw("click delete"), S().ToString());
+                        }
+                        var tasks = Tasks().Count;
+                        foreach (var word in said)
+                        {
+                            Say("reply", ("q", q), ("text", word));
+                            if (word == said[^1]) break;
+                            Check("what is no answer leaves the question open", Until(() => S().TryGetProperty("question", out var x) && x.ValueKind == JsonValueKind.Object && x.GetProperty("again").GetInt32() > 0) && Line("question", "id") == q && !fx.Saw("click delete"), S().ToString());
+                        }
+                        act.Wait(10_000);
+                        Check(yes ? "“do it now” does it, once" : "no in Tamil leaves it alone", Until(() => fx.New.Count(x => x.EndsWith("click delete")) == (yes ? 1 : 0) && Line("question", "id").Length == 0, 4), string.Join(" / ", fx.New) + LogTail());
+                        Check("and the hint is gone", Until(() => S().Text("note").Length == 0, 3), S().ToString());
+                        Check("and it was no request of its own", Tasks().Count == tasks && On(round), LogTail());
+                        // Late, and said again
+                        Say("reply", ("q", q), ("text", "do it now"));
+                        Thread.Sleep(500);
+                        Check("a late answer does nothing", fx.New.Count(x => x.EndsWith("click delete")) == (yes ? 1 : 0) && Tasks().Count == tasks, string.Join(" / ", fx.New));
+                    }
+
+                    Interlocked.Exchange(ref beats, 0);
+                    Call(round, false);
+                    Check("the phone ends it", Until(() => !gemini.Connected && !On(round), 5) && Until(() => LogTail(8).Contains("ended on the phone")), LogTail(8));
+                    Check("the conversation is in the history", Until(() => Tasks().Any(t => t.Title.Contains("on the phone") && t.Steps.Count > 0)), Tasks().FirstOrDefault()?.Title);
+                    Call(round, true);
+                    Thread.Sleep(1200);
+                    Check("what comes late does not start it again", !gemini.Connected && !On(round), S().ToString());
+
+                    // The PC talks already. It goes on with the phone.
+                    HangUp();
+                    Check("Live on the PC runs", Until(() => gemini.Connected && S().GetProperty("talk").GetProperty("here").GetBoolean(), 10), S() + LogTail());
+                    (_realInput, _mine) = (false, GetTickCount());
+                    round++;
+                    number = 0;
+                    Call(round, true);
+                    Interlocked.Exchange(ref beats, round);
+                    Check("the phone takes it over", Until(() => gemini.Connected && On(round), 12), S() + LogTail(12));
+                    lock (gemini.Heard) gemini.Heard.Clear();
+                    Thread.Sleep(1500);
+                    silence = Now();
+                    Check("and the microphone of the PC is closed", silence.Length > 8000 && silence.All(x => x == 0), $"{silence.Length} samples, loudest {(silence.Length == 0 ? 0 : silence.Max(x => Math.Abs((int)x)))}");
+
+                    // The PC switches it off
+                    HangUp();
+                    Check("switched off on the PC: the phone sees it", Until(() => !gemini.Connected && !On(round) && S().GetProperty("talk").GetProperty("last").GetInt64() == round, 6), S() + LogTail());
+
+                    // The phone is gone, without a word
+                    round++;
+                    number = 0;
+                    Call(round, true);
+                    Interlocked.Exchange(ref beats, round);
+                    Check("once more", Until(() => gemini.Connected && On(round), 10), S() + LogTail());
+                    Thread.Sleep(1500);
+                    Interlocked.Exchange(ref beats, 0);
+                    clock.Restart();
+                    Thread.Sleep(12_000);
+                    Check("half a tunnel is no reason to end", gemini.Connected && On(round), LogTail());
+                    Check("but Live does not run without anybody", Until(() => !gemini.Connected, 14) && clock.Elapsed.TotalSeconds is > 18 and < 26, $"{clock.Elapsed.TotalSeconds:0} s {LogTail()}");
+                    Check("and the phone learns why", Until(() => Line("talk", "why").Contains("did not hear the phone")), S().ToString());
+
+                    // No key
+                    KeyVault.Delete(LiveKey);
+                    round++;
+                    Call(round, true);
+                    Check("without a key the phone learns that", Until(() => Line("talk", "why").Contains("needs a key"), 6) && !gemini.Connected, S().ToString());
+                    Check("and there is no Live model to choose", Until(() => S().GetProperty("talk").GetProperty("agents").GetArrayLength() == 0, 7), S().ToString());
+                    over = true;
+                }
+                finally { KeyVault.Delete(LiveKey); KeyVault.Delete($"phone-{id}"); }
+            }
+
             void Watch()
             {
                 if (KeyVault.Vault != Vault) throw new InvalidOperationException("the tests would touch the user's own keys, so nothing was tried");

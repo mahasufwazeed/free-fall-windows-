@@ -91,6 +91,9 @@ sealed class CodePhone : IDisposable
     public readonly List<byte[]> Pictures = [];
     /// The pieces of the live view, and when they came. It says at once that it shows them, like the app.
     public readonly List<(byte[] Packet, long At)> Film = [];
+    /// The Live model's voice.
+    public readonly List<(SoundPiece Piece, long At)> Voice = [];
+    readonly InOrder _voice = new();
     public string Out => "freefall/" + PhoneCrypto.Topic(_secret, "pc");
 
     public CodePhone(string relay, byte[] secret, string name)
@@ -104,6 +107,7 @@ sealed class CodePhone : IDisposable
             if (b[0] == PhoneCrypto.Welcome) { if (Session is null && PhoneCrypto.Welcomed(_secret, _key, b) is { } w) Session = w.Session; return; }
             if (Session?.Unpack(b) is not { } plain) return;
             if (plain[0] == 2) { lock (Got) Film.Add((plain, Environment.TickCount64)); Say(new() { ["t"] = "seen", ["n"] = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(plain.AsSpan(1)) }); return; }
+            if (SoundPiece.Read(plain) is { } s) { lock (Got) foreach (var x in _voice.Take(s, Environment.TickCount64)) Voice.Add((x, Environment.TickCount64)); return; }
             lock (Got) if (plain[0] == 1) Pictures.Add(plain[1..]); else Got.Add(JsonDocument.Parse(plain.AsMemory(1)).RootElement.Clone());
         };
     }
@@ -117,6 +121,7 @@ sealed class CodePhone : IDisposable
         Ping();
         return true;
     }
+    public void Sound(SoundPiece p) { for (var i = 0; i < 2; i++) _relay.Send(Out, Session!.Pack(p.ToBytes())); }
     public void Ping() => Say(new() { ["t"] = "ping" });
     public byte[] Say(JsonObject o) { var p = Session!.Pack([0, .. Encoding.UTF8.GetBytes(o.ToJsonString())]); _relay.Send(Out, p); return p; }
     public string Do(string text, bool spoken = true) { var id = Guid.NewGuid().ToString("N"); Say(new() { ["t"] = "do", ["id"] = id, ["text"] = text, ["spoken"] = spoken }); return id; }
@@ -141,7 +146,7 @@ static class Phones
     /// what a PC would say: a task with steps, a question before "delete", an answer. "Remove this phone" does that.
     public static int Host(string relays, string? picture)
     {
-        var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "0.8.0", ["live"] = true, ["mode"] = "Drive", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
+        var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "0.9.0", ["live"] = true, ["mode"] = "Drive", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
         var gate = new Lock();
         var askedAt = 0L;
         string Now() { lock (gate) { if (state["question"] is JsonObject q) q["left"] = Math.Max(0, 60 - (int)((Environment.TickCount64 - askedAt) / 1000)); return Said(state).ToJsonString(); } }
@@ -239,6 +244,60 @@ static class Phones
         host.Seen += (_, n, whole) => { view?.Seen(n, whole); if (sent.TryRemove(n, out var at)) lock (trips) trips.Add(Environment.TickCount64 - at); if (whole) Log($"one is missing before {n}"); };
         // As one from before the live view
         if (Environment.GetEnvironmentVariable("HOST_OLD") is not null) state.Remove("live");
+        // The Live model. What it does stands in the file host.cmd, line by line: say <file of samples, 24 000 a second>,
+        // you <words>, it <words>, hush, ask, step <words>, end <why>. What it hears is written to heard-<n>.pcm.
+        var agents = Environment.GetEnvironmentVariable("HOST_AGENTS") ?? "Gemini Live,OpenAI Realtime";
+        VoiceLine? voice = null;
+        (InOrder In, List<short> Heard, int N, long Round, string You, string It) call = (new(), [], 0, 0, "", "");
+        void Talk(bool on, string? why = null, string? step = null) => Set(s => s["talk"] = new JsonObject
+        {
+            ["name"] = agents.Split(',')[0], ["company"] = "Google", ["agents"] = new JsonArray([.. agents.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => (JsonNode)x)]), ["on"] = on, ["starting"] = false, ["round"] = on ? call.Round : 0, ["last"] = call.Round, ["here"] = false, ["why"] = why,
+            ["step"] = step is null ? null : new JsonObject { ["text"] = step, ["state"] = "done", ["time"] = "0.4 s" },
+        });
+        if (Environment.GetEnvironmentVariable("HOST_OLD") is null) Talk(false);
+        void HangUp(string? why) { voice?.Dispose(); voice = null; Talk(false, why); Log($"talk is over, {call.In.Lost} lost"); }
+        host.Heard += (d, p) =>
+        {
+            lock (answer)
+            {
+                if (voice is null || p.Round != (byte)call.Round) return;
+                foreach (var q in call.In.Take(p, Environment.TickCount64))
+                {
+                    if (q.Kind == SoundKind.Hush) { Log("a tap: silence"); voice.Skip(); }
+                    if (q.Kind == SoundKind.Sound) { if (call.Heard.Count == 0) Log($"hears something{(voice.Speaking ? ", while it speaks" : "")}"); call.Heard.AddRange(Adpcm.Unpack(q.Body)); }
+                    if (q.Kind != SoundKind.Quiet || call.Heard.Count == 0) continue;
+                    var all = call.Heard.ToArray();
+                    call.Heard.Clear();
+                    File.WriteAllBytes($"heard-{++call.N}.pcm", System.Runtime.InteropServices.MemoryMarshal.AsBytes<short>(all).ToArray());
+                    Log($"heard {call.N}: {all.Length / 16000.0:0.0} s, loudness {Math.Sqrt(all.Average(x => (double)x * x)):0}");
+                }
+            }
+        };
+        File.WriteAllText("host.cmd", "");
+        _ = Task.Run(() =>
+        {
+            for (var done = 0; ; Thread.Sleep(50))
+            {
+                string[] lines;
+                try { lines = File.ReadAllText("host.cmd").Split('\n'); } catch (IOException) { continue; }
+                for (; done < lines.Length - 1; done++)
+                {
+                    var (what, rest) = lines[done].Trim().Split(' ', 2) is [var x, var y] ? (x, y) : (lines[done].Trim(), "");
+                    Log($"does {what}");
+                    void Words() => host.Post(old!, new() { ["t"] = "words", ["round"] = call.Round, ["you"] = call.You, ["it"] = call.It });
+                    switch (what)
+                    {
+                        case "say": voice?.Play(File.ReadAllBytes(rest)); break;
+                        case "you": call.You = rest; Words(); break;
+                        case "it": call.It = rest; Words(); break;
+                        case "hush": voice?.Hush(); break;
+                        case "step": Talk(true, null, rest); break;
+                        case "end": HangUp(rest); break;
+                        case "ask": askedAt = Environment.TickCount64; Set(s => { s["line"] = "Waiting for you"; s["question"] = new JsonObject { ["id"] = "q" + Guid.NewGuid().ToString("N")[..6], ["ask"] = "Press “Delete account”?", ["why"] = "This cannot be undone.", ["hands"] = false, ["left"] = 60, ["again"] = 0 }; }); break;
+                    }
+                }
+            }
+        });
         host.Wants += (d, m) =>
         {
             Log($"wants {m.GetRawText()}");
@@ -256,7 +315,23 @@ static class Phones
                 case "do" when text.Contains("remove this phone", StringComparison.OrdinalIgnoreCase): KeyVault.Delete($"phone-{d.Id}"); File.Delete(known); host.Remove(d); break;
                 case "do" when Now().Contains("\"question\":") && Freefall.Core.Quick.Parse(text, Freefall.Core.Around.Nothing with { Asking = true }) is [{ What: Freefall.Core.Do.Yes or Freefall.Core.Do.No } q]: answer.Add(q.What == Freefall.Core.Do.Yes); break;
                 case "do": tongue = m.TryGetProperty("lang", out var lang) ? lang.GetString()! : Freefall.Core.Tongue.Of(text, tongue); _ = Task.Run(() => Play(text)); break;
-                case "answer": answer.Add(m.GetProperty("yes").GetBoolean()); break;
+                case "answer": answer.Add(m.GetProperty("yes").GetBoolean()); if (voice is not null) Set(s => { s.Remove("question"); s["line"] = "Live on your phone"; }); break;
+                case "talk":
+                    var round = m.GetProperty("round").GetInt64();
+                    if (!m.GetProperty("on").GetBoolean()) { if (voice is not null && call.Round == round) HangUp(null); break; }
+                    if (round <= call.Round) break;
+                    old = d;
+                    lock (answer) call = (new(), [], call.N, round, "", "");
+                    voice?.Dispose();
+                    voice = new((byte)round, x => host.Sound(d, x));
+                    _ = Task.Run(() => { Thread.Sleep(700); Talk(true); Log("talks"); });
+                    break;
+                case "agent": agents = string.Join(",", agents.Split(',').OrderBy(x => x != m.Text("name"))); Talk(voice is not null); break;
+                case "reply":
+                    var clear = Freefall.Core.Quick.Parse(text, Freefall.Core.Around.Nothing with { Asking = true }) is [{ What: Freefall.Core.Do.Yes or Freefall.Core.Do.No }];
+                    Log($"to the question: {text}, {(clear ? "clear" : "not clear")}");
+                    Set(s => { if (clear) { s.Remove("question"); s["line"] = "Live on your phone"; } else if (s["question"] is JsonObject q) q["again"] = (int)q["again"]! + 1; });
+                    break;
                 case "stop": stop = true; answer.Add(false); break;
                 case "leave": KeyVault.Delete($"phone-{d.Id}"); File.Delete(known); host.Remove(d); break;
                 case "clear": Set(s => { s.Remove("task"); s.Remove("answer"); s.Remove("steps"); s["line"] = "Ready"; }); break;

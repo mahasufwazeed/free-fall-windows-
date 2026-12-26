@@ -27,6 +27,7 @@ public sealed partial class AppState
         var p = new PhoneHost(Environment.MachineName, () => _phoneState);
         p.Wants += (d, said) => { var m = said.Clone(); On(() => FromPhone(d, m)); };
         p.Seen += (d, n, whole) => { if (_views.TryGetValue(d.Id, out var v)) v.Seen(n, whole); };
+        p.Heard += PhoneSound;
         var asked = false;
         p.Changed += () => On(() =>
         {
@@ -96,6 +97,9 @@ public sealed partial class AppState
             case "clear": if (!IsBusy) DismissAnswer(); _phoneNote = null; break;
             case "screen": _ = ShowPhone(d); break;
             case "live": View(d, m); return;
+            case "talk": FromPhoneLive(d, m); break;
+            case "reply" when Confirming is { } c && c.Id == m.Text("q"): SaidToQuestion(c, m.Text("text")); break;
+            case "agent": AgentFromPhone(m.Text("name")); break;
             case "leave": RemovePhone(d); return;
         }
         TellPhones(true);
@@ -162,7 +166,7 @@ public sealed partial class AppState
     }
 
     /// How long a question waits. Over the phone it has to travel, and the user has to look.
-    double Patience(double seconds) => Math.Clamp(Math.Min(seconds, _viaPhone && _phones?.AnyHere == true ? 60 : S.Countdown), 1, 60);
+    double Patience(double seconds) => Math.Clamp(Math.Min(seconds, (_viaPhone || _call is not null) && _phones?.AnyHere == true ? 60 : S.Countdown), 1, 60);
 
     static string Cut(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";
     static JsonArray Rows(IEnumerable<StepView> steps) => new([.. steps.Select(s => (JsonNode)new JsonObject { ["text"] = Cut(s.Text, 200), ["state"] = s.State, ["time"] = Cut(s.Time, 80) })]);
@@ -178,13 +182,14 @@ public sealed partial class AppState
             foreach (var (id, v) in _views) if (!v.Alive || !S.PhoneOn || S.Phones.Find(x => x.Id == id) is not { } d || !p.Connected(d)) EndView(id);
         }
         if (!p.AnyHere && _phoneState.Length > 0 && !now) return;
+        if (Confirming is null && _phoneNote is (Unclear or TapIt)) _phoneNote = null; // how to answer, and nobody asks any more
         var needs = NeedsConsent ? $"Freefall asks on the PC whether {Disclosure.List(AskedRecipients)} may get your screen. Answer it there once." : !S.Onboarded ? "Finish the first steps of Freefall on the PC." : Link == Link.Problem ? Problem : null;
         var o = new JsonObject
         {
             ["t"] = "state", ["pc"] = Environment.MachineName, ["version"] = Log.AppVersion, ["mode"] = Mode.Title(), ["status"] = Status.ToString().ToLowerInvariant(), ["line"] = Pill ?? StatusText,
             ["busy"] = IsBusy, ["locked"] = _locked, ["ready"] = Link == Link.Connected, ["note"] = (_phoneNote ?? needs) is { } note ? T(note) : null, ["sees"] = S.PhoneSees, ["live"] = true,
             // The language to speak in, and whether the line says more than the name of a state.
-            ["lang"] = _tongue, ["news"] = Pill is not null,
+            ["lang"] = _tongue, ["news"] = Pill is not null, ["talk"] = LiveForPhone(),
         };
         if (Task is { } t)
         {
@@ -212,7 +217,7 @@ public sealed partial class AppState
     /// A PC that sleeps hears nothing. Runs on the UI thread: Windows ties the wish to the thread that has it.
     void KeepAwake()
     {
-        var on = S.PhoneOn && S.PhoneAwake && S.Phones.Count > 0;
+        var on = S.PhoneOn && S.Phones.Count > 0 && (S.PhoneAwake || _call is not null);
         if (on == _awake) return;
         _awake = on;
         SetThreadExecutionState(0x80000000 | (on ? 0x1u | 0x2u : 0)); // the system and the display: a dark display often locks the PC

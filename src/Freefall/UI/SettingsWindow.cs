@@ -196,7 +196,7 @@ public sealed partial class SettingsWindow : Window
         Add(r, Row("Voice", null, voice));
         Add(r, Row("Rate", null, Ui.Row(Ui.Button("Try it", () => _app.Speech.Say("This is how I sound.", S.Voice, S.VoiceRate), "Ghost"), Named(Slide(S.VoiceRate, 0, 1, 0.1, x => { S.VoiceRate = x; _app.Save(); }), "Rate"))));
         var l = Section("Live conversation");
-        Add(l, Row("Live model", "Follows the provider when you pick Gemini or OpenAI in Models. Your microphone and one screenshot a second go to this company while Live is on.", Combo(Providers.Live.Select(x => (x.Label, x.Spec)), S.LiveSpec, x => { S.LiveSpec = x; _app.Save(brain: true); Fill(); })));
+        Add(l, Row("Live model", "Follows the provider when you pick Gemini or OpenAI in Models. Your microphone, or that of your phone, and one screenshot a second go to this company while Live is on.", Combo(Providers.Live.Select(x => (x.Label, x.Spec)), S.LiveSpec, x => { S.LiveSpec = x; _app.Save(brain: true); Fill(); })));
         var (chosen, used) = (Providers.Live.FirstOrDefault(x => x.Spec == S.LiveSpec), Providers.LiveFor(S.LiveSpec, KeyVault.Has));
         if (!KeyVault.Has(used.Key)) Add(l, Row("Live needs a key", $"Add {string.Join(" or ", Providers.Live.Select(x => x.Key))} in Models.", Ui.Button("Go to Models", () => Go("Models"))));
         else if (used.Spec != chosen.Spec) Add(l, Row($"Using {used.Label}", $"{chosen.Label ?? "The chosen model"} has no key yet. Add {chosen.Key} in Models to use it.", Ui.Button("Go to Models", () => Go("Models"))));

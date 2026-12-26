@@ -79,7 +79,7 @@ object Talk {
     fun say(app: App, text: String, kind: Replies.Kind = Replies.Kind.Result, listens: Boolean = false, lang: String = app.state?.text("lang").orEmpty().ifEmpty { "en" }) {
         val sound = app.getSystemService(AudioManager::class.java)
         if (hearing) return
-        if (sound.mode != AudioManager.MODE_NORMAL) return // a call
+        if (sound.mode != AudioManager.MODE_NORMAL && !app.agent.on) return // a call
         voice(app) {
             val t = tts ?: return@voice
             // Read in the language it is written in: an English voice makes noise of Tamil.
@@ -89,7 +89,9 @@ object Talk {
             if (tongue != "en" && !other(t, tongue)) { lacks = Tongue.name(tongue)?.english ?: "such"; words = "The answer is on the screen."; tongue = "en" }
             if (tongue == "en" && !english(t, app.store.accent)) { trouble = none("English"); return@voice }
             t.setSpeechRate(app.store.speed)
-            trouble = if (sound.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) "The media volume of this phone is at 0, so you cannot hear me." else lacks?.let { none(it) }
+            // During a Live conversation it comes from where the model's voice comes from.
+            t.setAudioAttributes(if (app.agent.on) Agent.VOICE else HOW)
+            trouble = if (!app.agent.on && sound.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) "The media volume of this phone is at 0, so you cannot hear me." else lacks?.let { none(it) }
             // "I am on it" may end before the result. Everything else gives way to what is newer.
             val behind = speaking && this.kind == Replies.Kind.Taken
             val id = "f${++count}"
@@ -127,7 +129,6 @@ object Talk {
             main.post {
                 if (ok != TextToSpeech.SUCCESS) { tts = null; next = null; trouble = "This phone has no voice. Install or switch on “Speech Services by Google”."; return@post }
                 ready = true
-                tts?.setAudioAttributes(HOW)
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(id: String) {}
                     override fun onDone(id: String) { over(app, id, true) }
