@@ -25,6 +25,19 @@ public sealed partial class AppState
         public bool Quiet = true, Over;
         public double Heard;
         public string You = "", It = "", Shown = "";
+        public long WordsAt, WeighedAt = Environment.TickCount64;
+        /// The first words of an answer were sent.
+        public bool Answers;
+        int _came, _lost;
+        /// Much of what the user says does not arrive.
+        public bool Weak;
+        /// Every few seconds. One piece that is gone says nothing.
+        public void Weigh()
+        {
+            var (came, lost) = (In.Came - _came, In.Lost - _lost);
+            (_came, _lost, WeighedAt) = (In.Came, In.Lost, Environment.TickCount64);
+            if (came + lost >= 10) Weak = lost * 100 / (came + lost) >= (Weak ? 5 : 12);
+        }
     }
     volatile Call? _call;
     /// Live has to end first, before it can go on with the phone.
@@ -57,6 +70,7 @@ public sealed partial class AppState
         var was = LiveOn || LiveStarting;
         _call?.Voice.Dispose();
         _call = new(d, round, new((byte)round, piece => Phones.Sound(d, piece)));
+        Phones.CountAnew(d);
         if (Talking) CancelTalk();
         KeepAwake();
         if (!was) { StartLive(); return; }
@@ -118,7 +132,7 @@ public sealed partial class AppState
         _call = null;
         lock (c.Gate) c.Over = true;
         c.Voice.Dispose();
-        Log.Write($"phone: talked for {(Environment.TickCount64 - c.Began) / 1000} s ({c.Heard:0} s of sound came, {c.In.Lost} pieces lost, {c.Voice.Sent:0} s of voice went out)");
+        Log.Write($"phone: talked for {(Environment.TickCount64 - c.Began) / 1000} s ({c.Heard:0} s of sound came, {c.In.Lost} pieces lost, {c.Voice.Sent:0} s of voice went out; packets over {Phones.Came(c.Phone)})");
         KeepAwake();
         Changed(nameof(Indicator), nameof(PhoneTalks));
     }
@@ -162,10 +176,19 @@ public sealed partial class AppState
         if (_handOver && Environment.TickCount64 - _handOverAt > 8000) { LeaveLive("Live on the PC did not end in time. Please try again."); return; }
         // The model listens to a steady sound. Where the phone sends nothing, that is silence; a piece that is only late is not.
         if (LiveOn && !_handOver) lock (c.Gate) if (c.Quiet || silent > 1500) _session?.Audio(new byte[Media.SampleRate / 5 * 2]);
-        if ($"{c.You}\n{c.It}" is var words && words != c.Shown)
+        if (Environment.TickCount64 - c.WeighedAt > 4000)
         {
-            c.Shown = words;
-            Phones.Post(c.Phone, new() { ["t"] = "words", ["round"] = c.Round, ["you"] = Cut(c.You, 400), ["it"] = Cut(c.It, 400) });
+            var was = c.Weak;
+            lock (c.Gate) c.Weigh();
+            if (c.Weak != was) Log.Write(c.Weak ? "phone: much of its sound gets lost on the way" : "phone: its sound arrives again");
+        }
+        // Not with every word, but the beginning of an answer at once: it can be heard already.
+        var begins = c.It.Length > 0 && !c.Answers;
+        c.Answers = c.It.Length > 0;
+        if ((begins || Environment.TickCount64 - c.WordsAt >= 400) && $"{c.You}\n{c.It}" is var words && words != c.Shown)
+        {
+            (c.Shown, c.WordsAt) = (words, Environment.TickCount64);
+            Phones.Post(c.Phone, new() { ["t"] = "words", ["round"] = c.Round, ["you"] = Cut(c.You, 400), ["it"] = Cut(c.It, 400) }, "words");
         }
     }
 
@@ -178,7 +201,7 @@ public sealed partial class AppState
         var o = new JsonObject
         {
             ["name"] = now.Label, ["company"] = Disclosure.Recipient(now.Spec), ["agents"] = new JsonArray([.. _agents.Names.Select(n => (JsonNode)n)]),
-            ["on"] = LiveOn && _call is not null && !_handOver, ["starting"] = _call is not null && !LiveOn || _handOver, ["round"] = _call?.Round ?? 0, ["last"] = _callLast, ["here"] = LiveOn && _call is null, ["why"] = _callWhy is { } why ? T(why) : null,
+            ["on"] = LiveOn && _call is not null && !_handOver, ["starting"] = _call is not null && !LiveOn || _handOver, ["round"] = _call?.Round ?? 0, ["last"] = _callLast, ["here"] = LiveOn && _call is null, ["weak"] = _call is { Weak: true } && LiveOn, ["why"] = _callWhy is { } why ? T(why) : null,
         };
         // What runs, or what was done last, with the name of the button.
         if (_call is not null && LiveOn) o["step"] = Steps.LastOrDefault() is { State: "active" or "waiting" } s ? Rows([s])[0]!.DeepClone()

@@ -2185,14 +2185,16 @@ static class EndToEnd
                             fx.Mark(); _model.Play($"click {At("save")}\ndone \"saved\"\n"); Front(fx.Window);
                             n = Tasks().Count;
                             ph.Do("save this page please"); Until(() => Tasks().Count > n, 12);
-                            var kept = Line("task", "title");
+                            // The phone hears of it a moment after it is over.
+                            const string kept = "save this page please";
+                            Check("the phone knows the task that ran", Until(() => Line("task", "title") == kept && S().GetProperty("task").GetProperty("ended").GetBoolean(), 3), S().ToString());
                             var sent = _model.Requests.Count;
                             n = Tasks().Count;
                             clock.Restart();
                             var o = Opened(chosen.Id);
                             Check("a tap on the phone opens the app", o.Ok && Runs().Length > 0 && o.Said.StartsWith(chosen.Name), o + LogTail());
                             Console.WriteLine($"       {chosen.Name}: “{o.Said}” after {clock.ElapsedMilliseconds} ms");
-                            Check("without a model, and the page of the phone keeps its task", _model.Requests.Count == sent && Line("task", "title") == kept && kept.Length > 0, S().ToString());
+                            Check("without a model, and the page of the phone keeps its task", _model.Requests.Count == sent && Line("task", "title") == kept, $"{_model.Requests.Count - sent} requests, {S()}");
                             _model.Play("wait 9000\ndone \"late\"\n"); Front(fx.Window);
                             n = Tasks().Count;
                             ph.Do("wait here once more please");
@@ -2346,7 +2348,7 @@ static class EndToEnd
                     Check("the old answer stays away", Lasts() - far < 0.15, $"{Lasts() - far:0.0} s");
                     gemini.Send(new { serverContent = new { turnComplete = true } });
                     gemini.Speak(Tone(24000, 24000, 300), "சேமித்துவிட்டேன்");
-                    Check("the answer to it is spoken", Until(() => Lasts() > far + 0.9, 4) && ph.Last("words") is { } spoken && spoken.Text("it").Contains("சேமித்துவிட்டேன்"), $"{Lasts() - far:0.0} s {ph.Last("words")}");
+                    Check("the answer to it is spoken", Until(() => Lasts() > far + 0.9, 4) && Until(() => ph.Last("words") is { } spoken && spoken.Text("it").Contains("சேமித்துவிட்டேன்"), 0.4), $"{Lasts() - far:0.0} s {ph.Last("words")}");
                     gemini.Send(new { serverContent = new { turnComplete = true } });
                     for (var i = 1; i <= 4; i++) Say("say", ("round", round), ("text", $"line {i}"));
                     Check("four quick ones arrive in order, each once", Until(() => Texts().Length >= 6, 4) && Texts()[2..].SequenceEqual(["line 1", "line 2", "line 3", "line 4"]), string.Join(" / ", Texts()));

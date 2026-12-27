@@ -129,7 +129,7 @@ public sealed class Alarms
         if (half != "fixed")
         {
             if (date != now.Date) h = h < 7 ? h + 12 : h;
-            else { var first = date.AddHours(h % 12).AddMinutes(m); while (first <= now) first = first.AddHours(12); return first; }
+            else { var first = date.AddHours(h % 12).AddMinutes(m); while (first <= now) first = first.AddHours(12); return day == "today" && first.Date != date ? null : first; }
         }
         var at = date.AddHours(h).AddMinutes(m);
         if (at <= now) { if (day == "today") return null; at = at.AddDays(1); }

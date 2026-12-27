@@ -3,7 +3,6 @@ using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
-using System.Threading.Channels;
 using Freefall.Core;
 
 namespace Freefall.Native;
@@ -14,7 +13,10 @@ public sealed class Relay : IDisposable
 {
     const int MaxPacket = 512 * 1024, Alive = 40;
     readonly CancellationTokenSource _end = new();
-    readonly Channel<(byte[] Packet, long At)> _out = Channel.CreateBounded<(byte[], long)>(new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.DropOldest });
+    readonly Outbox _out;
+    readonly Lock _outGate = new();
+    /// One permit: there is something new to look at.
+    readonly SemaphoreSlim _news = new(0, 1);
     readonly Lock _gate = new();
     readonly HashSet<string> _topics = [];
     CancellationTokenSource? _line;
@@ -25,7 +27,18 @@ public sealed class Relay : IDisposable
     public event Action<string, byte[]>? Got;
     public event Action? Changed;
 
-    public Relay(RelayAddress a) { Address = a; _ = Task.Run(Run); }
+    /// `perSecond`: for tests.
+    public Relay(RelayAddress a, int perSecond = 0) { (Address, _out) = (a, new(perSecond > 0 ? perSecond : Outbox.Takes(a.Host))); _ = Task.Run(Run); }
+
+    void Put(byte[] packet, bool first = false, string? key = null)
+    {
+        lock (_outGate)
+        {
+            _out.Add(packet, Environment.TickCount64, first, key);
+            if (_news.CurrentCount == 0) _news.Release();
+        }
+    }
+    (byte[]? Packet, int Wait) Take() { lock (_outGate) return _out.Next(Environment.TickCount64); }
 
     public void Listen(IEnumerable<string> topics)
     {
@@ -36,11 +49,12 @@ public sealed class Relay : IDisposable
             _topics.Clear();
             _topics.UnionWith(now);
             if (!Up) return;
-            foreach (var t in more) _out.Writer.TryWrite((Subscribe(t), Environment.TickCount64));
-            foreach (var t in less) _out.Writer.TryWrite((Packet(0xA2, [0, 2, .. Text(t)]), Environment.TickCount64));
+            foreach (var t in more) Put(Subscribe(t), true);
+            foreach (var t in less) Put(Packet(0xA2, [0, 2, .. Text(t)]), true);
         }
     }
-    public void Send(string topic, byte[] body) { if (Up) _out.Writer.TryWrite((Packet(0x30, [.. Text(topic), .. body]), Environment.TickCount64)); }
+    /// `first`: sound, which cannot wait. `key`: only the newest of this kind counts.
+    public void Send(string topic, byte[] body, bool first = false, string? key = null) { if (Up) Put(Packet(0x30, [.. Text(topic), .. body]), first, key is null ? null : $"{topic} {key}"); }
 
     /// After sleep or on another network the old line is dead, and waiting would only take longer.
     public void Again() { try { _line?.Cancel(); } catch (ObjectDisposedException) { } }
@@ -90,8 +104,8 @@ public sealed class Relay : IDisposable
         var (kind, body) = await Read(s, slow.Token);
         if (kind != 0x20 || body.Length < 2) throw new InvalidDataException("it is not an MQTT relay");
         if (body[1] != 0) throw new InvalidDataException(body[1] is 4 or 5 ? "it refused the user name or password" : "it refused the connection");
-        while (_out.Reader.TryRead(out var old)) { }
-        lock (_gate) { Up = true; Trouble = null; foreach (var t in _topics) _out.Writer.TryWrite((Subscribe(t), Environment.TickCount64)); }
+        lock (_outGate) _out.Clear();
+        lock (_gate) { Up = true; Trouble = null; foreach (var t in _topics) Put(Subscribe(t), true); }
         Changed?.Invoke();
         var heard = Environment.TickCount64;
         var write = Task.Run(async () =>
@@ -100,11 +114,15 @@ public sealed class Relay : IDisposable
             {
                 while (true)
                 {
-                    using var idle = CancellationTokenSource.CreateLinkedTokenSource(line.Token);
-                    idle.CancelAfter(TimeSpan.FromSeconds(Alive * 0.4));
-                    byte[] next;
-                    try { var (packet, at) = await _out.Reader.ReadAsync(idle.Token); if (Environment.TickCount64 - at > 15_000) continue; next = packet; }
-                    catch (OperationCanceledException) when (!line.IsCancellationRequested) { if (Environment.TickCount64 - Volatile.Read(ref heard) > Alive * 1000) throw new IOException("silent"); next = [0xC0, 0]; }
+                    var (next, wait) = Take();
+                    if (next is null)
+                    {
+                        // Something new, or the moment at which the relay takes the next one.
+                        if (await _news.WaitAsync(wait < 0 ? TimeSpan.FromSeconds(Alive * 0.4) : TimeSpan.FromMilliseconds(wait), line.Token) || wait >= 0) continue;
+                        // Nothing for a while: the relay hears that this end is there.
+                        if (Environment.TickCount64 - Volatile.Read(ref heard) > Alive * 1000) throw new IOException("silent");
+                        next = [0xC0, 0];
+                    }
                     await s.WriteAsync(next, line.Token);
                     await s.FlushAsync(line.Token);
                 }

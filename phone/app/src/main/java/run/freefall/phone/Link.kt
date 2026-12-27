@@ -91,10 +91,10 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
     }
 
     /** This piece of the live view is on the screen. Sent once: the next one says it again. */
-    fun seen(n: Long, missing: Boolean) = later { session?.let { post(it, buildJsonObject { put("t", "seen"); put("n", n); if (missing) put("whole", true) }) } }
+    fun seen(n: Long, missing: Boolean) = later { session?.let { post(it, buildJsonObject { put("t", "seen"); put("n", n); if (missing) put("whole", true) }, if (missing) null else "seen") } }
 
     /** What the microphone hears, for the Live model. Over every relay: the PC takes each piece once. */
-    fun sound(p: Piece) = later { session?.let { out(it.pack(p.bytes())) } }
+    fun sound(p: Piece) = later { session?.let { out(it.pack(p.bytes()), true) } }
 
     fun again() { thread(isDaemon = true) { relays.forEach { it.again() } } }
 
@@ -107,8 +107,9 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
         }
     }
 
-    private fun out(p: ByteArray) = relays.forEach { it.send(to, p) }
-    private fun post(s: Session, o: JsonObject) = out(s.pack(byteArrayOf(0) + o.toString().toByteArray()))
+    private fun out(p: ByteArray, soon: Boolean = false, key: String? = null) = relays.forEach { it.send(to, p, soon, key) }
+    /** `key`: of what still waits under this name only the newest goes out. */
+    private fun post(s: Session, o: JsonObject, key: String? = null) = out(s.pack(byteArrayOf(0) + o.toString().toByteArray()), key = key)
 
     private fun look() {
         if (over) return
@@ -126,7 +127,7 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
             }
             if (s != null) {
                 // One that was not answered is repeated soon; otherwise now and then.
-                if (pingAt == 0L || t - pingAt > (if (heard >= pingAt) 12_000 else 3_000)) { pingAt = t; post(s, buildJsonObject { put("t", "ping") }) }
+                if (pingAt == 0L || t - pingAt > (if (heard >= pingAt) 12_000 else 3_000)) { pingAt = t; post(s, buildJsonObject { put("t", "ping"); put("over", relays.filter { it.up }.joinToString(" ") { it.address.host }) }, "ping") }
                 for (w in waiting.values) if (w.sent == 0L || t - w.sent > (if (w.times < 3) 1500 else 3000)) { w.sent = t; w.times++; post(s, w.what) }
             }
         }

@@ -89,6 +89,7 @@ public sealed class InOrder
     uint _next = 1;
     long _since = -1;
     public int Lost { get; private set; }
+    public int Came { get; private set; }
 
     public List<SoundPiece> Take(SoundPiece p, long now)
     {
@@ -96,7 +97,7 @@ public sealed class InOrder
         if (p.N < _next || !_early.TryAdd(p.N, p)) return o;
         while (true)
         {
-            while (_early.Remove(_next, out var q)) { o.Add(q); _next++; _since = -1; }
+            while (_early.Remove(_next, out var q)) { o.Add(q); Came++; _next++; _since = -1; }
             if (_early.Count == 0) return o;
             if (_since < 0) _since = now;
             if (now - _since < Wait && _early.Count < 12) return o;

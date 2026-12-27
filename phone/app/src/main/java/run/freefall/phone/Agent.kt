@@ -69,6 +69,9 @@ class Agent(private val app: App) {
         private set
     var level by mutableFloatStateOf(0f)
         private set
+    /** Much of what is said here does not reach the PC. */
+    var weak by mutableStateOf(false)
+        private set
     /** Its voice can be heard. */
     var speaking by mutableStateOf(false)
         private set
@@ -155,9 +158,11 @@ class Agent(private val app: App) {
     /** `why` stands on the screen. The PC is told, unless it ended there. */
     fun end(why: String? = null, tell: Boolean = true) {
         if (!on) return
+        android.util.Log.i("Freefall", "agent: over, ${order.came} pieces of sound came, ${order.lost} were lost")
         if (tell) app.talk(false, round)
         on = false
         live = false
+        weak = false
         note = why
         main.removeCallbacks(tick)
         mic?.end(); mic = null
@@ -221,6 +226,7 @@ class Agent(private val app: App) {
             t.on("starting") && number("round") == round -> {}
             live || number("last") >= round -> end(t.text("why").ifEmpty { if (live) "Ended on the PC." else "It did not start." }, tell = false)
         }
+        weak = on && t.on("weak")
         if (on) turn()
     }
     fun words(o: JsonObject) {
@@ -442,7 +448,8 @@ class Agent(private val app: App) {
     companion object {
         private const val RATE = 16_000
         private const val OUT = 24_000
-        private const val PACK = RATE * 80 / 1000
+        /** 200 ms: five messages a second, so that a relay that takes only a few has room for the rest. */
+        private const val PACK = RATE / 5
         private const val IDLE = 600_000L
         val VOICE: AudioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
         /** What the user wears, the best one first. */

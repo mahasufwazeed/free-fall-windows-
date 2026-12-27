@@ -22,6 +22,9 @@ public static partial class Tongue
         Cancel the reminder|ஞாபகத்தை ரத்து செய்
         Work it out|கணக்குப் போடு
         When should I remind you?|எப்போது ஞாபகப்படுத்த வேண்டும்?
+        No reminder then|சரி, ஞாபகப்படுத்த மாட்டேன்
+        That number is too large|அந்த எண் மிகப் பெரியது
+        Nothing can be divided by zero|எந்த எண்ணையும் பூஜ்ஜியத்தால் வகுக்க முடியாது
         No timers and no reminders|டைமரும் இல்லை, ஞாபகமும் இல்லை
         Nothing is ringing|எதுவும் ஒலிக்கவில்லை
         Something is due. Unlock the display to see it|ஒரு ஞாபகம் இருக்கிறது. பார்க்க டிஸ்ப்ளேவைத் திறக்கவும்

@@ -244,6 +244,12 @@ public sealed partial class AppState
     {
         if (_remindOf is not { } what) return false;
         _remindOf = null;
+        if (Environment.TickCount64 - _remindAsked <= 60_000 && Goodbye.IsMatch(text.Trim(' ', '.', '!', ',')))
+        {
+            Caption = T("No reminder then");
+            if (!IsBusy) Say(Status.Idle, "No reminder then", 2.5);
+            return true;
+        }
         if (Environment.TickCount64 - _remindAsked > 60_000 || Alarms.JustWhen(text, DateTime.Now) is not { } at) return false;
         _ = RunDirect([new Quick(Do.Remind, what) { At = at }], spoken, Running || LiveOn);
         return true;

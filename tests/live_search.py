@@ -248,6 +248,9 @@ def lines():
         'click @t3': "click @t3", "click 10 20": "click 10 20", "click 10 20 right": "click 10 20 right", 'scroll "Messages" down': 'scroll @"Messages" 0 5', 'scroll @"list" 0 5': 'scroll @"list" 0 5', "scroll the list up": 'scroll @"the list" 0 -5',
         'press "enter"': "press enter", "press ctrl+a": "press ctrl+a", "open 'Notepad'": 'open "Notepad"', 'open "https://example.com/a?b=c"': 'open "https://example.com/a?b=c"', 'open "system volume 40"': 'open "system volume 40"',
         'drag "Report" "Archive"': 'drag @"Report" @"Archive"', "wait 300": "wait 300", "nonsense here": "nonsense here", "": "",
+        # Numbers instead of a name, and what belongs to the PC without the word open.
+        "click at 290 927": "click 290 927", "click (290, 927)": "click 290 927", "click x=290, y=927": "click 290 927", "rightclick @643 40": "click 643 40 right", "tap 5 6": "click 5 6", "double click 10 20": "double 10 20",
+        "scroll 500 500 down": "scroll 500 500 0 5", "scroll 500 500 0 -3": "scroll 500 500 0 -3", "click 3 items": 'click @"3 items"', "system close window": 'open "system close window"', '"System volume 40"': 'open "System volume 40"',
         # What is typed stays as it is, whatever it looks like.
         'type "click “Save” now"': 'type "click “Save” now"', "type “hello”": "type “hello”", 'type "it’s fine"': 'type "it’s fine"', 'type "press enter"': 'type "press enter"',
     }.items():
@@ -397,7 +400,154 @@ async def writing():
     live.event = real
 
 
+async def points():
+    """The brain's own Live agent, with a pretend window of 1000 by 800 and a pretend model."""
+    from freefall import decide
+    from freefall.brain import loop
+    from freefall.decide import local
+    from freefall.live import agent, resolve
+    from freefall.safety import gate
+    from freefall.server import dispatch, session
+    from freefall.types import Frame
+
+    async def judged(self, cmd, assessed):
+        return assessed
+
+    decide.local = local
+    dispatch.SessionBrain._finalize = judged  # what the user is asked in the end
+    live.teach_search(resolve, local.LocalDecider)
+    live.teach_checks(loop, dispatch, gate, local.LocalDecider)
+    live.teach_live(agent, session, decide, resolve)
+
+    window = [el("button", "Send", 260, 700, 80, 40), el("text", "Publish both", 100, 300, 200, 20), el("text", "Send", 280, 710, 40, 20), el("button", "Menu", 900, 10, 40, 40), el("text", "Next", 500, 500, 60, 20)]
+
+    class Ring:
+        changes = 0
+
+        def newest(self):
+            return Frame(b"", 1000, 800, 0.0)
+
+    class Session:
+        clock = App()
+        ring = Ring()
+        sent: list = []
+        effect = True
+
+        def live_turn(self):
+            import contextlib
+
+            return contextlib.nullcontext(True)
+
+        async def ax_query(self):
+            return window
+
+        async def live_act(self, lines):
+            self.sent += lines
+            if self.effect:
+                self.ring.changes += 1
+            return [f"{line} (ok)" for line in lines]
+
+        async def emit(self, *a, **k):
+            pass
+
+    class Eyes:
+        name = "eyes"
+        sees = None
+        asked = 0
+
+        async def locate(self, target, frame):
+            self.asked += 1
+            return self.sees
+
+    def make(backend="gemini-live:gemini-live-1"):
+        a, s, eyes = object.__new__(agent.LiveAgent), Session(), Eyes()
+        s.sent, s.effect, s.ring = [], True, Ring()
+        a.s, a.refs, a.act_lock, a.denials, a.last_act_t, a.trace, a.last_tool_t = s, {}, asyncio.Lock(), 0, None, [], 0
+        a.metrics, a.backend = agent.LiveMetrics(), type("B", (), {"name": backend})()
+        a.resolver = resolve.Resolver(s.ax_query, eyes, s.ring.newest)
+        a._answered, a._cancelled_calls, a._barged, a.replies = {}, set(), set(), []
+
+        async def reply(ev, result):
+            a.replies.append(result)
+
+        a._reply = reply
+        return a, s, eyes
+
+    async def call(a, name, **args):
+        await a._tool(type("E", (), {"name": name, "args": args, "call_id": "1"})())
+        return a.replies[-1]
+
+    a, s, _ = make()
+    r = await call(a, "act", lines=["click 300 900"])
+    check("Gemini's numbers go from 0 to 1000", r["ok"] and s.sent == ["click 300 720"], (r, s.sent))
+    r = await call(a, "act", lines=["click 300 720"])
+    check("a place that was found before is meant in pixels", r["ok"] and s.sent[-1] == "click 300 720", (r, s.sent))
+    r = await call(a, "act", lines=["click 700 700"])
+    check("nothing with a name there: nothing is clicked, and it says how", not r["ok"] and len(s.sent) == 2 and "names nothing" in r["error"] and "'Send'" in r["error"], r)
+    r = await call(a, "act", lines=["click 300 1300"])
+    check("no such place", not r["ok"] and "no such place" in r["error"] and "description" in r["error"], r)
+    r = await call(a, "act", lines=["scroll 500 500 down"])
+    check("scrolling needs no name", r["ok"] and s.sent[-1] == "scroll 500 400 0 5", (r, s.sent))
+    r = await call(a, "act", lines=['click @"Menu"'])
+    check("the answer has the model's words, not pixels", r["ok"] and r["done"] == ['click @"Menu" (ok)'], r)
+
+    a, s, _ = make("openai-realtime:gpt-realtime-2")
+    r = await call(a, "act", lines=["click 300 720"])
+    check("OpenAI counts pixels", r["ok"] and s.sent == ["click 300 720"], (r, s.sent))
+    r = await call(a, "act", lines=["click 300 900"])
+    check("outside the picture: it says how large that is", not r["ok"] and "1000 by 800" in r["error"], r)
+
+    a, s, eyes = make()
+    s.effect = False
+    r = await call(a, "act", lines=['click @"Publish both"'])
+    check("only words, and nothing happened: the model is told", r["ok"] and "plain text" in r["done"][0] and "real button" in r["done"][0], r)
+    s.effect = True
+    r = await call(a, "act", lines=['click @"Publish both"'])
+    check("only words, but something happened: fine", r["done"] == ['click @"Publish both" (ok)'], r)
+    s.effect = False
+    r = await call(a, "act", lines=['click @"Menu"'])
+    check("a real button is not called plain text", "plain text" not in r["done"][0], r)
+    eyes.sees = (520, 640)
+    r = await call(a, "act", lines=['click @"Next button"'])
+    check("asked for a button, found only words: the picture decides", eyes.asked == 1 and s.sent[-1] == "click 520 640", (eyes.asked, s.sent))
+    check("what was only seen is remembered for the safety check", s.seen_only == {(520, 640): "Next button"}, s.seen_only)
+    r = await call(a, "act", lines=['click @"Send button"'])
+    check("a button with that name needs no picture", eyes.asked == 1 and s.sent[-1] == "click 300 720" and not s.seen_only, (eyes.asked, s.sent))
+    eyes.sees = None
+    r = await call(a, "act", lines=['click @"Next button"'])
+    check("not in the picture either: the words", s.sent[-1] == "click 530 510", s.sent)
+
+    # A picture without a name for Windows: what the model called it decides whether the user is asked.
+    async def verdict(words, spot=(520, 640)):
+        a, s, eyes = make()
+        eyes.sees = spot
+        await call(a, "act", lines=[f'click @"{words}"'])
+        s.capabilities = {"ax.query"}
+        brain = type("Brain", (), {"executor": type("X", (), {"s": s})(), "ring": s.ring, "task": "", "confirmed": [], "gate": gate.SafetyGate(local.LocalDecider()), "reads_tables": lambda self: False})()
+        cmd = commands.parse_line(s.sent[-1], width=1000, height=800)
+        return (await dispatch.SessionBrain._finalize(brain, cmd, gate.Verdict("allow", "fine"))).action
+
+    from freefall import commands
+
+    got = [await verdict(w) for w in ("red bin icon Delete account", "Pay now button", "blue star icon")]
+    check("only seen in the picture: deleting and paying ask, a star does not", got == ["confirm", "confirm", "allow"], got)
+
+    a, s, _ = make()
+    for tool, args, line in (("open", {"app": "Notepad"}, 'open "Notepad"'), ("open", {"target": "https://example.com"}, 'open "https://example.com"'), ("press", {"key": "enter"}, "press enter"), ("click", {"target": "Menu"}, "click 920 30"),
+                             ("click", {"x": 300, "y": 900}, "click 300 720"), ("type", {"text": 'say "hi"'}, 'type "say \\"hi\\""'), ("system", {"command": "volume 40"}, 'open "system volume 40"'), ("default_api.act", {"lines": ["press enter"]}, "press enter")):
+        r = await call(a, tool, **args)
+        check(f"{tool} called as a tool of its own runs as a line", r["ok"] and s.sent[-1] == line, (r, s.sent))
+    n = len(s.sent)
+    r = await call(a, "open")
+    check("without anything it says what to write", not r["ok"] and "line for act" in r["error"] and len(s.sent) == n, r)
+    r = await call(a, "buy_things", what="x")
+    check("what nobody knows stays unknown", not r["ok"] and "unknown tool" in r["error"] and len(s.sent) == n, r)
+    r = await call(a, "controls", kind="button")
+    check("our own tools still run", r["ok"] and "button 'Send'" in r["controls"], r)
+
+
 lines()
+asyncio.run(points())
 asyncio.run(writing())
 asyncio.run(waits())
 asyncio.run(modes())

@@ -79,6 +79,7 @@ class InOrder {
     private var since = -1L
     var lost = 0L
         private set
+    val came get() = next - 1 - lost
 
     fun take(p: Piece, now: Long): List<Piece> {
         if (p.n < next || early.containsKey(p.n)) return emptyList()

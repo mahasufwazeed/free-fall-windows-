@@ -6,8 +6,6 @@ import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URLDecoder
-import java.util.concurrent.LinkedBlockingDeque
-import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -45,9 +43,9 @@ data class RelayAddress(val host: String, val port: Int, val tls: Boolean, val u
 
 /** One line to a relay: the few packets of MQTT 3.1.1 that are needed. It comes back by itself after a break. */
 class Relay(val address: RelayAddress, private val topic: String, private val got: (ByteArray) -> Unit, private val changed: () -> Unit) {
-    private class Out(val packet: ByteArray, val at: Long)
-
-    private val out = LinkedBlockingDeque<Out>(64)
+    private val out = Outbox(Outbox.takes(address.host))
+    /** Guards `out`, and tells that something new is in it. */
+    private val news = Object()
     @Volatile private var over = false
     @Volatile private var socket: Socket? = null
     @Volatile private var wire: Socket? = null
@@ -57,10 +55,11 @@ class Relay(val address: RelayAddress, private val topic: String, private val go
     private val pause = Object()
     private val main = thread(name = "relay ${address.host}", isDaemon = true) { run() }
 
-    fun send(to: String, body: ByteArray) {
+    /** `soon`: sound, which cannot wait. `key`: only the newest of this kind counts. */
+    fun send(to: String, body: ByteArray, soon: Boolean = false, key: String? = null) {
         if (!up) return
-        val o = Out(packet(0x30, text(to) + body), now())
-        while (!out.offer(o)) out.poll()
+        val p = packet(0x30, text(to) + body)
+        synchronized(news) { out.add(p, now(), soon, key); news.notifyAll() }
     }
 
     /** On another network the old line is dead, and waiting would only take longer. Not on the main thread: closing TLS writes. */
@@ -115,16 +114,24 @@ class Relay(val address: RelayAddress, private val topic: String, private val go
         if (kind != 0x20 || hello.size < 2 || hello[1] != 0.toByte()) throw IOException("refused")
         write(output, packet(0x82, byteArrayOf(0, 1) + text(topic) + byteArrayOf(0)))
         do { val (k, _) = read(input) } while (k != 0x90) // only now nothing gets lost
-        out.clear()
+        synchronized(news) { out.clear() }
         heard = now()
         s.soTimeout = ALIVE * 1100
         up = true
         changed()
         val writer = thread(name = "relay out", isDaemon = true) {
             try {
+                var said = now()
                 while (!s.isClosed) {
-                    val o = out.poll(ALIVE * 400L, TimeUnit.MILLISECONDS)
-                    if (o == null) write(output, byteArrayOf(0xC0.toByte(), 0)) else if (now() - o.at < 15_000) write(output, o.packet)
+                    val p = synchronized(news) {
+                        val (next, wait) = out.next(now())
+                        // Something new, or the moment at which the relay takes the next one.
+                        if (next == null) news.wait(if (wait < 0) maxOf(1L, ALIVE * 400L - (now() - said)) else wait)
+                        next
+                    }
+                    // Nothing for a while: the relay hears that this end is there.
+                    if (p != null) write(output, p) else if (now() - said >= ALIVE * 400L) write(output, byteArrayOf(0xC0.toByte(), 0)) else continue
+                    said = now()
                 }
             } catch (_: IOException) { close(s) } catch (_: InterruptedException) { }
         }

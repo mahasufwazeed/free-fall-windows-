@@ -103,6 +103,20 @@ static class Looks
 
             var set = new SettingsWindow(app);
             foreach (var page in (string[])["General", "Voice", "Models", "Workflows", "Memory", "Phone", "Safety", "Shortcuts", "Privacy", "About"]) { set.Go(page); Shoot(set, "settings-" + page, page is "Models" ? 1800 : page is "Voice" or "Privacy" ? 900 : 150); }
+            // The page About, from the question to the finished download
+            var installed = Path.Combine(AppContext.BaseDirectory, "freefall-files.txt");
+            File.WriteAllText(installed, "");
+            var (web, update) = Updating.Pretend();
+            SettingsWindow.Update = update;
+            set.Go("General"); set.Go("About"); Shoot(set, "update-asks");
+            _ = update.Look(); Shoot(set, "update-found", 900);
+            _ = update.Load(); Shoot(set, "update-loads", 500);
+            for (var i = 0; i < 40 && update.Now == Updates.Step.Loading; i++) Shoot(set, "update-ready", 250);
+            web.Has["latest"] = (403, [], 0);
+            _ = update.Look(); Shoot(set, "update-not", 700);
+            web.Dispose();
+            File.Delete(installed);
+            Updates.Tidy();
             set.Go("Phone");
             app.Phones.StartPairing("tcp://127.0.0.1:1");
             Settle(900);

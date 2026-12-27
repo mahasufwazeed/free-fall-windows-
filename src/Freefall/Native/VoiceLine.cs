@@ -7,7 +7,8 @@ namespace Freefall.Native;
 /// of what can be heard, so that the relays do not drop any, and so that nearly nothing is left when the user interrupts.
 public sealed class VoiceLine : IDisposable
 {
-    const int Piece = Media.SampleRate / 10 * 2; // 100 ms
+    /// 200 ms: five messages a second, so that a relay that takes only a few has room for the rest.
+    const int Piece = Media.SampleRate / 5 * 2;
     const double Ahead = 1.2;
     readonly Lock _gate = new();
     readonly Action<byte[]> _send;

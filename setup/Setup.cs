@@ -4,6 +4,7 @@
 //   FreefallSetup.exe /S            no window
 //   /D=<folder>                     where to (last argument, no quotes)
 //   /FILESONLY                      only copy the files: no shortcuts, no entry in Installed apps
+//   /UPDATE                         Freefall started it: wait until it has ended, replace it, start it again
 //   Uninstall.exe [/S]              is this same program without the files inside
 using System;
 using System.Collections.Generic;
@@ -22,12 +23,12 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Freefall for Windows Setup")]
 [assembly: AssemblyProduct("Freefall for Windows")]
 [assembly: AssemblyCopyright("Freefall contributors, MIT License")]
-[assembly: AssemblyVersion("0.12.0.0")]
-[assembly: AssemblyFileVersion("0.12.0.0")]
+[assembly: AssemblyVersion("0.13.0.0")]
+[assembly: AssemblyFileVersion("0.13.0.0")]
 
 static class Setup
 {
-    public const string Name = "Freefall for Windows", Version = "0.12.0", Marker = "freefall-files.txt";
+    public const string Name = "Freefall for Windows", Version = "0.13.0", Marker = "freefall-files.txt";
     const string AppKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\FreefallForWindows";
 
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -47,13 +48,14 @@ static class Setup
         Application.SetCompatibleTextRenderingDefault(false);
         var quiet = args.Any(a => a.Equals("/S", StringComparison.OrdinalIgnoreCase));
         var filesOnly = args.Any(a => a.Equals("/FILESONLY", StringComparison.OrdinalIgnoreCase));
+        var update = args.Any(a => a.Equals("/UPDATE", StringComparison.OrdinalIgnoreCase));
         var at = Array.FindIndex(args, a => a.StartsWith("/D=", StringComparison.OrdinalIgnoreCase));
         var folder = at < 0 ? null : Path.GetFullPath(string.Join(" ", args.Skip(at)).Substring(3).Trim('"', ' '));
         try
         {
             if (HasFiles)
             {
-                if (!quiet) { Application.Run(new SetupWindow(folder ?? Installed() ?? DefaultFolder)); return 0; }
+                if (!quiet) { Application.Run(new SetupWindow(folder ?? Installed() ?? DefaultFolder, update, filesOnly)); return 0; }
                 Install(folder ?? Installed() ?? DefaultFolder, false, filesOnly, null);
                 return 0;
             }
@@ -294,9 +296,12 @@ sealed class SetupWindow : Page
     readonly CheckBox _desktop;
     readonly ProgressBar _bar;
     bool _done, _busy;
+    readonly bool _alone, _filesOnly;
 
-    public SetupWindow(string folder) : base(500, 340)
+    /// `alone`: it goes through without a click, because the user said so in Freefall already.
+    public SetupWindow(string folder, bool alone, bool filesOnly) : base(500, 340)
     {
+        _alone = alone; _filesOnly = filesOnly;
         var update = Setup.Installed() != null;
         _title = Words(update ? "Update Freefall" : "Install Freefall", 26, 110, 440, 34, 16, true, Ink);
         _note = Words("Talk. It clicks. Installs for you only, about 270 MB, without administrator rights. Everything it needs is included.", 28, 148, 444, 42, 9.5f, false, Soft);
@@ -316,6 +321,14 @@ sealed class SetupWindow : Page
         _go.Click += delegate { if (_done) Open(); else Go(); };
         AcceptButton = _go;
         FormClosing += delegate(object s, FormClosingEventArgs e) { if (_busy) e.Cancel = true; };
+        if (!alone) return;
+        _title.Text = "Updating Freefall…";
+        _note.Text = "Waiting until it has closed.";
+        _go.Visible = _folder.Visible = _change.Visible = _desktop.Visible = false;
+        var tries = 0;
+        var t = new System.Windows.Forms.Timer { Interval = 300 };
+        t.Tick += delegate { if (Setup.Running(folder).Count > 0 && ++tries < 100) return; t.Stop(); Go(); };
+        Shown += delegate { t.Start(); };
     }
 
     void Go()
@@ -323,19 +336,24 @@ sealed class SetupWindow : Page
         var folder = _folder.Text;
         if (Setup.Running(folder).Count > 0)
         {
-            if (MessageBox.Show(this, "Freefall is running. Close it and go on?", Setup.Name, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            if (MessageBox.Show(this, "Freefall is running. Close it and go on?", Setup.Name, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+            {
+                if (_alone) { _note.Text = "Freefall is still running. Close it, then press Update."; _go.Visible = true; }
+                return;
+            }
             Setup.Close(folder);
         }
         _busy = true;
         _go.Enabled = _folder.Visible = _change.Visible = _desktop.Visible = false;
+        if (_alone) _go.Visible = false; // nothing to press
         _bar.Visible = true;
-        _title.Text = "Installing…";
+        _title.Text = _alone ? "Updating Freefall…" : "Installing…";
         _note.Text = "This takes about half a minute.";
         var desktop = _desktop.Checked;
         var t = new Thread(delegate()
         {
             Exception wrong = null;
-            try { Setup.Install(folder, desktop, false, delegate(double p) { BeginInvoke((Action)delegate { if (p > 1) { _note.Text = "Getting it ready for the first start…"; p = 1; } _bar.Value = (int)(p * 1000); }); }); }
+            try { Setup.Install(folder, desktop, _filesOnly, delegate(double p) { BeginInvoke((Action)delegate { if (p > 1) { _note.Text = "Getting it ready for the first start…"; p = 1; } _bar.Value = (int)(p * 1000); }); }); }
             catch (Exception e) { wrong = e; }
             BeginInvoke((Action)delegate { Finished(wrong); });
         });
@@ -346,7 +364,7 @@ sealed class SetupWindow : Page
     void Finished(Exception wrong)
     {
         _busy = false;
-        _go.Enabled = true;
+        _go.Enabled = _go.Visible = true;
         _bar.Visible = false;
         if (wrong != null)
         {
@@ -360,6 +378,7 @@ sealed class SetupWindow : Page
         _title.Text = "Freefall is ready";
         _note.Text = "Find it in the Start menu as “Freefall for Windows”, and by the clock while it runs.";
         _go.Text = "Open Freefall";
+        if (_alone) { if (_filesOnly) Close(); else Open(); }
     }
 
     void Open()

@@ -249,9 +249,11 @@ object Hey {
 
     /** Nobody looks at the phone: it is all said and heard. */
     private fun away(app: App, open: Open?, brief: Boolean = false) {
-        val v = voice ?: Voice(app) { said, sure, lang -> heard(app, said, sure, lang) }.also { voice = it }
+        val v = voice ?: Voice(app, { why -> gone(app, why) }) { said, sure, lang -> heard(app, said, sure, lang) }.also { voice = it }
         v.start(app.store.tags, true, brief, open)
     }
+    /** Nobody sees the screen, so a problem is said. Silence ends with the small tone, unless there was an answer before. */
+    private fun gone(app: App, why: String?) { if (why != null) Talk.say(app, why, lang = "en") else if (voice?.brief != true) Chime.over() }
     private fun heard(app: App, all: String, sure: Boolean, lang: String) {
         val said = Goodbye.unnamed(all)
         if (said.isBlank()) { away(app, null); return }

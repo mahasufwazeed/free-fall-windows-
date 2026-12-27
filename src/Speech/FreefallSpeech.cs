@@ -31,7 +31,7 @@ using System.Threading.Tasks;
 
 [assembly: AssemblyTitle("Freefall speech helper")]
 [assembly: AssemblyProduct("Freefall for Windows")]
-[assembly: AssemblyVersion("0.12.0.0")]
+[assembly: AssemblyVersion("0.13.0.0")]
 
 static class FreefallSpeech
 {
@@ -177,7 +177,7 @@ static class FreefallSpeech
             // The names on the screen come within a moment. Without them it starts anyway.
             var mine = turn;
             if (starter != null) starter.Dispose();
-            starter = new Timer(_ => { lock (Turn) if (mine == turn) foreach (var e in ears) e.Start(null); }, null, 400, Timeout.Infinite);
+            starter = new Timer(_ => { lock (Turn) if (mine == turn && ears != null) foreach (var e in ears) e.Start(null); }, null, 400, Timeout.Infinite);
         }
     }
     static void Screen(string[] names) { lock (Turn) { shown = names; if (ears != null) foreach (var e in ears) e.Start(names); } }

@@ -83,14 +83,17 @@ public static class Reckon
         (string Names, string Shown, string Kind, double Per, double From)? Of(string n) => Units.Where(u => Regex.IsMatch(n.Trim(), $"^(?:{u.Names})$", R)).Select(u => ((string, string, string, double, double)?)u).FirstOrDefault();
         if (Of(m.Groups["a"].Value) is not { } from || Of(m.Groups["b"].Value) is not { } to || from.Kind != to.Kind || from.Shown == to.Shown) return null;
         var n = m.Groups["n"].Value is "a" or "an" ? 1 : double.Parse(m.Groups["n"].Value.Replace(",", ""), C);
-        return $"{Say(n)} {from.Shown} = {Say((n - from.From) * from.Per / to.Per + to.From)} {to.Shown}";
+        var other = (n - from.From) * from.Per / to.Per + to.From;
+        return $"{Say(n)} {Unit(from.Shown, n)} = {Say(other)} {Unit(to.Shown, other)}";
     }
+    /// One mile, two miles.
+    static string Unit(string shown, double n) => Math.Round(n, 6) != 1 ? shown : shown switch { "inches" => "inch", "feet" => "foot", _ => Regex.Replace(shown, @"(?<=[a-z]{3})s(?= |$)", "", R) };
 
     static readonly (Regex Rx, string To)[] Signs =
     [
         (new(@"(?<=\d),(?=\d{3}\b)", R), ""), (new(@"\b(?:multiplied by|times)\b|(?<=\d) ?[x×] ?(?=\d)", R), " * "), (new(@"\b(?:divided by|over)\b|÷", R), " / "), (new(@"\bplus\b", R), " + "), (new(@"\bminus\b|\bless\b", R), " - "),
         (new(@"\b(?:the )?square root of\b|√", R), " sqrt "), (new(@"\b(?:to the power of|to the)\b", R), " ^ "), (new(@"\bsquared\b", R), " ^ 2 "), (new(@"\bcubed\b", R), " ^ 3 "),
-        (new(@"(?:percent|per cent|%) of\b", R), " %* "), (new(@"\bhalf of\b", R), " 0.5 * "),
+        (new(@"(?:percent|per cent|%) of\b", R), " %* "), (new(@"\b(?:percent|per cent)\b", R), "%"), (new(@"\bhalf of\b", R), " 0.5 * "),
     ];
     static string? Sum(string s, bool asked)
     {
@@ -102,16 +105,29 @@ public static class Reckon
         if (signs == 0 || (!asked && !Regex.IsMatch(plain, @"[a-z×÷√]|\d\s+[+\-*/^]\s+\d|\d[+*]\d", R))) return null;
         var t = Regex.Matches(s, @"\d+(?:\.\d+)?|\.\d+|%\*|sqrt|[+\-*/^()%]", R).Select(m => m.Value).ToList();
         var at = 0;
+        var byZero = false;
         double? v;
         try { v = Plus(); } catch (FormatException) { return null; }
         if (at < t.Count || v is not { } r || double.IsNaN(r)) return null;
         var shown = Regex.Replace(string.Join(' ', t), @"\( ", "(").Replace(" )", ")").Replace("%*", "% of").Replace(" %", "%").Replace("*", "×").Replace("/", "÷").Replace("sqrt ", "√").Replace(" ^ ", "^");
         shown = Regex.Replace(shown, @"\d+(?:\.\d+)?", m => double.Parse(m.Value, C) is var n && n >= 10000 ? Say(n) : m.Value);
-        return double.IsInfinity(r) ? "Nothing can be divided by zero" : $"{shown} = {Say(r)}";
+        return byZero ? "Nothing can be divided by zero" : double.IsInfinity(r) ? "That number is too large" : $"{shown} = {Say(r)}";
 
         string Next() => at < t.Count ? t[at] : "";
-        double Plus() { var l = Times(); while (Next() is "+" or "-") l = t[at++] == "+" ? l + Times() : l - Times(); return l; }
-        double Times() { var l = Power(); while (Next() is "*" or "/" or "%*") l = t[at++] switch { "*" => l * Power(), "%*" => l / 100 * Power(), _ => l / Power() }; return l; }
+        double Plus()
+        {
+            var l = Times();
+            while (Next() is "+" or "-")
+            {
+                var sign = t[at++] == "+" ? 1 : -1;
+                // "200 plus 10 %" is ten percent more, as on a pocket calculator.
+                var more = at + 1 < t.Count && t[at + 1] == "%" && (at + 2 >= t.Count || t[at + 2] is "+" or "-" or ")");
+                l += sign * (more ? l * Times() : Times());
+            }
+            return l;
+        }
+        double Times() { var l = Power(); while (Next() is "*" or "/" or "%*") l = t[at++] switch { "*" => l * Power(), "%*" => l / 100 * Power(), _ => Over(l, Power()) }; return l; }
+        double Over(double l, double r) { byZero |= r == 0; return l / r; }
         double Power() { var l = One(); if (Next() != "^") return l; at++; return Math.Pow(l, Power()); }
         double One()
         {

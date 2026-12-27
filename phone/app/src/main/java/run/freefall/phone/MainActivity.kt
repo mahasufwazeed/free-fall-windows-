@@ -558,7 +558,7 @@ private fun Live(app: App, close: () -> Unit) {
             if (a.you.isNotEmpty()) Text(a.you, color = c.ink2, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
             if (a.it.isNotEmpty() && question == null) SelectionContainer { Text(a.it, fontSize = 18.sp, lineHeight = 26.sp) }
             if (question == null) (s?.part("talk")?.part("step"))?.let { Step(it, true) }
-            (a.note ?: Talk.trouble)?.let { Note(it, color = c.hold) }
+            (a.note ?: (if (a.weak) "The connection is weak: part of what you say does not arrive. You can also type." else null) ?: Talk.trouble)?.let { Note(it, color = c.hold) }
             if (!a.on && a.you.isEmpty() && a.it.isEmpty()) Note("What you say goes through your PC to ${a.company.ifEmpty { "the company of the model" }}, as when you talk at the PC. ${a.name} sees the screen there and works on it.")
         } else {
             val said = talk.words.ifEmpty { talk.you }
@@ -765,7 +765,15 @@ private fun Settings(app: App, speaks: List<String>, speak: (List<String>) -> Un
         Text("Connected to ${app.pc?.name}", fontWeight = FontWeight.SemiBold)
         Note("Encrypted from this phone to the PC. The relay in between (${RelayAddress.all(app.pc?.relays).joinToString { it.host }}) sees that something is sent, never what.")
         OutlinedButton({ if (!sure) sure = true else { app.leave(); close() } }, shape = RoundedCornerShape(10.dp)) { Text(if (sure) "Really disconnect?" else "Disconnect this phone", color = c.cutaway) }
-        Note("Freefall for Android ${BuildConfig.VERSION_NAME}")
+        HorizontalDivider(color = c.edge)
+        Text("Freefall for Android ${BuildConfig.VERSION_NAME}", fontWeight = FontWeight.SemiBold)
+        Note(if (Newer.looking) "Asking GitHub…" else Newer.said ?: "GitHub is asked for a newer version only when you press this. Nothing about you is sent.")
+        val browser = LocalContext.current
+        val newer = Newer.found
+        OutlinedButton({
+            if (newer == null) Newer.look(BuildConfig.VERSION_NAME)
+            else try { browser.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(newer.file))) } catch (_: ActivityNotFoundException) { }
+        }, enabled = !Newer.looking, shape = RoundedCornerShape(10.dp)) { Text(if (newer == null) "Look for a new version" else "Download ${newer.version}", color = c.ink) }
     }
 }
 

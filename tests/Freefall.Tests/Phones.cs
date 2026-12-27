@@ -20,6 +20,8 @@ sealed class FakeRelay : IDisposable
     public readonly List<(string Topic, byte[] Body)> Seen = [];
     public readonly string Address;
     public volatile bool Deaf;
+    /// Like the free relay of EMQX: so many messages of one client in a second, and what is more is gone without a word.
+    public volatile int PerSecond;
     public int Joined;
     public int Clients { get { lock (_all) return _all.Count; } }
 
@@ -34,6 +36,7 @@ sealed class FakeRelay : IDisposable
     void Serve(TcpClient c)
     {
         var me = (C: c, Topics: new HashSet<string>());
+        var (second, count) = (0L, 0);
         try
         {
             using var _ = c;
@@ -48,7 +51,11 @@ sealed class FakeRelay : IDisposable
                 switch (kind >> 4)
                 {
                     case 1: lock (_all) { _all.Add(me); Joined++; s.Write([0x20, 2, 0, 0]); } break;
-                    case 3: var (topic, rest) = Split(body, 0); Post(topic, rest, kind); break;
+                    case 3:
+                        var now = Environment.TickCount64 / 1000;
+                        if (now != second) (second, count) = (now, 0);
+                        if (PerSecond > 0 && ++count > PerSecond) break;
+                        var (topic, rest) = Split(body, 0); Post(topic, rest, kind); break;
                     case 8: lock (_all) { me.Topics.Add(Split(body, 2).Item1); s.Write([0x90, 3, body[0], body[1], 0]); } break;
                     case 10: lock (_all) { me.Topics.Remove(Split(body, 2).Item1); s.Write([0xB0, 2, body[0], body[1]]); } break;
                     case 12: if (!Deaf) lock (_all) s.Write([0xD0, 0]); break;
@@ -107,7 +114,8 @@ sealed class CodePhone : IDisposable
             if (b[0] == PhoneCrypto.Welcome) { if (Session is null && PhoneCrypto.Welcomed(_secret, _key, b) is { } w) Session = w.Session; return; }
             if (Session?.Unpack(b) is not { } plain) return;
             if (plain[0] == 2) { lock (Got) Film.Add((plain, Environment.TickCount64)); Say(new() { ["t"] = "seen", ["n"] = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(plain.AsSpan(1)) }); return; }
-            if (SoundPiece.Read(plain) is { } s) { lock (Got) foreach (var x in _voice.Take(s, Environment.TickCount64)) Voice.Add((x, Environment.TickCount64)); return; }
+            if (SoundPiece.Read(plain) is { } s) { // twice, or not in order
+                lock (Got) foreach (var x in _voice.Take(s, Environment.TickCount64)) Voice.Add((x, Environment.TickCount64)); return; }
             lock (Got) if (plain[0] == 1) Pictures.Add(plain[1..]); else Got.Add(JsonDocument.Parse(plain.AsMemory(1)).RootElement.Clone());
         };
     }
@@ -146,7 +154,7 @@ static class Phones
     /// what a PC would say: a task with steps, a question before "delete", an answer. "Remove this phone" does that.
     public static int Host(string relays, string? picture)
     {
-        var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "0.12.0", ["live"] = true, ["mode"] = "Drive", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
+        var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "0.13.0", ["live"] = true, ["mode"] = "Drive", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
         var gate = new Lock();
         var askedAt = 0L;
         string Now() { lock (gate) { if (state["question"] is JsonObject q) q["left"] = Math.Max(0, 60 - (int)((Environment.TickCount64 - askedAt) / 1000)); return Said(state).ToJsonString(); } }
@@ -506,6 +514,38 @@ static class Phones
         Check("a phone the user does not know", CodePhone.Until(() => host.Lines is [{ Up: true }]) && ph4.Join() && CodePhone.Until(() => host.Pairing == PhoneHost.Pair.Asking));
         host.Allow(false);
         Check("refused: it is told, and the code ends", CodePhone.Until(() => ph4.Last("refused") is not null) && host.Pairing == PhoneHost.Pair.Refused && host.Code is null && kept.Count == 1);
+        Narrow((what, ok, more) => Check(what, ok, more));
     }
     const string KnownCode = "ecb6a851e572681b";
+
+    /// The Live model talks for six seconds, over the one relay that is left, and that one takes only ten messages a second.
+    /// At the same time the state of the PC changes all the time.
+    public static void Narrow(Action<string, bool, object?> check)
+    {
+        (int Heard, int Lost, int States, string Came) Talk(int perSecond)
+        {
+            using var relay = new FakeRelay { PerSecond = 10 };
+            var secret = RandomNumberGenerator.GetBytes(PhoneCrypto.SecretBytes);
+            var dev = new PhoneDevice { Id = $"narrow{perSecond}", Name = "Pixel 8" };
+            KeyVault.Save($"phone-{dev.Id}", Convert.ToBase64String(secret));
+            var n = 0;
+            using var host = new PhoneHost("TEST-PC", () => $"{{\"t\":\"state\",\"n\":{++n}}}") { PerSecond = perSecond };
+            host.Use([dev], true, relay.Address);
+            using var phone = new CodePhone(relay.Address, secret, "Pixel 8");
+            if (!phone.Join() || !CodePhone.Until(() => host.Connected(dev))) return (-1, -1, -1, "");
+            var last = 0u;
+            using var voice = new VoiceLine(1, b => { last = SoundPiece.Read(b)!.Value.N; host.Sound(dev, b); });
+            host.CountAnew(dev);
+            voice.Play(new byte[6 * 48_000]);
+            for (var end = Environment.TickCount64 + 6300; Environment.TickCount64 < end; Thread.Sleep(90)) host.Tell();
+            phone.Ping();
+            CodePhone.Until(() => host.Came(dev) == "127.0.0.1 1", 1.5);
+            lock (phone.Got) return (phone.Voice.Count, (int)last - phone.Voice.Count, phone.Got.Count(g => g.Text("t") == "state"), host.Came(dev));
+        }
+        var both = new[] { 60, 8 }.AsParallel().AsOrdered().WithDegreeOfParallelism(2).Select(Talk).ToArray();
+        check("sent without a break the relay throws much of the voice away", both[0].Lost > 5, both[0]);
+        check("sent as fast as it takes them the whole voice arrives", both[1] is { Heard: 30, Lost: 0 }, both[1]);
+        check("and the state, too", both[1].States >= 8, both[1]);
+        check("it is known which relay brought something", both[1].Came == "127.0.0.1 1", both[1].Came);
+    }
 }

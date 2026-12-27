@@ -90,7 +90,7 @@ static class Talks
     static void Go(string only)
     {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
-        Record("Hey Freefall, what is fifteen times seven?", "Hey Freefall", "what time is it?", "Hey Freefall, set a timer for ten minutes", "and what is twelve times nine?", "thank you", "stop", "Hey Freefall, remind me to call Anna", "in twenty minutes",
+        Record("Hey Freefall, what is fifteen times seven?", "Hey Freefall", "what time is it?", "Hey Freefall, set a timer for ten minutes", "and what is twelve times nine?", "thank you", "stop", "Hey Freefall, remind me to call Anna", "in twenty minutes", "never mind",
             "how much time is left?", "Hey Freefall, cancel all timers", "Hey Freefall, never mind", "We were in free fall for almost a minute before the parachute opened.", "snooze", "Hey Freefall, write a poem about the sea");
         new Settings { Onboarded = true, Provider = only == "an answer" ? "Local" : "Gemini", Accepted = [], HandsFree = true, FastCommands = true }.Save();
         _app = new AppState();
@@ -157,6 +157,11 @@ static class Talks
             Say("in twenty minutes");
             Check("and knows it", Until(() => _app.Alarms.All is [{ Kind: "reminder" } r] && r.Text.Contains("call") && Math.Abs((r.At - DateTime.Now).TotalMinutes - 20) < 1, 5), string.Join(" | ", _app.Alarms.All.Select(x => x.Line(DateTime.Now))) + " " + Now);
             _app.Alarms.Remove(_ => true);
+            Until(() => _app.Assist == Assist.Off, 16);
+            Say("Hey Freefall, remind me to call Anna");
+            Check("it asks again", Until(() => _app.AnswerNow.StartsWith("When should"), 5) && Until(() => _app.Assist == Assist.Listening, 7), Now);
+            Say("never mind");
+            Check("never mind: no reminder, and nothing for the model", Until(() => _app.AnswerNow == "No reminder then", 5) && _app.Alarms.All.Count == 0 && !_app.IsBusy, Now);
         });
         Part("it rings", () =>
         {

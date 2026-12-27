@@ -40,6 +40,10 @@ public sealed class PhoneHost : IDisposable
         public readonly List<(PhoneSession Session, string Name)> Fresh = [];
         public readonly Queue<string> Hellos = [], Did = [];
         public long HelloAt; public int HelloCount;
+        /// How many packets each relay brought, also those another one had brought before.
+        public readonly Dictionary<string, int> Came = [];
+        /// The relays the phone itself reaches, as it says.
+        public string Reaches = "";
     }
 
     readonly Lock _gate = new();
@@ -59,6 +63,8 @@ public sealed class PhoneHost : IDisposable
     /// A piece of sound from its microphone, perhaps twice and not in order.
     public event Action<PhoneDevice, SoundPiece>? Heard;
     public event Action? Changed;
+    /// For tests: how many messages a second the relays take. 0: what is known of them.
+    public int PerSecond { get; init; }
     public Func<PhoneDevice, byte[], bool> Keep { get; init; } = (d, s) => KeyVault.Save($"phone-{d.Id}", Convert.ToBase64String(s));
 
     public PhoneHost(string pc, Func<string> state) => (_pc, _state) = (pc.Length > 40 ? pc[..40] : pc, state);
@@ -99,7 +105,7 @@ public sealed class PhoneHost : IDisposable
         foreach (var r in _relays.Where(r => !want.Contains(r.Address)).ToList()) { r.Dispose(); _relays.Remove(r); }
         foreach (var a in want.Where(a => !_relays.Any(r => r.Address == a)))
         {
-            var r = new Relay(a);
+            var r = new Relay(a, PerSecond);
             r.Got += (topic, body) => Got(r, topic, body);
             r.Changed += () => Changed?.Invoke();
             _relays.Add(r);
@@ -185,7 +191,7 @@ public sealed class PhoneHost : IDisposable
             if (body.Length < 30 || _peers.FirstOrDefault(p => p.In == topic) is not { } p) return;
             if (body[0] == PhoneCrypto.Hello) { Welcome(p, body); return; }
             byte[]? plain = null;
-            if (p.Now is { } now && now.Mine(body)) plain = now.Unpack(body);
+            if (p.Now is { } now && now.Mine(body)) { p.Came[via.Address.Host] = p.Came.GetValueOrDefault(via.Address.Host) + 1; plain = now.Unpack(body); }
             else if (p.Fresh.FirstOrDefault(f => f.Session.Mine(body)) is { Session: { } fresh, Name: var name } && fresh.Unpack(body) is { } first)
             {
                 // Only now it is certain that a phone with the secret is there, and not a copy of an old hello.
@@ -210,6 +216,11 @@ public sealed class PhoneHost : IDisposable
                 else
                 {
                     p.Device.Seen = DateTime.UtcNow;
+                    if (t == "ping" && Clean(said.RootElement.Text("over")) is { Length: > 0 } over && over != p.Reaches && over != "A phone")
+                    {
+                        p.Reaches = over;
+                        Log.Write($"phone: reaches {over} of {_relays.Count} relays");
+                    }
                     if (t == "seen" && !news)
                     {
                         if (said.RootElement.TryGetProperty("n", out var num) && num.ValueKind == JsonValueKind.Number && num.TryGetUInt32(out var n)) Seen?.Invoke(p.Device, n, said.RootElement.TryGetProperty("whole", out var all) && all.ValueKind == JsonValueKind.True);
@@ -261,17 +272,21 @@ public sealed class PhoneHost : IDisposable
     }
     public static string Digits(PhoneSession s) => (BinaryPrimitives.ReadUInt32BigEndian(SHA256.HashData([.. "freefall digits"u8, .. s.Id])) % 10000).ToString("0000");
 
-    void Out(Peer p, byte[] packet) { foreach (var r in _relays) r.Send(p.Out, packet); }
-    void Post(Peer p, JsonObject o) { if (p.Now is { } s) Out(p, s.Pack([0, .. Encoding.UTF8.GetBytes(o.ToJsonString())])); }
-    void Tell(Peer p) { if (_state() is { Length: > 0 } s && p.Now is { } n) Out(p, n.Pack([0, .. Encoding.UTF8.GetBytes(s)])); }
+    void Out(Peer p, byte[] packet, bool first = false, string? key = null) { foreach (var r in _relays) r.Send(p.Out, packet, first, key); }
+    void Post(Peer p, JsonObject o, string? key = null) { if (p.Now is { } s) Out(p, s.Pack([0, .. Encoding.UTF8.GetBytes(o.ToJsonString())]), key: key); }
+    void Tell(Peer p) { if (_state() is { Length: > 0 } s && p.Now is { } n) Out(p, n.Pack([0, .. Encoding.UTF8.GetBytes(s)]), key: "state"); }
 
     /// The state changed: every phone that is there hears it.
     public void Tell() { lock (_gate) foreach (var p in _peers) if (p.Device is not null && Here(p)) Tell(p); }
-    public void Post(PhoneDevice to, JsonObject o) { lock (_gate) if (_peers.FirstOrDefault(p => p.Device?.Id == to.Id) is { } p) Post(p, o); }
+    /// `key`: of what still waits under this name only the newest goes out.
+    public void Post(PhoneDevice to, JsonObject o, string? key = null) { lock (_gate) if (_peers.FirstOrDefault(p => p.Device?.Id == to.Id) is { } p) Post(p, o, key); }
+    /// How many packets of this phone each relay brought since `CountAnew`.
+    public string Came(PhoneDevice of) { lock (_gate) return _peers.FirstOrDefault(p => p.Device?.Id == of.Id) is { } p ? string.Join(", ", _relays.Select(r => $"{r.Address.Host} {p.Came.GetValueOrDefault(r.Address.Host)}")) : ""; }
+    public void CountAnew(PhoneDevice of) { lock (_gate) _peers.FirstOrDefault(p => p.Device?.Id == of.Id)?.Came.Clear(); }
     public void Picture(PhoneDevice to, byte[] jpeg) { lock (_gate) if (_peers.FirstOrDefault(p => p.Device?.Id == to.Id) is { Now: { } n } p) Out(p, n.Pack([1, .. jpeg])); }
 
     /// A piece of the Live model's voice. Over every relay: a gap can be heard, and the phone takes each piece once.
-    public void Sound(PhoneDevice to, byte[] piece) { lock (_gate) if (_peers.FirstOrDefault(p => p.Device?.Id == to.Id) is { Now: { } n } p) Out(p, n.Pack(piece)); }
+    public void Sound(PhoneDevice to, byte[] piece) { lock (_gate) if (_peers.FirstOrDefault(p => p.Device?.Id == to.Id) is { Now: { } n } p) Out(p, n.Pack(piece), true); }
 
     /// A piece of the live picture. Over one relay only, the one that is quicker for this phone.
     public void Film(PhoneDevice to, byte[] piece)

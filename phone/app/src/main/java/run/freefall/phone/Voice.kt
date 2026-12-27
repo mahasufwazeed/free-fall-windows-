@@ -20,7 +20,9 @@ import androidx.compose.runtime.setValue
  * Writes down one sentence, with the phone's own speech service. Several languages at once need Android 13 (Ear.kt); before
  * that, and where the service wants the microphone for itself, it is one at a time: the first in the list.
  */
-class Voice(private val context: Context, private val done: (text: String, sure: Boolean, lang: String) -> Unit) : RecognitionListener {
+class Voice(private val context: Context, 
+    /** It opened by itself and closed without a word: null when nobody spoke, else what went wrong. */
+    private val none: (String?) -> Unit = {}, private val done: (text: String, sure: Boolean, lang: String) -> Unit) : RecognitionListener {
     private var ear: Ear? = null
     private var tag = "en-IN"
     private var speech: SpeechRecognizer? = null
@@ -42,7 +44,8 @@ class Voice(private val context: Context, private val done: (text: String, sure:
 
     private var again: (() -> Unit)? = null
 
-    private var brief = false
+    var brief = false
+        private set
     /** `brief`: only a moment, for somebody who may want to go on. `open`: the microphone, since the name was heard. */
     fun start(languages: List<String>, auto: Boolean = false, brief: Boolean = false, open: Open? = null) { this.brief = brief; start(languages, auto, brief, open, auto && !brief && Hey.called) }
     private fun start(languages: List<String>, auto: Boolean, second: Boolean, open: Open? = null, tone: Boolean = false) {
@@ -126,7 +129,9 @@ class Voice(private val context: Context, private val done: (text: String, sure:
         val had = words
         cancel()
         if (had.isNotBlank() && e in listOf(SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_CLIENT)) { done(had, false, Tongue.spoken(Heard(tag, had, 0f))); return }
-        if (auto) { if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) again?.invoke(); return }
+        if (auto && (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) { again?.invoke() ?: none(null); return }
+        // Nobody called it. Whoever did call wants to know why nothing happens.
+        if (auto && !Hey.called) return
         problem = when (e) {
             SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> NOTHING
             SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER, 11 -> "The phone's speech service needs the internet for this language."
@@ -135,8 +140,9 @@ class Voice(private val context: Context, private val done: (text: String, sure:
             SpeechRecognizer.ERROR_RECOGNIZER_BUSY, 10 -> "The speech service is busy. Try again in a moment."
             else -> if (stopped) NOTHING else "The microphone could not be used."
         }
+        if (auto) none(problem)
     }
-    private fun nothing() { if (!auto) problem = NOTHING }
+    private fun nothing() { if (auto) none(null) else problem = NOTHING }
     override fun onRmsChanged(db: Float) { level0 = ((db + 2) / 12).coerceIn(0f, 1f) }
     override fun onReadyForSpeech(b: Bundle?) {}
     override fun onBeginningOfSpeech() {}

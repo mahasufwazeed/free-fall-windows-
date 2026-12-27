@@ -46,15 +46,41 @@ static class Sounds
         var gone = new InOrder();
         Check("after a long gap it goes on at once", Enumerable.Range(0, 12).Sum(i => gone.Take(new(1, 0, (uint)(5000 + i), []), 10 + i).Count) == 12, null);
 
+        // A relay that takes only a few messages a second: nothing is lost, sound goes first, and of the states only the newest
+        {
+            var box = new Outbox(8);
+            long at = 0, wait = 0;
+            List<(long At, byte What)> went = [];
+            for (; at < 20_000; at += 5)
+            {
+                if (at % 200 == 0) box.Add([1], at, true);
+                if (at % 130 == 0) box.Add([2, (byte)(at / 130)], at, key: "state");
+                if (at == 3000) box.Add([3], at); // an answer
+                while (box.Next(at) is { Packet: { } out1 }) { went.Add((at, out1[0])); if (out1[0] == 1) wait = Math.Max(wait, at % 200); }
+            }
+            var most = went.Max(a => went.Count(b => b.At >= a.At && b.At < a.At + 1000));
+            Check("never more in a second than the relay takes", most <= 8, most);
+            Check("all of the sound goes, at once", went.Count(x => x.What == 1) == 100 && wait <= 5, $"{went.Count(x => x.What == 1)} of 100, waited {wait} ms");
+            Check("the rest goes in between", went.Count(x => x.What == 2) is > 30 and < 60 && went.Any(x => x is { What: 3, At: < 4500 }), went.Count(x => x.What == 2));
+            var few = new Outbox(1);
+            few.Add([1], 0); few.Add([5, 1], 0, key: "a"); few.Add([5, 2], 0, key: "a"); few.Add([6], 0, key: "b");
+            List<byte[]> all = [];
+            for (var i = 0L; i < 4000; i += 10) if (few.Next(i).Packet is { } out2) all.Add(out2);
+            Check("only the newest state", all.Count == 3 && all[1].SequenceEqual((byte[])[5, 2]), all.Count);
+            few.Add([1], 5000);
+            Check("what is old is dropped", few.Next(25_000) is (null, -1));
+            Check("it knows the relay with the limit", Outbox.Takes("broker.emqx.io") == 8 && Outbox.Takes("broker.hivemq.com") > 25 && Outbox.Takes("127.0.0.1") > 25);
+        }
+
         // The model's voice: ten seconds of it in one go
         long now = 100_000;
         List<(long At, SoundPiece Piece)> sent = [];
         var line = new VoiceLine(7, x => sent.Add((now, SoundPiece.Read(x)!.Value)), () => now);
         var ten = MemoryMarshal.AsBytes<short>(Tone(240_000, 24000, 300)).ToArray();
         line.Play(ten);
-        Check("only a little ahead of what is heard", sent.Count is >= 12 and <= 14, sent.Count);
+        Check("only a little ahead of what is heard", sent.Count is >= 6 and <= 8, sent.Count);
         for (var i = 0; i < 100; i++) { now += 30; line.Go(); }
-        Check("in time with the voice", sent.Count is >= 40 and <= 44, sent.Count);
+        Check("in time with the voice", sent.Count is >= 20 and <= 23, sent.Count);
         var before = sent.Count;
         line.Hush();
         for (var i = 0; i < 40; i++) { now += 30; line.Go(); }

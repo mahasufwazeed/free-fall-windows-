@@ -10,6 +10,8 @@ This is a Windows desktop app for the open-source [Freefall](https://github.com/
 
 [**Download FreefallSetup.exe**](https://github.com/mahasufwazeed/free-fall-windows-/releases/latest/download/FreefallSetup.exe) (229 MB) and run it. It installs for you only, needs no administrator rights, and brings everything it needs (about 435 MB). Windows may say it does not know the publisher, because the file is not signed: choose **More info**, then **Run anyway**.
 
+**Updates** (since 0.13.0): Settings > About > **Look for a new version**. It downloads the setup, checks that it is the file GitHub describes, and then Freefall closes for about a minute and comes back. Your settings and your memory stay. The same button in the settings of the phone app opens the download. Neither of them ever looks by itself.
+
 To remove it: Windows Settings > Apps > Installed apps > Freefall for Windows.
 
 Needs Windows 10 version 2004 or newer, 64-bit. Built and tested on Windows 11.
@@ -40,7 +42,7 @@ New in 0.12.0. Switch it on once in Settings > Voice > **Hey Freefall**. From th
 | "Hey Freefall" while it talks | It is quiet and listens |
 
 - **Timers and reminders**: "set a timer for ten minutes", "remind me at five to call Anna", "wake me up at 7", "how much time is left?", "cancel the timer". When one is due it rings for up to a minute, until somebody says "stop" or "snooze" (a reminder rings only for a moment). They ring while Freefall is running and the PC is awake; what was missed it says later.
-- **Sums**: "what is 15 percent of 240?", "ten miles in kilometres". Timers, reminders and sums need no model and no internet, and work with the keys and typed as well.
+- **Sums**: "what is 15 percent of 240?", "200 plus 10 percent", "ten miles in kilometres". Timers, reminders and sums need no model and no internet, and work with the keys and typed as well.
 - **The name is heard on this PC**, by a small model of its own. Nothing is recorded or sent while nobody says it. English is then written down on this PC, too. To talk in Tamil or another language, choose Google or OpenAI in Settings > Voice; they get what you say after the name.
 - **It never acts on a guess.** When it is not sure what you said, it asks you to say it again. What asks first with the keys asks first here, too.
 - The microphone stays open as long as this is on. The tone, the spoken answer and the listening afterwards can each be switched off.
@@ -232,6 +234,7 @@ Ask in Tamil and the answer is in Tamil; ask in English and it is in English. Th
 - Password fields and password managers are black in the screenshots.
 - *One app (Private)* in Settings > Privacy shares a single app's windows and nothing else.
 - It asks before it sends, deletes, pays or types a password, and before it closes, restarts or shuts down anything. Right before every click it also reads the name of the button under the pointer, so a model that aims wrong is stopped too. A yes is for the button it was about: if something else is there by then, it asks again. No answer means no.
+- GitHub is asked for a newer version only when you press the button for it. It gets the name of the program and nothing else.
 - Without a connected phone there is no connection to a relay, and nothing can reach this PC from outside.
 - Your voice is turned into text on this PC, unless you choose Google or OpenAI for longer sentences. "Hey Freefall" is listened for on this PC only, and on the phone only on the phone. Freefall does not change your Windows speech profile.
 - The memory goes along only with your own requests, to the model you picked, and only the part that fits. Off means that nothing new is kept and nothing goes along.
@@ -265,7 +268,7 @@ Tests are in `tests/Freefall.Tests`:
 
 ```
 Freefall.Tests [lines_cases.json]        the parts without a screen; the file is from the Freefall repository
-Freefall.Tests part logic|phone|sound|clock|live   a part of it; the five can run at the same time
+Freefall.Tests part logic|phone|sound|clock|update|live   a part of it; the six can run at the same time
 Freefall.Tests talk <folder> [part]      whole conversations with "Hey Freefall": computer voices, nothing is shown or played
 Freefall.Tests apps                      the apps of this PC as the phone gets them
 Freefall.Tests livespeed                 what a picture for the phone costs this PC

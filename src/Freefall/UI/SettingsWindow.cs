@@ -456,6 +456,7 @@ public sealed partial class SettingsWindow : Window
     {
         var a = Section("Freefall for Windows");
         Add(a, Row($"Version {Log.AppVersion} Master Edition", "Talk. It clicks. The Windows desktop app for the open-source Freefall agent.", null));
+        Add(a, NewVersion());
         Button copy = null!;
         copy = Ui.Button("Copy a report", () => Flyout.Copied(copy, _app.Report()));
         Add(a, Row("Something wrong?", "Copies versions, your choices and the log. Keys and typed text are removed.", copy));

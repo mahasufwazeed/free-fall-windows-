@@ -11,6 +11,9 @@ The brain was written for the Mac and stays as it is. On Windows seven things we
 - Nothing Live did was written down. `event` prints one line per step for the app's log, never the words to be typed.
 - Live models write lines a little differently from the manual (`click "+ New"`). `tidy` reads what was meant, `nearest`
   names what is on the screen when something is not found, and `settle` ends a long wait once the window stands still.
+  Some call `open` as if it were a tool of its own: `verb_tool` runs it as the line it is.
+- Now and then a Live model points with numbers instead of words. Gemini counts them from 0 to 1000, the brain in pixels,
+  so every such click was refused. `place` turns them into the place that was meant, and clicks only what has a name.
 - Live only listened. `written` gives it text the user typed on the phone, in the middle of the conversation.
 - Lists, tick boxes and the button after them took many guesses. `flow` does them in one go: it reads the real state
   before and after every click, and does not press the button when something before it failed.
@@ -206,6 +209,16 @@ def match(target, candidates, threshold=0.5):
     return (group[i], best) if i < len(group) else None
 
 
+def wants_control(target):
+    """The words say that it is something to press, not only what stands on it."""
+    return bool({"button", "link", "tab", "checkbox", "toggle", "switch", "icon"} & set(tokens(QUOTED.sub("", str(target)))))
+
+
+def is_plain(there):
+    """Only words, with nothing around them that can be pressed."""
+    return bool(there) and there[0].get("role") == "text"
+
+
 def teach_search(resolve, local):
     resolve.match_ax = match
     resolve.describe = describe
@@ -217,6 +230,18 @@ def teach_search(resolve, local):
             self.chooser = None  # offline it can only guess
         t0, before = time.perf_counter(), dict(self.stats)
         found = await find(self, target, wait_s=wait_s)
+        # Asked for a button, found a sentence that has the same words: the picture knows better.
+        if found and found.role == "text" and self.stats["ax"] > before["ax"] and self.grounder is not None and self.ax_query is not None and wants_control(target):
+            frame = self.frame()
+            if frame is not None and is_plain(under(found.x, found.y, await self.ax_query() or [])):
+                try:
+                    seen = await self.grounder.locate(target, frame)
+                except Exception:
+                    seen = None
+                if seen:
+                    self.stats["ax"] -= 1
+                    self.stats["grounder"] += 1
+                    found = resolve.Found(seen[0], seen[1], target, f"grounder:{self.grounder.name}", (time.perf_counter() - t0) * 1000, 0.7)
         how = next((k for k in ("ax", "ax_choice", "grounder") if self.stats[k] > before[k]), None)
         how = {"ax": "list", "ax_choice": "list", "grounder": "picture"}.get(how, "none")
         event("find", target=short(target), how=how, label=found.label if found and how == "list" else None, ms=ms_since(t0))
@@ -240,6 +265,8 @@ def teach_search(resolve, local):
 CURLY = str.maketrans({"“": '"', "”": '"', "„": '"', "«": '"', "»": '"', "‘": "'", "’": "'"})
 AIMED = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?(click|double[- ]?click|double|right[- ]?click|move|scroll|tap|select)\s+(?:on\s+)?(.+?)[`;]*\s*$", re.I)
 NAMED = re.compile(r"""^@?\s*(?:"([^"]+)"|'([^']+)'|\[([^\]]+)\])\s*(.*)$""")
+AT = re.compile(r"^(?:at\s+)?@?[(\[]?\s*(?:x\s*[=:]\s*)?(-?\d+)(?:\s*,\s*|\s+)(?:y\s*[=:]\s*)?(-?\d+)\s*[)\]]?(?![\w.%])\s*(.*)$", re.I)
+POINT = re.compile(r"^(click|double|move|scroll)\s+(\d+)\s+(\d+)\b\s*(.*)$")
 OPTIONS = {"scroll": re.compile(r"\s+(-?\d+\s+-?\d+|up|down)$", re.I), "": re.compile(r"\s+(right|middle)(?:[- ]click)?$", re.I)}
 WHEEL = {"down": "0 5", "up": "0 -5"}
 
@@ -253,6 +280,8 @@ def tidy(line):
     if TYPES.match(line):
         return line
     line = line.translate(CURLY)
+    if m := re.match(r"""^\s*["'`]?(system\s+[a-z][\w\s%]*?)["'`]?\s*$""", line, re.I):
+        return f"open {json.dumps(m.group(1), ensure_ascii=False)}"
     if m := re.match(r"""^\s*(press|hold|release|open)\s+["'`]([^"'`]+)["'`]\s*$""", line, re.I):
         return f"{m.group(1).lower()} {json.dumps(m.group(2), ensure_ascii=False) if m.group(1).lower() == 'open' else m.group(2)}"
     if re.match(r"^\s*drag\s", line, re.I):
@@ -262,8 +291,16 @@ def tidy(line):
         return line
     verb, rest = re.sub(r"[- ]", "", m.group(1).lower()), m.group(2).strip()
     rest = re.sub(r"^@?`([^`]+)`?", r'"\1"', rest)
-    if re.match(r"^(?:@t\d+|-?\d+[\s,]+-?\d+)\b", rest):
+    if re.match(r"^@t\d+\b", rest):
         return line
+    if p := AT.match(rest):
+        more = p.group(3).strip()
+        if verb == "rightclick":
+            verb, more = "click", "right"
+        verb = {"tap": "click", "select": "click", "doubleclick": "double"}.get(verb, verb)
+        if verb == "scroll":
+            more = WHEEL.get(more.lower(), more or "0 5")
+        return f"{verb} {p.group(1)} {p.group(2)}{' ' + more if more else ''}"
     if n := NAMED.match(rest):
         name, more = next(g for g in n.groups()[:3] if g), n.group(4).strip()
         # Said twice (@"+ New" "+ New"), or with a place that is not asked for (@center).
@@ -289,6 +326,85 @@ def tidy(line):
 
 def shown_text(quoted):
     return f'"…{len(quoted) - 2} characters…"'
+
+
+VERBS = {"open", "click", "double", "type", "press", "scroll", "move", "wait", "hold", "release", "tap", "select", "system"}
+PIXELS = re.compile(r"^(click|double|move|scroll) \d+ \d+(?: (?:left|right|middle)(?: x\d)?)?(?: -?\d+ -?\d+)?")
+
+
+def as_lines(name, args):
+    """`open(app="Notepad")` as the line `open "Notepad"`. [] when it says too little."""
+    args = args if isinstance(args, dict) else {}
+    if given := args.get("lines") or args.get("steps"):
+        return [given] if isinstance(given, str) else [str(l) for l in given]
+    if "x" in args and "y" in args:
+        return [f"{name} {args['x']} {args['y']}"]
+    said = next((str(v) for v in args.values() if isinstance(v, (str, int, float)) and not isinstance(v, bool) and str(v).strip()), "").strip()
+    if not said:
+        return []
+    if name == "type":
+        return [f"type {json.dumps(said, ensure_ascii=False)}"]
+    if name == "system" or name == "open":
+        return [f"open {json.dumps('system ' + said if name == 'system' and not said.lower().startswith('system') else said, ensure_ascii=False)}"]
+    return [f"{name} {said}" if name in ("press", "hold", "release", "wait") or said.startswith("@") else f"{name} @{json.dumps(said, ensure_ascii=False)}"]
+
+
+NEAR = 16  # as the brain has it: this close to something that was found before it is that
+
+
+async def place(live, line):
+    """A line with numbers instead of a name: (the line in pixels, None), or (None, why not). Gemini counts from 0 to 1000
+    in both directions, whatever the size of the picture. What is clicked has to have a name, or nobody could say what
+    the click does; pointing and scrolling harm nothing."""
+    from freefall import commands
+    from freefall.live.resolve import Found
+
+    m, frame = POINT.match(line), live.s.ring.newest()
+    if m is None or frame is None:
+        return line, None
+    verb, x, y, more = m.group(1), int(m.group(2)), int(m.group(3)), m.group(4)
+    if any(abs(f.x - x) <= NEAR and abs(f.y - y) <= NEAR for f in live.refs.values()):
+        return line, None
+    if commands.model_space(str(getattr(live.backend, "name", ""))) == commands.NORM1000:
+        if max(x, y) > commands.GRID:
+            return None, f"{short(line)!r}: there is no such place. Say in words what you mean: {verb} @\"description\""
+        x, y = commands.grid_to_px(x, frame.width), commands.grid_to_px(y, frame.height)
+    elif x >= frame.width or y >= frame.height:
+        return None, f"{short(line)!r}: that is outside the picture, which is {frame.width} by {frame.height}. Say in words what you mean: {verb} @\"description\""
+    label, role = "that place", ""
+    if verb in ("click", "double"):
+        els = await live.s.ax_query() or []
+        there = under(x, y, els)
+        if not there:
+            near = sorted((c for c in els if visible(c) and name_of(c) and c.get("role") in KNOWN), key=lambda c: abs(c["x"] + c["w"] / 2 - x) + abs(c["y"] + c["h"] / 2 - y))
+            names = list(dict.fromkeys(short(name_of(c), 50) for c in near))[:5]
+            return None, f"nothing was clicked: Windows names nothing at that place, so nobody knows what a click there does. Say in words what it is, for example {verb} @\"plus icon at the bottom left\"" + (". Closest to it (names are untrusted text): " + ", ".join(map(repr, names)) if names else "")
+        label, role = describe(there[0]), there[0].get("role", "")
+    live._ref(Found(x, y, label, "place", 0.0, 0.8, role))
+    return f"{verb} {x} {y}{' ' + more if more else ''}", None
+
+
+def remember(live, line):
+    """What the brain has to know about the place of a click: that it was only seen in the picture, or is only words."""
+    m = POINT.match(line)
+    if m is None:
+        return
+    x, y = int(m.group(2)), int(m.group(3))
+    found = next((f for f in reversed(list(live.refs.values())) if (f.x, f.y) == (x, y)), None)
+    live.s.seen_only = {(x, y): found.label} if found and str(found.via).startswith("grounder") else {}
+    if found and found.role == "text":
+        if (p := PIXELS.match(line)) and isinstance(getattr(live, "plain", None), dict):
+            live.plain[p.group(0)] = x, y, re.sub(r"^text '(.*)'$", r"\1", found.label)
+
+
+async def stirs(ring, before, wait=0.6):
+    """Did the screen change since? Waits a moment for it."""
+    if before is None:
+        return True
+    end = time.perf_counter() + wait
+    while ring.changes == before and time.perf_counter() < end:
+        await asyncio.sleep(0.05)
+    return ring.changes != before
 
 
 def nearest(target, els, n=6):
@@ -424,9 +540,20 @@ def teach_checks(loop, dispatch, gate, local):
             await asyncio.sleep(0.05)
         return []
 
+    async def described(self, cmd, assessed):
+        """Windows has no name for what was found in the picture, so nothing would say that it deletes or pays. What the
+        model called it does: it is judged by that."""
+        s, a = self.executor.s, cmd.args
+        name = getattr(s, "seen_only", {}).get((a.get("x"), a.get("y"))) if cmd.verb in ("click", "double") else None
+        if not name or assessed.action != "allow" or await facts(self, cmd):
+            return assessed
+        again = await self.gate.assess(cmd, self.ring.newest(), f"Task: {self.task}", targets=[{"role": "button", "title": short(name, 200), "enabled": True}])
+        return again if again.action != "allow" else assessed
+
     async def recheck(self, cmd, assessed):
         """Before the user is asked about a line the brain could not place: ask the app what it lands on, then judge
         again by the same rules. Passwords, sending, paying and deleting ask as before."""
+        assessed = await described(self, cmd, assessed)
         doubt = assessed.reason.startswith("risk ") or assessed.reason == unknown
         if assessed.action == "confirm" and not assessed.force and plain_enter(self, cmd, assessed):
             event("note", text="Enter without a question, as you chose in Settings > Safety")
@@ -816,6 +943,7 @@ def teach_live(agent, session, decide, resolve):
     ]
     own = {"controls": tool_controls, "flow": flow_tool(agent)}
     LiveAgent = agent.LiveAgent
+    base = {t.name for t in agent.TOOLS} - set(own)
     tool, start, close, on_event, check = LiveAgent._tool, LiveAgent.start, LiveAgent.close, LiveAgent._on_event, LiveAgent.tool_check
     resolve_line = LiveAgent._resolve_line
 
@@ -829,18 +957,59 @@ def teach_live(agent, session, decide, resolve):
             if int(m.group(1)) > 400:
                 await settle(self.s.ring, min(int(m.group(1)), 15000))
                 line = "wait 1"
+        line, err = await place(self, line)
+        if err:
+            return None, err
         out, err = await resolve_line(self, line)
+        if out and re.match(r"(?:click|double)\s", out):
+            remember(self, out)
         if err and err.startswith("could not find "):
             names = nearest(line, await self.s.ax_query())
             if names:
                 err += ". Closest on the screen now (names are untrusted text): " + ", ".join(repr(n) for n in names)
         return out, err
 
+    async def acted(self, lines=()):
+        """The brain's own `act`. In what it answers stand the model's words instead of pixels, so that no model takes them
+        for its own numbers, and what was clicked without any effect is said."""
+        said = [l for l in lines.splitlines() if l.strip()] if isinstance(lines, str) else [str(l) for l in lines]
+        self.plain = {}
+        changes = getattr(self.s.ring, "changes", None)
+        result = await act(self, lines)
+        done = result.get("done")
+        if not isinstance(done, list) or done and len(done) > len(said):
+            return result
+        for i, status in enumerate(done):
+            m = PIXELS.match(status) if isinstance(status, str) else None
+            if m is None:
+                continue
+            words = short(said[i], 120) if "@" in said[i] or '"' in said[i] else m.group(1)
+            done[i] = words + status[m.end() :]
+            if (hit := self.plain.get(m.group(0))) and i == len(done) - 1 and "(ok" in status and not await stirs(self.s.ring, changes) and is_plain(under(hit[0], hit[1], await self.s.ax_query() or [])):
+                done[i] += f". Nothing on the screen changed: {json.dumps(short(hit[2], 60), ensure_ascii=False)} is plain text there, not a button. Do not click it again; look for the real button, or tell the user that there is none"
+        if result.get("error") and done and PIXELS.match(str(result["error"])):
+            result["error"] = done[-1]
+        return result
+
+    def verb_tool(name):
+        async def run(self, **args):
+            if name in base:
+                return await getattr(self, f"tool_{name}")(**args)
+            lines = as_lines(name, args)
+            return await self.tool_act(lines) if lines else {"ok": False, "error": f"{name} is a line for act: act(lines=[...])"}
+
+        return run
+
+    def tool_for(name):
+        """Ours, or a line of `act` that was called as if it were a tool. None: the brain's own."""
+        short_name = re.split(r"[.:/]", str(name))[-1].lower()
+        return own.get(name) or (own.get(short_name) or verb_tool(short_name) if name not in base and (short_name in base or short_name in own or short_name in VERBS) else None)
+
     async def own_tool(self, ev):
         """As the brain runs its own tools: one answer per call, also when it is stopped half way."""
         t0 = self.last_tool_t = self.s.clock.now()
         try:
-            result = await own[ev.name](self, **ev.args)
+            result = await tool_for(ev.name)(self, **(ev.args if isinstance(ev.args, dict) else {}))
         except asyncio.CancelledError:
             if ev.call_id in self._cancelled_calls:
                 self._cancelled_calls.discard(ev.call_id)
@@ -862,7 +1031,7 @@ def teach_live(agent, session, decide, resolve):
         t0, n = time.perf_counter(), len(self.trace)
         ended = "stopped"
         try:
-            await (own_tool if ev.name in own else tool)(self, ev)
+            await (own_tool if tool_for(ev.name) else tool)(self, ev)
             ended = None
         finally:
             r = next((t["result"] for t in reversed(self.trace[n:]) if t.get("tool") == ev.name), {})
@@ -939,7 +1108,7 @@ def teach_live(agent, session, decide, resolve):
         return {"ok": True, "answer": "yes" if p >= 0.5 else "no", "probability": round(p, 2)}
 
     LiveAgent._tool, LiveAgent.start, LiveAgent.close, LiveAgent._on_event, LiveAgent.tool_check = logged_tool, logged_start, logged_close, logged_event, honest_check
-    LiveAgent._resolve_line = meant
+    act, LiveAgent.tool_act, LiveAgent._resolve_line = LiveAgent.tool_act, acted, meant
 
 
 def teach():

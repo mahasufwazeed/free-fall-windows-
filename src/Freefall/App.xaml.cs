@@ -71,6 +71,7 @@ public partial class App : Application
         _app.Start(overlay);
         overlay.Buddy.Begin();
         Log.Write($"started {Log.AppVersion}");
+        System.Threading.Tasks.Task.Run(Updates.Tidy);
         if (!_app.S.Onboarded) Onboard();
         else if (!e.Args.Contains("--tray")) _flyout.Reveal();
     }
