@@ -8,7 +8,7 @@ This is a Windows desktop app for the open-source [Freefall](https://github.com/
 
 ## Install
 
-[**Download FreefallSetup.exe**](https://github.com/mahasufwazeed/free-fall-windows-/releases/latest/download/FreefallSetup.exe) (115 MB) and run it. It installs for you only, needs no administrator rights, and brings everything it needs (about 270 MB). Windows may say it does not know the publisher, because the file is not signed: choose **More info**, then **Run anyway**.
+[**Download FreefallSetup.exe**](https://github.com/mahasufwazeed/free-fall-windows-/releases/latest/download/FreefallSetup.exe) (229 MB) and run it. It installs for you only, needs no administrator rights, and brings everything it needs (about 435 MB). Windows may say it does not know the publisher, because the file is not signed: choose **More info**, then **Run anyway**.
 
 To remove it: Windows Settings > Apps > Installed apps > Freefall for Windows.
 
@@ -24,7 +24,26 @@ Freefall lives by the clock. Click the orange drop, or:
 | Open the panel and type | `Ctrl+Alt+F` |
 | Stop everything, at any time | `Esc` `Esc` |
 
-You can change the first two in Settings > Shortcuts.
+You can change the first two in Settings > Shortcuts. Or use no keys at all:
+
+### Say "Hey Freefall"
+
+New in 0.12.0. Switch it on once in Settings > Voice > **Hey Freefall**. From then on just talk, from across the room:
+
+| You say | What happens |
+| --- | --- |
+| "Hey Freefall, open YouTube" | It does it |
+| "Hey Freefall", and then you wait | A soft tone and a light at the bottom of the screen: it listens. You see your words while you talk |
+| "What is on my screen?" | It answers out loud, and on the screen |
+| Something else, right after the answer | It listens for six more seconds, without the name |
+| "Thanks", "never mind", or `Esc` | It is over |
+| "Hey Freefall" while it talks | It is quiet and listens |
+
+- **Timers and reminders**: "set a timer for ten minutes", "remind me at five to call Anna", "wake me up at 7", "how much time is left?", "cancel the timer". When one is due it rings for up to a minute, until somebody says "stop" or "snooze" (a reminder rings only for a moment). They ring while Freefall is running and the PC is awake; what was missed it says later.
+- **Sums**: "what is 15 percent of 240?", "ten miles in kilometres". Timers, reminders and sums need no model and no internet, and work with the keys and typed as well.
+- **The name is heard on this PC**, by a small model of its own. Nothing is recorded or sent while nobody says it. English is then written down on this PC, too. To talk in Tamil or another language, choose Google or OpenAI in Settings > Voice; they get what you say after the name.
+- **It never acts on a guess.** When it is not sure what you said, it asks you to say it again. What asks first with the keys asks first here, too.
+- The microphone stays open as long as this is on. The tone, the spoken answer and the listening afterwards can each be switched off.
 
 ## From your phone
 
@@ -38,6 +57,7 @@ Say on your phone what the PC should do, and it does it, in the same Wi-Fi or in
 
 **What it does**
 
+- **Say "Hey Freefall"** (new in 1.6.0): your phone listens for its name, too. [More about it](#hey-freefall-on-the-phone).
 - **Talk or type**, in English, Tamil or another language, and change it from one sentence to the next (new in 1.2.0). "Open YouTube", "click Save" or a long task: everything you can ask for on the PC.
 - **Go live**: you see the screen of the PC as it moves, and talk with it like on a call. Say something, watch it happen, hear the answer, say the next thing. The microphone stays ready, without a tap and without a beep.
 - **Talk with the Live model** (new in 1.3.0): with a Gemini or OpenAI key on the PC, Gemini Live or OpenAI Realtime answers on the live page, with its own voice. It sees the screen of the PC and works on it, just as in *Live conversation* on the PC.
@@ -75,6 +95,15 @@ Only the microphone and the loudspeaker are those of the phone. The model talks 
 | Two fingers, or tap twice on the picture | Closer. While the PC works, the picture then follows the pointer |
 
 The picture is about half a second behind. Only what changes on the screen is sent: at most 200 KB a second, and at most 60 KB (about 200 MB an hour) on mobile data. Password fields and password managers stay black. Whoever sits at the PC sees a note that your phone is looking, and *Show it the screen* in Settings > Phone switches it off. On a slow connection it gets coarser instead of stopping (new in 1.2.0). The live picture needs Freefall 0.7.0 on the PC; answers in your language need 0.8.0.
+
+### Hey Freefall on the phone
+
+New in 1.6.0. In the settings of the app, switch on **Hey Freefall**. Then say "Hey Freefall, open YouTube" with the app open, and the PC does it. The answer is spoken, and then the phone listens for a moment more. "Thanks" ends it.
+
+- **Also when the app is closed**, if you want: the microphone then stays open, a notification shows it, and *Stop* in it ends it. This needs more battery. After a restart of the phone, open the app once.
+- **When the phone is locked** it asks you to unlock it first. You can allow it there, too; then anyone near the phone can ask your PC for something.
+- **The assistant button**: *Choose the assistant* in the settings of the app opens the page of Android where you pick Freefall. Then the power button or the home button, held, opens Freefall, and it listens at once. Some makers keep that button for themselves.
+- The name is heard on the phone, by a small model in the app. What you say after it goes to the speech service of the phone, as with the button. On Android 12 and older, say the name, wait for the tone, then talk.
 
 ### Open an app of the PC with one tap
 
@@ -172,7 +201,7 @@ Clear commands need no model and no internet. Windows understands them on this P
 - **In Tamil**: "நோட்பேட் ஓபன் பண்ணு", "வால்யூம் 40 வை", "யூடியூப்ல இளையராஜா பாட்டு தேடு", or in Latin letters, "volume kammi pannu". Typed, they need nothing else. To speak them, let Google or OpenAI write your sentences down (Settings > Voice): Windows itself has no speech recognition for Tamil. They then get what you say in Tamil as sound; Freefall still carries out the command on this PC, without a model.
 - **It asks first** before it closes a window or an app, sends, deletes, restarts, shuts down or signs out. Say "do it now" or "yes" to go ahead, "no" to leave it. "Restart the computer, do it now" skips the question.
 - **Passwords, signing in and payments need your click.** A spoken yes is not enough, because anyone in the room could say it.
-- **Hands free** (Settings > Voice, off at first): say "Freefall, next tab" without touching a key. The microphone stays open, and Windows listens for the name on this PC.
+- **Without a key**: "Hey Freefall, next tab". [More about it](#say-hey-freefall).
 - **Longer sentences** can be written down by Google or OpenAI instead of Windows (Settings > Voice). They understand more. They get nothing before you agree. Commands that Windows recognises stay on this PC; one it does not recognise counts as a sentence and goes to them.
 
 **It answers in your language**
@@ -204,36 +233,40 @@ Ask in Tamil and the answer is in Tamil; ask in English and it is in English. Th
 - *One app (Private)* in Settings > Privacy shares a single app's windows and nothing else.
 - It asks before it sends, deletes, pays or types a password, and before it closes, restarts or shuts down anything. Right before every click it also reads the name of the button under the pointer, so a model that aims wrong is stopped too. A yes is for the button it was about: if something else is there by then, it asks again. No answer means no.
 - Without a connected phone there is no connection to a relay, and nothing can reach this PC from outside.
-- Your voice is turned into text by Windows on this PC, unless you choose Google or OpenAI for longer sentences. Hands free listens for "Freefall" on this PC only. Freefall does not change your Windows speech profile.
+- Your voice is turned into text on this PC, unless you choose Google or OpenAI for longer sentences. "Hey Freefall" is listened for on this PC only, and on the phone only on the phone. Freefall does not change your Windows speech profile.
 - The memory goes along only with your own requests, to the model you picked, and only the part that fits. Off means that nothing new is kept and nothing goes along.
 - Settings, history, memory, workflows and the log are in `%APPDATA%\Freefall`. Text that Freefall types is not written there, unless you put it into a workflow or tell the memory. The log says what Live searched, did and why it stopped, what was asked and answered, and why Freefall was closed.
 
 ## What is different from the Mac app
 
-- Speech to text uses the speech recognition that is part of Windows. It knows the languages installed in Windows and is less accurate than the Mac app's own voice models, which are not included. When it is unsure, it shows you the words first.
+- Speech to text uses a model of its own for English, and the speech recognition that is part of Windows for the other languages installed there, which is less accurate. When it is unsure, it shows you the words first, or asks you to say it again.
 - Freefall cannot act in apps that run as administrator, or answer the Windows permission prompt.
 - Windows recognises spoken commands in English. With a noisy room or an unusual name on a button, use the keys and say it again, or type it.
 - Some apps (many games, and a few that draw their own controls) ignore Background mode. Use Drive there.
 
 ## Build it yourself
 
-You need the .NET 11 SDK and Git Bash. Nothing else is downloaded.
+You need the .NET 11 SDK and Git Bash.
 
 ```sh
+sh tools/hear.sh downloads hear  # once: what hears "Hey Freefall", about 165 MB from github.com/k2-fsa/sherpa-onnx
 sh tools/build.sh out            # build the app
-sh tools/speech.sh out/bin/Freefall/debug
-sh tools/package.sh work dist    # make dist/FreefallSetup.exe
+HEAR=hear sh tools/speech.sh out/bin/Freefall/debug
+HEAR=hear sh tools/package.sh work dist    # make dist/FreefallSetup.exe
 ```
+
+Without the first step the app works, but only the speech recognition of Windows listens.
 
 Packaging takes the brain from an installed Freefall (`C:\Program Files\Freefall\brain`), or from the folder in `BRAIN`.
 
-The Android app is in `phone`. It needs the Android SDK and the Java of Android Studio: `gradlew :app:assembleRelease`, with `FREEFALL_PHONE_KEYS` set to a file with `store`, `password` and `alias` of your signing key.
+The Android app is in `phone`. It needs what `tools/hear.sh` puts there, the Android SDK and the Java of Android Studio: `gradlew :app:assembleRelease`, with `FREEFALL_PHONE_KEYS` set to a file with `store`, `password` and `alias` of your signing key.
 
 Tests are in `tests/Freefall.Tests`:
 
 ```
 Freefall.Tests [lines_cases.json]        the parts without a screen; the file is from the Freefall repository
-Freefall.Tests part logic|phone|sound|live   a part of it; the four can run at the same time
+Freefall.Tests part logic|phone|sound|clock|live   a part of it; the five can run at the same time
+Freefall.Tests talk <folder> [part]      whole conversations with "Hey Freefall": computer voices, nothing is shown or played
 Freefall.Tests apps                      the apps of this PC as the phone gets them
 Freefall.Tests livespeed                 what a picture for the phone costs this PC
 Freefall.Tests pc                        the same, and volume, brightness and windows on this PC (it puts them back)
@@ -254,4 +287,4 @@ python -B tests/long_tasks.py <folder with the freefall package>
 
 ## Credits
 
-Freefall is made by the Freefall contributors and is under the MIT License (see `LICENSE`). The installed app includes the Freefall brain with Python, and Microsoft's .NET; their licenses are in the `brain` and `runtime` folders.
+Freefall is made by the Freefall contributors and is under the MIT License (see `LICENSE`). The installed app includes the Freefall brain with Python, and Microsoft's .NET; their licenses are in the `brain` and `runtime` folders. "Hey Freefall" is heard by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache License 2.0) with its small model for names, and English is written down by NVIDIA's [Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) (CC BY 4.0), converted by the sherpa-onnx project. [All notices](phone/app/src/main/assets/hear/NOTICES.txt).

@@ -63,6 +63,7 @@ static class Looks
         var open = UnfinishedTasks.Load();
         open.Put(new() { Goal = "Find the three cheapest flights to Berlin, put them in a table and mail it to Anna", State = "stopped", Summary = "Stopped by you", Steps = [new() { Text = "Find the flights", State = "done" }, new() { Text = "Make the table", State = "done" }, new() { Text = "Mail it to Anna" }] });
         var app = new AppState();
+        var glow = new Glow(app);
         foreach (var look in (string[])["Light", "Dark"])
         {
             Theme.Apply(look);
@@ -91,6 +92,14 @@ static class Looks
             app.Steps.Clear();
             app.DismissAnswer();
             typeof(AppState).GetProperty(nameof(AppState.Status))!.SetValue(app, Status.Idle);
+
+            // A conversation without keys
+            void Now(Assist a, string heard, string answer) { foreach (var (n, v) in new (string, object)[] { (nameof(AppState.HeardNow), heard), (nameof(AppState.AnswerNow), answer), (nameof(AppState.Level), 0.55), (nameof(AppState.Assist), a) }) typeof(AppState).GetProperty(n)!.SetValue(app, v); }
+            Now(Assist.Listening, "", ""); Shoot(glow, "glow-listening", 700);
+            Now(Assist.Listening, "What is fifteen times", ""); Shoot(glow, "glow-words", 500);
+            Now(Assist.Answering, "What is fifteen times seven?", "15 × 7 = 105"); Shoot(glow, "glow-answer", 500);
+            Now(Assist.Answering, "Who wrote to me this morning?", "Three people did. Priya asks for the report by Friday, Anna moved the lunch to one o'clock, and the bank says that your new card is on its way. None of them needs an answer today."); Shoot(glow, "glow-long", 500);
+            Now(Assist.Off, "", ""); Settle(600);
 
             var set = new SettingsWindow(app);
             foreach (var page in (string[])["General", "Voice", "Models", "Workflows", "Memory", "Phone", "Safety", "Shortcuts", "Privacy", "About"]) { set.Go(page); Shoot(set, "settings-" + page, page is "Models" ? 1800 : page is "Voice" or "Privacy" ? 900 : 150); }

@@ -180,12 +180,23 @@ public sealed partial class SettingsWindow : Window
         Add(v, Row("Microphone access", "Desktop apps need it switched on in Windows.", Ui.Button("Open Windows settings", () => Opener.Shell("ms-settings:privacy-microphone"))));
         var c = Section("Commands");
         Toggle(c, "Do clear commands at once", "“Open Notepad”, “volume 40”, “click Save”: understood on this PC, without a model. In English, and in Tamil when you type it or let Google or OpenAI write down what you say.", S.FastCommands, on => { S.FastCommands = on; _app.Save(); Fill(); });
-        if (S.FastCommands) Toggle(c, "Hands free", "Say “Freefall” and what you want, like “Freefall, next tab”. The microphone stays open, and Windows listens for the name on this PC. What you say after it counts as if you held the keys.", S.HandsFree, on => { S.HandsFree = on; _app.Save(); });
+        if (S.FastCommands) Toggle(c, "Hey Freefall", "Say “Hey Freefall” and what you want, in one go or after the tone. The microphone stays open, and the name is listened for on this PC only. What you say after it counts as if you held the keys.", S.HandsFree, on => { S.HandsFree = on; _app.Save(); Fill(); });
+        if (S.FastCommands && S.HandsFree)
+        {
+            Toggle(c, "Answer out loud", "What you asked by calling it is answered with a Windows voice, also when “Speak replies” is off.", S.CallAloud, on => { S.CallAloud = on; _app.Save(); });
+            Toggle(c, "Keep listening after an answer", "For six seconds you can go on without the name. “Thanks” ends it.", S.CallFollow, on => { S.CallFollow = on; _app.Save(); });
+            Toggle(c, "Sounds", "A soft tone when it listens and when it stops.", S.CallSound, on => { S.CallSound = on; _app.Save(); });
+        }
         if (S.FastCommands) Add(c, Row("What you can say", null, Ui.Button(_said ? "Hide the list" : "Show the list", () => { _said = !_said; Fill(); })));
         if (S.FastCommands && _said) foreach (var (what, words) in Sayings.Concat(OwnSayings)) Add(c, Row(what, words, null));
+        if (_app.Alarms.All.Count > 0)
+        {
+            var due = Section("Timers and reminders");
+            foreach (var x in _app.Alarms.All.Take(20)) Add(due, Row(x.Line(DateTime.Now), null, Named(Ui.Button("Cancel", () => { _app.Forget(x); Fill(); }), $"Cancel {x.Line(DateTime.Now)}")));
+        }
         var t = Section("Everything else you say");
-        Add(t, Row("Written down by", "Google and OpenAI understand every language: speak Tamil and the answer is Tamil, speak English and it is English. Windows only hears the languages listed below. A command that Windows recognises stays on this PC. They get the sound of everything else you say with the keys held, or after “Freefall”, and only after you agree.",
-            Combo([("Windows, on this PC", "windows"), ("Google", "google"), ("OpenAI", "cloud")], S.VoiceLocal ? "windows" : S.Speech, x => { S.Speech = x; _app.Save(brain: true); Fill(); })));
+        Add(t, Row("Written down by", "Google and OpenAI understand every language: speak Tamil and the answer is Tamil, speak English and it is English. On this PC, Freefall writes down English itself, and Windows the other languages listed below. A command that is understood here stays on this PC. Google or OpenAI get the sound of everything else you say with the keys held, or after “Hey Freefall”, and only after you agree.",
+            Combo([("This PC", "windows"), ("Google", "google"), ("OpenAI", "cloud")], S.VoiceLocal ? "windows" : S.Speech, x => { S.Speech = x; _app.Save(brain: true); Fill(); })));
         if (S.SpeechKey is { } key && !KeyVault.Has(key)) Add(t, Row($"{(S.Speech == "google" ? "Google" : "OpenAI")} key missing", $"Add {key} in Models. Until then Windows writes it down.", Ui.Button("Go to Models", () => Go("Models"))));
         var lang = new ContentControl();
         Add(t, Row("Language", S.VoiceLocal ? "Only languages with offline speech installed in Windows are listed." : "The language you speak.", lang));
@@ -216,6 +227,8 @@ public sealed partial class SettingsWindow : Window
         ("In the browser", "“new tab”, “next tab”, “close tab”, “go back”, “refresh”, “zoom in”"),
         ("Windows", "“maximise this window”, “snap left”, “show the desktop”, “take a screenshot”, “lock the screen”, “open Wi-Fi settings”"),
         ("Sound and screen", "“volume 40”, “mute”, “brightness 60”, “next song”, “pause”"),
+        ("Timers and reminders", "“set a timer for ten minutes”, “remind me at five to call Anna”, “wake me up at 7”, “how much time is left?”, “cancel the timer”, “snooze”"),
+        ("Sums", "“what is 15 percent of 240?”, “twelve times nine”, “ten miles in kilometres”"),
         ("Asks first", "“close this window”, “restart the computer”, “shut down”, “click Send”. Add “do it now” to skip the question."),
         ("When it asks", "“do it now” or “yes”, “no” or “cancel”. “Stop” ends everything."),
     ];

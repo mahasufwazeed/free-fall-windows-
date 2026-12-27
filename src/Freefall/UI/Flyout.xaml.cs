@@ -114,7 +114,7 @@ public partial class Flyout : Window
     {
         Dot.Fill = Theme.Brush(StatusLook.BrushOf(_app.Status, _app.Link));
         foreach (var (m, b) in _modes) b.IsChecked = m == _app.S.Mode;
-        KeysNote.Text = _app.HearsName ? $"Say “Freefall, scroll down”, or hold {_app.S.TalkKeys} and talk." : $"Hold {_app.S.TalkKeys} to talk from any app. Try “scroll down”.";
+        KeysNote.Text = _app.HearsName ? $"Say “Hey Freefall, scroll down”, or hold {_app.S.TalkKeys} and talk." : $"Hold {_app.S.TalkKeys} to talk from any app. Try “scroll down”.";
         Live.IsChecked = _app.LiveOn || _app.LiveStarting;
         LiveNote.Text = _app.LiveStarting ? "Starting…" : _app.PhoneTalks ? "Your phone is talking. Switch off to end it." : _app.LiveOn ? "Listening. Just talk." : $"Talk hands free, with {_app.LiveName}";
         LockNote.Text = _app.HasPhone ? "It works on from your phone, and only from there." : AppState.Unlocking;

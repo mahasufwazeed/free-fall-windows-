@@ -174,6 +174,7 @@ public static class SystemControl
             case Do.Time: return $"It is {DateTime.Now.ToString("t", CultureInfo.CurrentCulture)}";
             case Do.Date: return $"Today is {DateTime.Now.ToString("dddd d MMMM yyyy", CultureInfo.GetCultureInfo("en-GB"))}";
             case Do.Network: return Network();
+            case Do.Sum: return q.Text;
             case Do.Settings: Opener.Shell("ms-settings:" + Quick.Pages[q.Text]); return $"{char.ToUpperInvariant(q.Text[0])}{q.Text[1..]} settings";
         }
         throw No("that is not a system command");

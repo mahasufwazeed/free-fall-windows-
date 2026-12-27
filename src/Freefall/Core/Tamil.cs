@@ -33,7 +33,7 @@ public static class Tamil
         ("open", "ஓபன்|ஓப்பன்"), ("close", "க்ளோஸ்|குளோஸ்|கிளோஸ்"), ("search", "சர்ச்|செர்ச்"), ("click", "கிளிக்|க்ளிக்"), ("type", "டைப்"), ("scroll", "ஸ்க்ரோல்|ஸ்குரோல்"), ("start", "ஸ்டார்ட்"), ("play", "ப்ளே|பிளே"), ("pause", "பாஸ்"), ("stop", "ஸ்டாப்"),
         ("mute", "மியூட்|ம்யூட்"), ("unmute", "அன்மியூட்|அன்ம்யூட்"), ("copy", "காப்பி|காபி"), ("paste", "பேஸ்ட்"), ("save", "சேவ்"), ("undo", "அன்டூ|அண்டூ"), ("select", "செலக்ட்"), ("enter", "என்டர்|எண்டர்"), ("lock", "லாக்"), ("shut down", "ஷட்டவுன்|ஷட் டவுன்|ஷட்டௌன்"),
         ("restart", "ரீஸ்டார்ட்|ரீ ஸ்டார்ட்"), ("sleep", "ஸ்லீப்"), ("off", "ஆஃப்|ஆப்"), ("on", "ஆன்"), ("display", "டிஸ்ப்ளே|டிஸ்பிளே|டிஸ்ப்ளை"), ("keyboard", "கீபோர்ட்|கீபோர்டு|கீ போர்ட்|கீ போர்டு"), ("mouse", "மவுஸ்|மௌஸ்"), ("unlock", "அன்லாக்|அன் லாக்"), ("window", "விண்டோ"), ("minimise", "மினிமைஸ்"), ("maximise", "மேக்ஸிமைஸ்|மேக்சிமைஸ்"), ("desktop", "டெஸ்க்டாப்"), ("screenshot", "ஸ்கிரீன்ஷாட்|ஸ்க்ரீன்ஷாட்|ஸ்கிரீன் ஷாட்"),
-        ("battery", "பேட்டரி|பாட்டரி"), ("time", "டைம்"), ("date", "டேட்"), ("computer", "கம்ப்யூட்டர்|கணினி|லேப்டாப்|சிஸ்டம்|பிசி"), ("video", "வீடியோ"), ("song", "பாட்டு|பாடல்|சாங்"), ("refresh", "ரிஃப்ரெஷ்|ரெப்ரெஷ்|ரிப்ரெஷ்"), ("increase", "இன்க்ரீஸ்"), ("decrease", "டிக்ரீஸ்"),
+        ("battery", "பேட்டரி|பாட்டரி"), ("time", "டைம்"), ("timer", "டைமர்|டைம்மர்"), ("alarm", "அலாரம்|அலாரத்தை|அலாரத்த"), ("minutes", "மினிட்ஸ்|மினிட்"), ("seconds", "செகண்ட்ஸ்|செகண்ட்|செகன்ட்"), ("reminder", "ரிமைண்டர்|ரிமைண்டர்ஸ்"), ("remind", "ரிமைண்ட்"), ("date", "டேட்"), ("computer", "கம்ப்யூட்டர்|கணினி|லேப்டாப்|சிஸ்டம்|பிசி"), ("video", "வீடியோ"), ("song", "பாட்டு|பாடல்|சாங்"), ("refresh", "ரிஃப்ரெஷ்|ரெப்ரெஷ்|ரிப்ரெஷ்"), ("increase", "இன்க்ரீஸ்"), ("decrease", "டிக்ரீஸ்"),
         ("page", "பேஜ்"), ("workflow", "ஒர்க்ஃப்ளோ|வொர்க்ஃப்ளோ|ஒர்க்ப்ளோ|ஒர்க் ஃப்ளோ"), ("run", "ரன்"),
     ];
     static readonly (Regex Rx, string English)[] Loan = [.. Loans.SelectMany(l => l.Tamil.Split('|').Select(t => (T: t, l.English))).OrderByDescending(x => x.T.Length)
@@ -98,6 +98,7 @@ public static class Tamil
         if (s.Length == 0) return null;
         if (AtOnce.Match(s) is { Success: true, Index: > 0 } go && s[..go.Index] is not ("சரி" or "ஆமா" or "ஆமாம்")) return English(s[..go.Index]) is { } first ? first + ", do it now" : null;
         foreach (var (rx, e) in Table) if (rx.IsMatch(s)) return e;
+        if (Clocks(s) is { } clock) return clock;
         if (Level.Match(s) is { Success: true } l) return $"{(l.Groups["w"].Value == "brightness" ? "brightness" : "volume")} {l.Groups["n"].Value}";
         if (On.Match(s) is { Success: true } o && Words(o.Groups["q"].Value)) return $"search {(o.Groups["e"].Value is var e2 && e2[0] < 128 ? e2 : "google")} for {Asked(said, o.Groups["q"].Value)}";
         // The names of apps and buttons are English here. A name in Tamil letters is one the model has to look for.
@@ -107,6 +108,36 @@ public static class Tamil
         if (Clicks.Match(s) is { Success: true } ck && ck.Groups["n"].Value is { Length: <= 40 } n3 && !n3.Contains('@') && n3.Split(' ').Length <= 3) return "click " + n3;
         return null;
     }
+    // Timers and reminders: "10 நிமிடத்துக்கு டைமர் வை", "5 மணிக்கு அம்மாவுக்கு போன் பண்ண ஞாபகப்படுத்து"
+
+    static readonly Dictionary<string, string> Counts = new()
+    {
+        ["ஒரு"] = "1", ["ஒன்னு"] = "1", ["ஒன்று"] = "1", ["ரெண்டு"] = "2", ["இரண்டு"] = "2", ["மூணு"] = "3", ["மூன்று"] = "3", ["நாலு"] = "4", ["நான்கு"] = "4", ["அஞ்சு"] = "5", ["ஐந்து"] = "5", ["ஆறு"] = "6", ["ஏழு"] = "7", ["எட்டு"] = "8", ["ஒன்பது"] = "9",
+        ["பத்து"] = "10", ["பதினொன்று"] = "11", ["பன்னிரண்டு"] = "12", ["பதினைந்து"] = "15", ["பதினஞ்சு"] = "15", ["இருபது"] = "20", ["இருபத்தைந்து"] = "25", ["இருபத்தஞ்சு"] = "25", ["முப்பது"] = "30", ["நாற்பது"] = "40", ["நாப்பது"] = "40", ["நாற்பத்தைந்து"] = "45", ["நாப்பத்தஞ்சு"] = "45", ["ஐம்பது"] = "50", ["அம்பது"] = "50", ["அறுபது"] = "60",
+    };
+    const string Mins = "(?:நிமிடங்கள்|நிமிடங்களுக்கு|நிமிடத்துக்கு|நிமிடத்திற்கு|நிமிடத்தில்|நிமிடத்துல|நிமிடம்|நிமிஷத்துக்கு|நிமிஷத்துல|நிமிஷத்தில்|நிமிஷம்|minutes?(?: @|க்கு|ல)?)", Secs = "(?:விநாடிகள்|விநாடிக்கு|விநாடியில்|விநாடி|வினாடி|வினாடிக்கு|நொடிகள்|நொடிக்கு|நொடியில்|நொடி|seconds?(?: @|க்கு|ல)?)", Hrs = "(?:மணி ?நேரத்துக்கு|மணி ?நேரத்திற்கு|மணி ?நேரத்தில்|மணி ?நேரத்துல|மணி ?நேரம்)",
+        Put = "(?:வை|போடு|போட்டுடு|set பண்ணு|start பண்ணு|on பண்ணு|ஆரம்பி|தொடங்கு)", Mind = "(?:ஞாபகப்படுத்து|ஞாபகபடுத்து|ஞாபகப்படுத்தவும்|நினைவுபடுத்து|நினைவூட்டு|ஞாபகம் பண்ணு|remind பண்ணு|சொல்லு)", Lasts = $"(?<n>\\d+|அரை) (?<u>{Mins}|{Secs}|{Hrs})";
+    static readonly Regex Timer = Rx($"{Lasts} (?:ஒரு )?timer(?: {Put})?|timer {Lasts}(?: {Put})?"), TimeLeft = Rx("(?:timer(?: @)? )?(?:இன்னும் )?(?:எவ்வளவு|எவ்ளோ|எத்தனை) (?:நேரம்|நிமிடம்|நிமிஷம்|minutes) (?:இருக்கு|மீதி|மீதி இருக்கு|பாக்கி|பாக்கி இருக்கு)"),
+        NoTimer = Rx("(?<k>timer|alarm|reminder) (?:நிறுத்து|cancel பண்ணு|stop பண்ணு|off பண்ணு|வேண்டாம்|எடுத்துடு|ரத்து செய்)"), MindIn = Rx($"{Lasts} (?:கழிச்சு |கழித்து )?(?<q>.+?) {Mind}"),
+        MindAt = Rx($"(?<day>நாளைக்கு |நாளை |இன்னைக்கு |இன்று )?(?<part>காலையில |காலையில் |காலை |மதியம் |சாயங்காலம் |மாலை |மாலையில் |ராத்திரி |இரவு )?(?<h>\\d{{1,2}})(?:[:.](?<m>\\d{{2}}))? மணிக்கு (?:(?<q>.+?) {Mind}|(?<a>alarm)(?: {Put})?|(?<a>எழுப்பு|எழுப்பி விடு|எழுப்பிவிடு))");
+    static string? Clocks(string s)
+    {
+        s = string.Join(' ', s.Split(' ').Select(w => Counts.GetValueOrDefault(w, w)));
+        s = Regex.Replace(s, @"(\d)(?=[\u0B80-\u0BFF])", "$1 ");
+        static string Span(Match m) => m.Groups["n"].Value is var n && n == "அரை" ? "30 minutes" : $"{n} {(Regex.IsMatch(m.Groups["u"].Value, $"^{Mins}$") ? "minutes" : Regex.IsMatch(m.Groups["u"].Value, $"^{Secs}$") ? "seconds" : "hours")}";
+        if (Timer.Match(s) is { Success: true } t) return $"set a timer for {Span(t)}";
+        if (TimeLeft.IsMatch(s)) return "how much time is left";
+        if (NoTimer.Match(s) is { Success: true } o) return $"cancel the {o.Groups["k"].Value}";
+        if (MindAt.Match(s) is { Success: true } a)
+        {
+            var part = a.Groups["part"].Value.Trim() switch { "" => "", "மதியம்" => " in the afternoon", "சாயங்காலம்" or "மாலை" or "மாலையில்" => " in the evening", "ராத்திரி" or "இரவு" => " at night", _ => " in the morning" };
+            var at = $"{(a.Groups["day"].Value.StartsWith("நாள") ? "tomorrow " : "")}at {a.Groups["h"].Value}{(a.Groups["m"].Success ? ":" + a.Groups["m"].Value : "")}{part}";
+            return a.Groups["a"].Success ? $"set an alarm for {at.Replace("at ", "")}" : $"remind me {at} to {a.Groups["q"].Value}";
+        }
+        if (MindIn.Match(s) is { Success: true } i) return $"remind me in {Span(i)} to {i.Groups["q"].Value}";
+        return null;
+    }
+
     static bool Words(string q) => q.Length is > 0 and <= 100;
     static string? Latinised(string n) => n.Length <= 40 && n.All(c => c < 128) && !n.Contains('@') ? n.Trim() : null;
     /// What to look for in the user's own letters: "யூடியூப்ல இளையராஜா பாட்டு தேடு" looks for "இளையராஜா பாட்டு".

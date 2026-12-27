@@ -2,6 +2,8 @@ package run.freefall.phone
 
 import android.Manifest
 import android.content.ClipboardManager
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Build
@@ -90,11 +92,16 @@ val Dark = Paint(Color(0xFFF3F4F7), Color(0xFFA9AEBA), Color(0xFF15171C), Color(
 val LocalPaint = staticCompositionLocalOf { Light }
 
 class MainActivity : ComponentActivity() {
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); asked(intent) }
+    /** The assistant button of the phone, or that of a headset: it listens at once. */
+    private fun asked(i: Intent?) { if (i?.action == Intent.ACTION_ASSIST || i?.action == Intent.ACTION_VOICE_COMMAND) Hey.pressed++ }
+
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         enableEdgeToEdge()
         volumeControlStream = AudioManager.STREAM_MUSIC // the volume keys are for the voice, also between two sentences
         val app = application as App
+        if (b == null) asked(intent)
         setContent {
             val dark = isSystemInDarkTheme()
             val c = if (dark) Dark else Light
@@ -199,10 +206,19 @@ private fun Remote(app: App) {
     var looking by rememberSaveable { mutableStateOf(app.agent.on) } // it may go on since the app was closed
     var speaks by remember { mutableStateOf(app.store.languages) }
     var tongue by remember { mutableStateOf(app.store.tongue) }
-    val voice = remember { Voice(context.applicationContext) { said, sure, lang -> if (sure) { check = false; app.ask(said, true, lang) } else { text = said; check = true; Talk.note(app, "I am not sure I understood. Please check the text, then send it.", lang) } } }
+    val again = remember { arrayOf({}) }
+    val voice = remember { Voice(context.applicationContext) { all, sure, lang -> val said = Goodbye.unnamed(all); if (said.isBlank()) again[0]() else if (Hey.over(said)) Chime.over() else if (sure) { check = false; app.ask(said, true, lang) } else { text = said; check = true; Talk.note(app, "I am not sure I understood. Please check the text, then send it.", lang) } } }
+    again[0] = { voice.start(app.store.tags, true) }
     DisposableEffect(Unit) {
-        Talk.listen = { if (!voice.on && text.isBlank() && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) voice.start(app.store.tags, true) }
+        Talk.listen = { brief -> if (!voice.on && text.isBlank() && Hey.may(context)) voice.start(app.store.tags, true, brief) }
         onDispose { Talk.listen = null; voice.close() }
+    }
+    // “Hey Freefall”: not on the live page, where it listens anyway.
+    DisposableEffect(looking) {
+        val page: (Open?) -> Unit = { settings = false; check = false; voice.start(app.store.tags, true, false, it) }
+        if (!looking) Hey.here = page
+        Hey.look(app)
+        onDispose { if (Hey.here === page) Hey.here = null; Hey.look(app) }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { voice.cancel() }
     LaunchedEffect(voice.problem) { voice.problem?.let { Talk.note(app, it) } }
@@ -210,9 +226,20 @@ private fun Remote(app: App) {
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) voice.start(app.store.tags) else voice.problem = "Freefall may not use the microphone. Allow it in the settings of Android, or type instead." }
     fun mayNotify() { if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) notify.launch(Manifest.permission.POST_NOTIFICATIONS) }
-    fun send() { if (text.isBlank()) return; app.ask(text, false); text = ""; check = false; focus.clearFocus(); mayNotify() }
+    val assistant = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) voice.start(app.store.tags, true) else voice.problem = "Freefall may not use the microphone. Allow it in the settings of Android, or type instead." }
+    LaunchedEffect(Hey.pressed) {
+        if (Hey.pressed == 0) return@LaunchedEffect
+        Hey.pressed = 0
+        if (looking) return@LaunchedEffect // there it listens already
+        Hey.called = true
+        Talk.quiet()
+        settings = false
+        if (Hey.may(context)) voice.start(app.store.tags, true) else assistant.launch(Manifest.permission.RECORD_AUDIO)
+    }
+    fun send() { if (text.isBlank()) return; Hey.called = false; app.ask(text, false); text = ""; check = false; focus.clearFocus(); mayNotify() }
     fun talk() {
         if (voice.on) { voice.stop(); return }
+        Hey.called = false
         focus.clearFocus()
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) voice.start(app.store.tags) else microphone.launch(Manifest.permission.RECORD_AUDIO)
     }
@@ -221,7 +248,7 @@ private fun Remote(app: App) {
     val busy = here && s?.on("busy") == true
     // Answered on the PC, or too late: nobody has to say anything any more.
     val asked = question != null || asks(s)
-    LaunchedEffect(asked) { if (!asked && voice.on && voice.auto) voice.cancel() }
+    LaunchedEffect(asked) { if (!asked && voice.on && voice.auto && !Hey.called) voice.cancel() }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -278,7 +305,7 @@ private fun Remote(app: App) {
             if (voice.on) Text(voice.words.ifEmpty { if (question != null) "Listening. ${sayIt(app)}." else if (asks(s)) "Listening for your answer" else "Listening" }, Modifier.fillMaxWidth().padding(bottom = 8.dp), color = if (voice.words.isEmpty()) c.ink2 else c.ink, fontSize = 18.sp, textAlign = TextAlign.Center, maxLines = 5)
             else {
                 if (shown != null) Note(shown, Modifier.fillMaxWidth().padding(bottom = 8.dp), color = if (voice.problem != null) c.cutaway else c.hold, align = TextAlign.Center)
-                TextBar(text, { text = it }, if (asks(s)) "Your answer" else "Or type it") { send() }
+                TextBar(text, { text = it }, if (asks(s)) "Your answer" else if (Hey.on) "Say “Hey Freefall”, or type it" else "Or type it") { send() }
             }
             Spacer(Modifier.height(12.dp))
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -724,6 +751,8 @@ private fun Settings(app: App, speaks: List<String>, speak: (List<String>) -> Un
             Talk.trouble?.let { Note(it, color = c.cutaway) }
         }
         HorizontalDivider(color = c.edge)
+        HeySettings(app)
+        HorizontalDivider(color = c.edge)
         var agent by remember { mutableStateOf(app.store.agent) }
         val names = app.agent.names
         Choice("Live agent", when {
@@ -738,6 +767,37 @@ private fun Settings(app: App, speaks: List<String>, speak: (List<String>) -> Un
         OutlinedButton({ if (!sure) sure = true else { app.leave(); close() } }, shape = RoundedCornerShape(10.dp)) { Text(if (sure) "Really disconnect?" else "Disconnect this phone", color = c.cutaway) }
         Note("Freefall for Android ${BuildConfig.VERSION_NAME}")
     }
+}
+
+/** Calling it by name, and the assistant button of the phone. */
+@Composable
+private fun HeySettings(app: App) {
+    val c = LocalPaint.current
+    val context = LocalContext.current
+    var hey by remember { mutableStateOf(app.store.hey) }
+    var away by remember { mutableStateOf(app.store.heyAway) }
+    var locked by remember { mutableStateOf(app.store.heyLocked) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    // Stopped in the notification
+    LaunchedEffect(Calls.up) { away = app.store.heyAway }
+    fun set(on: Boolean) { hey = on; app.store.hey = on; Calls.look(app); Hey.look(app) }
+    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { all -> if (all[Manifest.permission.RECORD_AUDIO] == true || Hey.may(context)) set(true) else problem = "Freefall may not use the microphone. Allow it in the settings of Android." }
+    Choice("Hey Freefall", "Say the name, then what you want. The name is heard on this phone; nothing is sent for that.", hey, true) {
+        problem = null
+        if (!it) set(false) else if (Hey.may(context)) set(true)
+        else microphone.launch(if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS) else arrayOf(Manifest.permission.RECORD_AUDIO))
+    }
+    problem?.let { Note(it, color = c.cutaway) }
+    if (hey) {
+        Choice("Also when the app is closed", "The microphone stays open, and a notification shows it. This needs more battery.", away) { away = it; app.store.heyAway = it; Calls.look(app) }
+        if (away) Choice("Also when the phone is locked", "Then anyone near the phone can ask your PC for something. What is risky still needs a “do it now”.", locked) { locked = it; app.store.heyLocked = it }
+    }
+    Text("Assistant button")
+    Note("Choose Freefall as the digital assistant of this phone. Then the power button or the home button, held, opens it, and it listens at once.")
+    OutlinedButton({
+        val go = listOf(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS, android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+        if (go.none { a -> try { context.startActivity(Intent(a)); true } catch (_: ActivityNotFoundException) { false } }) problem = "Look in the settings of Android for “Digital assistant app”."
+    }, shape = RoundedCornerShape(10.dp)) { Text("Choose the assistant", color = c.ink) }
 }
 
 @Composable

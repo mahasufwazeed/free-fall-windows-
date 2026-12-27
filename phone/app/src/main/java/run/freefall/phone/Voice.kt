@@ -42,14 +42,16 @@ class Voice(private val context: Context, private val done: (text: String, sure:
 
     private var again: (() -> Unit)? = null
 
-    fun start(languages: List<String>, auto: Boolean = false) = start(languages, auto, false)
-    private fun start(languages: List<String>, auto: Boolean, second: Boolean) {
+    private var brief = false
+    /** `brief`: only a moment, for somebody who may want to go on. `open`: the microphone, since the name was heard. */
+    fun start(languages: List<String>, auto: Boolean = false, brief: Boolean = false, open: Open? = null) { this.brief = brief; start(languages, auto, brief, open, auto && !brief && Hey.called) }
+    private fun start(languages: List<String>, auto: Boolean, second: Boolean, open: Open? = null, tone: Boolean = false) {
         this.auto = auto
         // The service gives up after some five seconds. Who was asked something may want to think a little longer.
         again = if (auto && !second) ({ start(languages, true, true) }) else null
         problem = null
         words = ""
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) { if (!auto) problem = "This phone has no speech service. Install or switch on “Speech Services by Google”, or type instead."; return }
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) { if (!auto) problem = "This phone has no speech service. Install or switch on “Speech Services by Google”, or type instead."; Hey.shut(open); return }
         speech?.destroy()
         speech = null
         stopped = false
@@ -58,7 +60,12 @@ class Voice(private val context: Context, private val done: (text: String, sure:
         began = now()
         newsAt = began
         stoppedAt = 0
-        if (many && Build.VERSION.SDK_INT >= 33) (ear ?: Ear(context, told(languages)).also { ear = it }).let { it.stop(); it.start(languages, true) }
+        if (many && Build.VERSION.SDK_INT >= 33) (ear ?: Ear(context, told(languages)).also { ear = it }).let { it.stop(); it.start(languages, true, open, if (tone) ({ Chime.go() }) else null) }
+        else if (open != null) { // the service opens the microphone itself, so this one has to go first
+            Hey.shut(open)
+            Chime.go()
+            main.postDelayed({ if (on && speech == null) speech = SpeechRecognizer.createSpeechRecognizer(context).also { it.setRecognitionListener(this); it.startListening(wish(tag)) } }, Chime.MS + 80L)
+        }
         else speech = SpeechRecognizer.createSpeechRecognizer(context).also {
             it.setRecognitionListener(this)
             it.startListening(wish(tag))
@@ -92,7 +99,7 @@ class Voice(private val context: Context, private val done: (text: String, sure:
             if (stoppedAt > 0) { if (t - stoppedAt > 6000) { val had = words; cancel(); if (had.isBlank()) nothing() else done(had, false, Tongue.of(had, Tongue.code(tag))); return } }
             // The ear knows itself where a sentence ends. Only when nobody says anything it does not wait for ever.
             else if (ear?.busy == true) newsAt = t
-            else if (t - began > 60_000 || t - newsAt > (if (words.isNotEmpty()) 3500 else if (auto) 9000 else 12_000)) stop()
+            else if (t - began > 60_000 || t - newsAt > (if (words.isNotEmpty()) 3500 else if (auto && brief) 6000 else if (auto) 9000 else 12_000)) stop()
             main.postDelayed(this, 500)
         }
     }

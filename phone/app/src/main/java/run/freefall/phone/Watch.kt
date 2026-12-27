@@ -69,9 +69,10 @@ class Watch : Service() {
             began = now()
             quietSince = 0
             on = true
-            try { ContextCompat.startForegroundService(app, Intent(app, Watch::class.java)) } catch (_: IllegalStateException) { on = false }
+            // Asked by name with the app closed, Android does not always allow a second service. The one that listens for the name keeps the app awake as well.
+            try { ContextCompat.startForegroundService(app, Intent(app, Watch::class.java)) } catch (_: IllegalStateException) { on = Calls.up; if (on) look(app) }
         }
-        fun end(app: App) { on = false; app.stopService(Intent(app, Watch::class.java)); asked = ""; NotificationManagerCompat.from(app).cancel(ASKS) }
+        fun end(app: App) { on = false; app.stopService(Intent(app, Watch::class.java)); asked = ""; NotificationManagerCompat.from(app).run { cancel(ASKS); if (me == null) cancel(RUNS) } }
         /** The user looks at the app: what the notifications say is on the screen. */
         fun seen(app: App) = NotificationManagerCompat.from(app).run { cancel(ASKS); cancel(ENDED) }
 
@@ -82,11 +83,13 @@ class Watch : Service() {
         }
 
         private fun now() = android.os.SystemClock.elapsedRealtime()
-        private val again = Runnable { (me?.application as? App)?.let { look(it) } }
+        private var mine: App? = null
+        private val again = Runnable { mine?.let { look(it) } }
 
         /** The PC said something, or it went silent. */
         fun look(app: App) {
             if (!on) return
+            mine = app
             val s = app.state
             val q = s?.part("question")
             val busy = s?.on("busy") == true || q != null
@@ -127,7 +130,7 @@ class Watch : Service() {
             val asks = s?.text("asks").orEmpty()
             val title = when { gone -> "${app.pc?.name ?: "The PC"} is no longer there"; asks.isNotEmpty() -> "Freefall has a question"; else -> Tongue.say(if (t?.on("landed") == true) "Done." else "That did not work.", s?.text("lang").orEmpty()).trimEnd('.', '।') }
             val text = if (gone) t?.text("title").orEmpty() else asks.ifEmpty { s?.text("answer").orEmpty() }.ifEmpty { t?.text("problem").orEmpty() }.ifEmpty { t?.text("title").orEmpty() }
-            return base(app, "asks").setAutoCancel(true).setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text.take(600))).build()
+            return base(app, "asks").setAutoCancel(true).setSilent(Hey.called) /* it was said already, and the phone listens on */.setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text.take(600))).build()
         }
         private fun answer(app: App, what: String, id: String, yes: Boolean, n: Int): PendingIntent =
             PendingIntent.getBroadcast(app, n, Intent(app, Answer::class.java).setAction(what).putExtra("q", id).putExtra("yes", yes), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

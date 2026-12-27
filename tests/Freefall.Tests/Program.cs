@@ -17,6 +17,7 @@ if (args is ["qr", var words, var to]) return Freefall.Tests.Phones.Code(words, 
 if (args is ["relay", var number]) return Freefall.Tests.Phones.Serve(int.Parse(number));
 if (args is ["host", ..]) return Freefall.Tests.Phones.Host(args.ElementAtOrDefault(1) ?? "", args.ElementAtOrDefault(2));
 if (args is ["apps"]) { var bad = 0; Freefall.Tests.Shortcuts.Run((n, ok, got) => { if (!ok) { bad++; Console.WriteLine($"FAIL {n} (got {got})"); } }); Console.WriteLine($"apps: {bad} failed"); return bad; }
+if (args is ["talk", ..]) return Freefall.Tests.Talks.Run(args[1..]);
 if (args is ["livespeed"]) return Freefall.Tests.Live.Speed();
 if (args is ["slowline"]) return Freefall.Tests.SlowLine.Measure();
 if (args is ["windows"]) return Freefall.Tests.Pictures.Windows();
@@ -34,9 +35,9 @@ bool SameKeys(IEnumerable<string> a, IEnumerable<string> b)
 }
 bool Refuses(string line) { try { LineParser.Parse(line); return false; } catch (LineException) { return true; } }
 
-// `part logic|phone|sound|live|slow`: these do not depend on each other and can run at the same time
+// `part logic|phone|sound|clock|live|slow`: these do not depend on each other and can run at the same time
 var part = args is ["part", var one] ? one : null;
-if (part is "phone" or "live" or "slow" or "sound") return End();
+if (part is "phone" or "live" or "slow" or "sound" or "clock") return End();
 if (part is not null) args = [];
 
 // Command lines
@@ -270,6 +271,7 @@ int End()
 {
     if (part is null or "phone") Freefall.Tests.Phones.Run(Check);
     if (part is null or "sound") Freefall.Tests.Sounds.Run(Check);
+    if (part is null or "clock") Freefall.Tests.Clocks.Run(Check);
     if (part is null or "live") Freefall.Tests.Live.Run(Check);
     if (part is null or "slow") Freefall.Tests.SlowLine.Run(Check);
     try { Directory.Delete(Paths.Data, true); } catch (IOException) { }

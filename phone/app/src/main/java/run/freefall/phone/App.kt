@@ -54,7 +54,7 @@ class App : Application() {
         pc = store.pc
         Watch.channels(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-            override fun onActivityStarted(a: Activity) { if (shown++ == 0) { main.removeCallbacks(later); open(); Talk.warm(this@App); Watch.seen(this@App) } }
+            override fun onActivityStarted(a: Activity) { if (shown++ == 0) { main.removeCallbacks(later); open(); Talk.warm(this@App); Watch.seen(this@App); Calls.look(this@App); Hey.look(this@App) } }
             override fun onActivityStopped(a: Activity) { if (--shown == 0) main.postDelayed(later, 15_000) }
             override fun onActivityCreated(a: Activity, b: Bundle?) {}
             override fun onActivityResumed(a: Activity) {}
@@ -234,6 +234,7 @@ class App : Application() {
         film.end()
         joinProblem = why
         agent.end(tell = false)
+        Calls.look(this)
         Talk.drop()
         Watch.end(this)
     }

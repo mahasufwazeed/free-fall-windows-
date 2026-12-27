@@ -1,6 +1,7 @@
 #!/bin/sh
 # Makes FreefallSetup.exe. Usage: sh tools/package.sh <work folder> <output folder>
-# Needs: the .NET 11 SDK, and the Windows brain (from an installed Freefall, or set BRAIN to a folder with python\python.exe).
+# Needs: the .NET 11 SDK, the Windows brain (from an installed Freefall, or set BRAIN to a folder with python\python.exe),
+# and what hears "Hey Freefall": set HEAR to the folder that tools/hear.sh made.
 # Nothing is downloaded: the .NET runtime comes from the SDK on this PC.
 set -e
 work="${1:?work folder}"; out="${2:?output folder}"; here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -10,6 +11,8 @@ RT="${RT:-$(ls "$DOTNET/shared/Microsoft.WindowsDesktop.App" | grep '^11\.' | so
 CSC=/c/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe
 stage="$work/stage"
 [ -f "$BRAIN/python/python.exe" ] || { echo "No brain at $BRAIN"; exit 1; }
+[ -f "$HEAR/sentence.onnx" ] && [ -f "$HEAR/name-encoder.onnx" ] || { echo "Set HEAR to the folder that tools/hear.sh made"; exit 1; }
+export HEAR
 [ -n "$RT" ] || { echo "No .NET 11 desktop runtime found"; exit 1; }
 rm -rf "${work:?}/stage"; mkdir -p "$stage/runtime/host/fxr" "$stage/runtime/shared/Microsoft.NETCore.App" "$stage/runtime/shared/Microsoft.WindowsDesktop.App" "$out"
 
@@ -21,7 +24,7 @@ cp -r "$DOTNET/shared/Microsoft.NETCore.App/$RT" "$stage/runtime/shared/Microsof
 cp -r "$DOTNET/shared/Microsoft.WindowsDesktop.App/$RT" "$stage/runtime/shared/Microsoft.WindowsDesktop.App/"
 cp "$DOTNET/LICENSE.txt" "$DOTNET/ThirdPartyNotices.txt" "$stage/runtime/"
 cp -r "$BRAIN" "$stage/brain"
-cp LICENSE "$stage/LICENSE.txt"; cp README.md "$stage/README.md"
+cp LICENSE "$stage/LICENSE.txt"; cp README.md "$stage/README.md"; cp phone/app/src/main/assets/hear/NOTICES.txt "$stage/hear/NOTICES.txt"
 rm -f "$stage"/*.pdb "$stage"/*.dev.json
 
 # The same program without files inside is the uninstaller.

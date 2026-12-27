@@ -134,12 +134,7 @@ public sealed partial class AppState : Observable, ISessionHost
         Speech.Own = () => ["continue the task", "finish the task", .. Workflows.All.Select(w => string.Join(' ', Memory.Words(w.Name))).Where(n => n.Length > 1 && n.All(c => c < 128)).Select(n => "run " + n)];
         Speech.Called += t => On(() => Called(t));
         Speech.NoVoice += c => On(() => { if (_voiceless.Add(c)) { Log.Write($"voice: Windows has none for {c}"); Say(Status.Done, $"Windows has no {Tongue.Name(c)} voice yet. See Settings > Voice", 6); } });
-        Speech.Woke += () => On(() => { _ = TellNames(); if (Talking || LiveOn) return; if (!IsBusy) Say(Status.Listening, null, 6); });
-        Speech.Asked += pcm => On(() =>
-        {
-            if (Talking || LiveOn || LiveStarting) return;
-            if (pcm.Length > 0) _ = Sentence(pcm); else if (Status == Status.Listening) Say(Status.Idle, null);
-        });
+        Converse();
         _brain.Happened += e => On(() => Happened(e));
         _brain.Exited += why => On(() => { if (_session is null && Link != Link.Connecting) return; Log.Write("the brain stopped"); Lost($"The brain stopped. {why}"); });
     }
@@ -199,6 +194,8 @@ public sealed partial class AppState : Observable, ISessionHost
             if (Talking) CancelTalk();
             if (Confirming is not null) Confirming = null;
             if (LiveOn || LiveStarting) EndLive();
+            if (Ringing is not null) Hush("stop");
+            if (Assist != Assist.Off) Rest();
             _overlay.ClearDrawings(true);
             if (!was) return;
             Finish(false, "Stopped by you");
@@ -295,6 +292,7 @@ public sealed partial class AppState : Observable, ISessionHost
     {
         text = text.Trim();
         _viaPhone = _phoneSpeaks;
+        if (_viaPhone || !spoken) Rest();
         if (text.Length == 0) return;
         // “Yes” to a question changes nothing. The phone knows what it listened for.
         if (_phoneTongue is { } heard) _tongue = heard; else if (!Quick.Answers(text)) _tongue = Tongue.Of(text, _tongue);
@@ -307,7 +305,7 @@ public sealed partial class AppState : Observable, ISessionHost
     }
 
     /// Everything that needs no model: the memory, workflows, going on with a task, and clear commands.
-    bool TryHere(string text, bool spoken) => TryOwn(text, spoken) || TryDirect(text, spoken);
+    bool TryHere(string text, bool spoken) => TellsWhen(text, spoken) || TryOwn(text, spoken) || TryDirect(text, spoken);
 
     /// The model plans it. `again`: a task that was not finished, or steps the user wrote down.
     void ToModel(string text, bool spoken, bool replay, Unfinished? again = null, string? answer = null)
@@ -373,7 +371,8 @@ public sealed partial class AppState : Observable, ISessionHost
         if (Link == Link.Connected) RunQueued();
     }
 
-    public void ShowAnswer(string text) { Answer = text; if (Task is { } t) t.Answer = text; }
+    /// The written answer of a model: a card on the screen, and for the ear like everything else it says.
+    public void ShowAnswer(string text) { Answer = text; if (Task is { } t) t.Answer = text; Speak(text); }
     public void InsertAnswer() { if (Answer is { } a) _session?.Insert(a); }
     public void DismissAnswer() { Answer = null; Trouble = null; Steps.Clear(); ClearPlan(); Question = null; Task = null; if (Status is Status.Error or Status.Paused or Status.Done) Say(Status.Idle, null); }
     public void AnswerConfirm(bool yes, string by = "you")
@@ -425,6 +424,9 @@ public sealed partial class AppState : Observable, ISessionHost
         GetReady();
         if (!S.Covers(Recipients)) { NeedsConsent = true; FlyoutWanted?.Invoke(); return; }
         Speech.Stop();
+        if (Ringing is not null) Hush("the talk keys");
+        Rest();
+        if (S.VoiceLocal) Speech.Load();
         lock (_talk) _talk.SetLength(0);
         _commanding = Commandable && Speech.CanCommand;
         if (_commanding) { Speech.Begin(Confirming is not null); _naming = TellNames(); }
@@ -443,7 +445,12 @@ public sealed partial class AppState : Observable, ISessionHost
             lock (_talk) if (_talk.Length < 60 * Media.SampleRate * 2) _talk.Write(pcm);
             if (_commanding) Speech.Pcm(pcm);
         }
-        else if (_along && !LiveOn && !LiveStarting) { if (!Speech.Speaking) { if (_answering) Speech.Answer(pcm); Speech.Hands(pcm); } }
+        else if (_along && !LiveOn && !LiveStarting)
+        {
+            var own = _tones.Speaking || (Speech.Speaking && _assist != Assist.Listening);
+            if (!own && _answering && _assist != Assist.Listening) Speech.Answer(pcm);
+            if (!own || !_saysName) Speech.Hands(pcm, own);
+        }
         else if (LiveOn && _call is null && (S.Headphones || !_player.Speaking)) { _session?.Audio(pcm); if (_answering) Speech.Answer(pcm); } // half duplex, so it does not hear itself
         On(() => Level = level);
     }
@@ -630,7 +637,7 @@ public sealed partial class AppState : Observable, ISessionHost
         else if (landed) Say(Status.Done, Mode == Mode.DryRun ? "Planned. Nothing was clicked" : null, 2.5);
         else if (Status != Status.Paused) Say(Status.Error, Fit(problem ?? "That did not work"), 5);
         EndRun(t, landed, problem);
-        if (_toRead && Question is null) AnswerWanted?.Invoke();
+        if (_toRead && Question is null && !(_called && Answer is { Length: < 260 })) AnswerWanted?.Invoke(); // a short one is on the card
         _toRead = false;
     }
     /// The task ended with words the user waits for.
@@ -641,8 +648,10 @@ public sealed partial class AppState : Observable, ISessionHost
         text = T(text); // “Done” of a small model
         Answer = Answer is { Length: > 0 } a && Task is { Ended: null } ? $"{a}\n\n{text}" : text;
         if (Task is { } t) { t.Answer = Answer; if (t.Ended is not null) History.Save(); }
-        if (S.SpeakReplies && !LiveOn) SayAloud(text);
+        Speak(text);
     });
+    /// An answer in words: read out when it was called out, or when the user wants that always.
+    void Speak(string text) { if (_called) Respond(text, true); else if (S.SpeakReplies && !LiveOn) SayAloud(text); }
 
     void ISessionHost.Problem(string code, string message, bool fallback) => On(() =>
     {
@@ -665,6 +674,7 @@ public sealed partial class AppState : Observable, ISessionHost
         Log.Write($"question{(id.StartsWith(Session.Own) ? "" : " of the brain")}: {(q.Ask.StartsWith("Type ") ? q.Kept : q.Ask.TrimEnd('?'))}{((why ?? q.Why) is { Length: > 0 } w ? $" ({w})" : "")}");
         Say(Status.Waiting, null);
         Confirming = new(id, T(q.Ask), T(why ?? q.Why), wait, DateTime.UtcNow) { HandsOnly = Risk.HandsOnly($"{summary} {why ?? q.Why}") };
+        AskAloud(Confirming);
     });
 
     string _yesTo = "";
@@ -756,6 +766,7 @@ public sealed partial class AppState : Observable, ISessionHost
         _until = seconds > 0 ? DateTime.UtcNow.AddSeconds(seconds) : null;
         Status = s;
         Pill = pill is null ? null : T(pill);
+        Echo(s, pill);
     }
 
     static string Clock(double s) => $"{(int)s / 60}:{(int)s % 60:00}";
@@ -766,6 +777,8 @@ public sealed partial class AppState : Observable, ISessionHost
         if (_until is { } u && DateTime.UtcNow > u) { _until = null; if (!IsBusy && !Talking) { Status = Status.Idle; Pill = null; } }
         if (Task is { Ended: null } t) Elapsed = Clock(t.Seconds);
         Timed();
+        LookAtClock();
+        LookAfterTalk();
         LookAfterCall();
         LookAfterLocks();
         TellPhones();
@@ -809,6 +822,7 @@ public sealed partial class AppState : Observable, ISessionHost
         _session?.Dispose();
         _mic.Dispose();
         _player.Dispose();
+        _tones.Dispose();
         Speech.Dispose();
         _brain.Dispose();
         Hooks?.Dispose();

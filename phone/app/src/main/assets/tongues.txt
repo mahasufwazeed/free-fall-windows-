@@ -386,3 +386,17 @@ de So spreche ich mit dir.
 it Ecco come ti parlo.
 pt É assim que eu falo com você.
 ar هكذا أتحدث إليك.
+= Please unlock the phone first.
+ta முதலில் போனை அன்லாக் செய்யுங்கள்.
+hi पहले फ़ोन अनलॉक कीजिए।
+te ముందు ఫోన్‌ను అన్‌లాక్ చేయండి.
+ml ആദ്യം ഫോൺ അൺലോക്ക് ചെയ്യൂ.
+kn ಮೊದಲು ಫೋನ್ ಅನ್‌ಲಾಕ್ ಮಾಡಿ.
+bn আগে ফোনটি আনলক করুন।
+mr आधी फोन अनलॉक करा.
+es Primero desbloquea el teléfono.
+fr Déverrouillez d'abord le téléphone.
+de Bitte entsperre zuerst das Handy.
+it Prima sblocca il telefono.
+pt Primeiro desbloqueie o telefone.
+ar افتح قفل الهاتف أولاً.

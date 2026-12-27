@@ -146,7 +146,7 @@ static class Phones
     /// what a PC would say: a task with steps, a question before "delete", an answer. "Remove this phone" does that.
     public static int Host(string relays, string? picture)
     {
-        var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "0.11.0", ["live"] = true, ["mode"] = "Drive", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
+        var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "0.12.0", ["live"] = true, ["mode"] = "Drive", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
         var gate = new Lock();
         var askedAt = 0L;
         string Now() { lock (gate) { if (state["question"] is JsonObject q) q["left"] = Math.Max(0, 60 - (int)((Environment.TickCount64 - askedAt) / 1000)); return Said(state).ToJsonString(); } }

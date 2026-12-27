@@ -104,11 +104,12 @@ public sealed partial class AppState
             History.Add(t);
             Changed(nameof(Recent));
             Caption = T(wrong ?? said);
+            if (_called && all is [{ Tells: true }] && wrong is null) Respond(T(said), true); else if (_called && IsBusy) Respond(T(wrong ?? said), wrong is not null);
             if (!IsBusy) Say(wrong is null ? Status.Done : Status.Error, Fit(wrong ?? said), 2.5);
             return (wrong, said);
         }
         if (!ReferenceEquals(Task, t) || t.Ended is not null) return (wrong, said);
-        if (all is [{ What: Do.Battery or Do.Time or Do.Date or Do.Network }] && wrong is null) { Answer = T(said); if (S.SpeakReplies) SayAloud(Answer); }
+        if (all is [{ Tells: true }] && wrong is null) { Answer = T(said); Speak(Answer); }
         Trouble = wrong;
         Finish(wrong is null, wrong);
         if (wrong is null) Say(Status.Done, Fit(said), 2.5);
@@ -133,7 +134,7 @@ public sealed partial class AppState
                 if (q.Asks && !q.Now && !await AskDirect(q, step)) throw new LineException("bad_command: " + Executor.NotAllowed);
                 if (!beside && (!ReferenceEquals(Task, t) || t.Ended is not null)) return (Went.Gone, "");
                 var h = _session?.Worked() ?? WindowList.Front()?.Hwnd ?? 0;
-                var done = q.What == Do.Guard ? Guarded(q, phone) : q.System ? await System.Threading.Tasks.Task.Run(() => SystemControl.Run(q, h)) : q.What == Do.CloseApp ? await System.Threading.Tasks.Task.Run(() => SystemControl.CloseApp(q.Text))
+                var done = q.What == Do.Guard ? Guarded(q, phone) : q.Clocked ? Clocked(q) : q.System ? await System.Threading.Tasks.Task.Run(() => SystemControl.Run(q, h)) : q.What == Do.CloseApp ? await System.Threading.Tasks.Task.Run(() => SystemControl.CloseApp(q.Text))
                     : _session is { Open: true } s ? await s.Direct(q, first) : throw new LineException("no_target_app");
                 if (done is null) return (Went.Model, "");
                 said = done;
@@ -160,6 +161,7 @@ public sealed partial class AppState
         Log.Write($"question: {q.Said}");
         Say(Status.Waiting, null);
         Confirming = new(id, T($"{q.Said}?"), "", Patience(60), DateTime.UtcNow);
+        AskAloud(Confirming);
         while (!answer.Task.IsCompleted && Confirming?.Id == id) await System.Threading.Tasks.Task.Delay(25);
         return answer.Task.IsCompleted && answer.Task.Result;
     }
@@ -190,13 +192,13 @@ public sealed partial class AppState
         if (mine == _talkNumber) Speech.OnScreen(names);
     }
 
-    /// The microphone is open and waits for "Freefall".
+    /// The microphone is open and waits for "Hey Freefall".
     public bool HearsName => _along;
 
     /// Gets the recogniser ready, and the microphone too when the user wants to talk without touching a key.
     async void ListenAlong()
     {
-        if (!S.Onboarded || !Commandable || !SpeechHelper.Available || _locks.Input) { if (_along) { _along = false; if (!Talking && !LiveOn && !LiveStarting) CloseMic(); Speech.HandsFree(false); Changed(nameof(HearsName)); } return; }
+        if (!S.Onboarded || !Commandable || !SpeechHelper.Available || _locks.Input) { if (_along) { _along = false; Rest(); if (!Talking && !LiveOn && !LiveStarting) CloseMic(); Speech.HandsFree(false); Changed(nameof(HearsName)); } return; }
         try
         {
             await System.Threading.Tasks.Task.Run(Speech.Ready);
@@ -204,7 +206,8 @@ public sealed partial class AppState
             Speech.HandsFree(on);
             if (on == _along) return;
             _along = on;
-            Log.Write($"hands free: {(on ? "listening for “Freefall” on this PC" : "off")}");
+            if (!on) Rest();
+            Log.Write($"hands free: {(on ? "listening for “Hey Freefall” on this PC" : "off")}");
             if (on) _mic.Open(S.Microphone); else if (!Talking && !LiveOn && !LiveStarting) CloseMic();
             Changed(nameof(HearsName));
         }
@@ -225,13 +228,15 @@ public sealed partial class AppState
         {
             if (!_answering || (DateTime.UtcNow - c.At).TotalSeconds < 0.5) return;
             Caption = $"“{text}”";
+            if (_called) Said(text);
             AnswerConfirm(text.StartsWith("yes") || text is "do it now" or "go ahead", "you, by voice");
             return;
         }
         if (Talking || LiveOn || LiveStarting) return;
-        Caption = $"“{text}”";
-        if (!TryHere(text, true)) Say(Status.Idle, "I heard you, but not what to do", 2.5);
+        if (Ringing is not null && Quieting(text)) { Hush("you, by voice"); return; }
+        Said(text);
+        if (!Here(text)) Say(Status.Idle, "I heard you, but not what to do", 2.5);
     }
-    void SayAloud(string text) { if (_locks.Display) return; try { // what nobody may read there, nobody may hear there
+    void SayAloud(string text) { if (_locks.Display) return; _saysName = text.Contains("freefall", StringComparison.OrdinalIgnoreCase) || text.Contains("free fall", StringComparison.OrdinalIgnoreCase); try { // what nobody may read there, nobody may hear there
         Speech.Say(text, S.Voice, S.VoiceRate, Tongue.Tag(Tongue.Of(text, _tongue))); } catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception) { Log.Write($"voice: {e.Message}"); } }
 }

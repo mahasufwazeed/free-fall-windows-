@@ -18,8 +18,8 @@ android {
         applicationId = "run.freefall.phone"
         minSdk = 26
         targetSdk = 37
-        versionCode = 6
-        versionName = "1.5.0"
+        versionCode = 7
+        versionName = "1.6.0"
         // Every phone since Android 8, and the emulator.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
@@ -69,6 +69,8 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.6.0")
     implementation("androidx.camera:camera-view:1.6.0")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    // Hears “Hey Freefall” on the phone itself. tools/hear.sh puts it there, with its model.
+    implementation(files("libs/sherpa-onnx.aar"))
     // The scanner itself asks for older ones.
     constraints {
         implementation("androidx.fragment:fragment:1.8.9")

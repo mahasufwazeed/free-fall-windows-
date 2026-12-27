@@ -33,7 +33,7 @@ object Talk {
     var trouble by mutableStateOf<String?>(null)
         private set
     /** Opens the microphone for an answer. Set while the page with the microphone is on the screen. */
-    var listen: (() -> Unit)? = null
+    var listen: ((brief: Boolean) -> Unit)? = null
     /** The last thing that was said, and when it ended. */
     var last = ""
         private set
@@ -62,13 +62,13 @@ object Talk {
     private fun tick(app: App) { main.removeCallbacksAndMessages(TICK); if (replies.open) main.postAtTime({ look(app) }, TICK, SystemClock.uptimeMillis() + 350) }
     fun look(app: App) {
         if (app.line == Link.Line.Here && !hearing) replies.look(app.state, app.sending == null, SystemClock.elapsedRealtime())?.let {
-            if (may(app)) say(app, it.words, it.kind, it.listen && replies.spoken && app.store.listens, app.state?.text("lang").orEmpty().ifEmpty { "en" })
+            if (may(app)) say(app, it.words, it.kind, (it.listen || (Hey.called && it.kind == Replies.Kind.Result)) && replies.spoken && app.store.listens, app.state?.text("lang").orEmpty().ifEmpty { "en" })
         }
         tick(app)
     }
 
     /** In a pocket only with headphones, unless the user wants it anyway: not everybody around should hear it. */
-    private fun may(app: App) = app.store.talk && (replies.spoken || app.store.talkTyped) && (app.visible || app.store.talkAway || headphones(app))
+    private fun may(app: App) = app.store.talk && (replies.spoken || app.store.talkTyped) && (app.visible || app.store.talkAway || Hey.called || headphones(app))
     private fun headphones(app: App) = app.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
         it.type in listOf(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_HEARING_AID)
     }
@@ -97,7 +97,8 @@ object Talk {
             val id = "f${++count}"
             now = id
             this.kind = kind
-            after = if (listens) ({ if (app.visible) listen?.invoke() }) else null
+            val brief = kind == Replies.Kind.Result
+            after = if (listens) ({ if (app.visible) listen?.invoke(brief) else Hey.follow(app, brief) }) else null
             if (focus == null) focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(HOW).build().also { sound.requestAudioFocus(it) }
             speaking = true
             last = words

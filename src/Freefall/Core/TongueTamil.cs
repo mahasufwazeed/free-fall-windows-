@@ -14,6 +14,22 @@ public static partial class Tongue
         Paused|இடைநிறுத்தம்
         Needs a look|கவனிக்க வேண்டும்
         Done|முடிந்தது
+        Set an alarm|அலாரம் வை
+        Set a reminder|ஞாபகப்படுத்து
+        Look at the timers and reminders|டைமர்களைப் பார்
+        Cancel the timer|டைமரை ரத்து செய்
+        Cancel the alarm|அலாரத்தை ரத்து செய்
+        Cancel the reminder|ஞாபகத்தை ரத்து செய்
+        Work it out|கணக்குப் போடு
+        When should I remind you?|எப்போது ஞாபகப்படுத்த வேண்டும்?
+        No timers and no reminders|டைமரும் இல்லை, ஞாபகமும் இல்லை
+        Nothing is ringing|எதுவும் ஒலிக்கவில்லை
+        Something is due. Unlock the display to see it|ஒரு ஞாபகம் இருக்கிறது. பார்க்க டிஸ்ப்ளேவைத் திறக்கவும்
+        I did not get that. Please say it again|புரியவில்லை. மறுபடியும் சொல்லுங்கள்
+        Please click for this one|இதற்குக் கிளிக் செய்யவும்
+        The rest is on the screen|மீதி திரையில் இருக்கிறது
+        Say “do it now” or “no”|“இப்பவே பண்ணு” அல்லது “வேண்டாம்” என்று சொல்லுங்கள்
+        Please look at the panel. I need your permission first|பேனலைப் பாருங்கள். முதலில் உங்கள் அனுமதி வேண்டும்
         Starting|தொடங்குகிறது
         Not connected|இணைப்பு இல்லை
         Ready|தயார்
@@ -238,7 +254,30 @@ public static partial class Tongue
         It still did not work after (\d+) other tries|வேறு $1 வழிகளில் முயன்றும் வேலை செய்யவில்லை
         Windows has no (.+) voice yet. See Settings > Voice|விண்டோஸில் இன்னும் தமிழ்க் குரல் இல்லை. Settings > Voice பாருங்கள்
         Missed at (.+)|$1 மணிக்கு நடக்கவில்லை
+        Set a timer for (.+)|டைமர் வை: $1
+        Timer set: (.+)|டைமர் வைத்துவிட்டேன்: $1
+        Alarm set for (.+)|அலாரம் வைத்துவிட்டேன்: $1
+        I will remind you ([^:]+(?::\d\d)?(?: [ap]m| [AP]M)?): (.+)|$1 ஞாபகப்படுத்துகிறேன்: $2
+        Reminder: (.+)|ஞாபகம்: $1
+        Again in (.+)|$1 கழித்து மறுபடியும்
+        It is (\d.*)|மணி $1
+        Timer: (.+) (?:is|are) over|டைமர்: $1 முடிந்தது
+        ([^:]+): (.+) (?:is|are) over|$1: $2 முடிந்தது
+        There is no (?:\S+ )?(?:timer|alarm|reminder)|அப்படி எதுவும் இல்லை
+        There are (\d+)\. Say .+|$1 இருக்கின்றன. எது என்று சொல்லுங்கள்
+        Cancelled: (\d+) (?:timers|alarms|reminders)|$1 ரத்து செய்யப்பட்டன
+        Cancelled: (.+)|ரத்து செய்யப்பட்டது: $1
+        Missed (.+)|தவறவிட்டது: $1
+        (.+) left|இன்னும் $1
+        ((?:today|tomorrow|on \S+(?: \S+)?) at .+)|$1
         """.Split('\n').Select(l => l.Trim()).Select(l => (l, i: l.LastIndexOf('|'))).Select(x => (new Regex($"^{x.l[..x.i]}$", RegexOptions.CultureInvariant), x.l[(x.i + 1)..])).ToArray();
+
+    /// The lengths and days inside such a sentence.
+    static string Lasting(string t)
+    {
+        foreach (var (en, ta) in new[] { (@"(\d+) hours?\b", "$1 மணி நேரம்"), (@"(\d+) minutes?\b", "$1 நிமிடம்"), (@"(\d+) seconds?\b", "$1 விநாடி"), (@"\btoday at (\S+(?: [AP]M)?)", "இன்று $1 மணிக்கு"), (@"\btomorrow at (\S+(?: [AP]M)?)", "நாளை $1 மணிக்கு") }) t = Regex.Replace(t, en, ta, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+        return t;
+    }
 
     static string? InTamil(string t)
     {
@@ -247,7 +286,8 @@ public static partial class Tongue
         if (t.Length > 0 && char.IsLower(t[0]) && Tamils.TryGetValue(char.ToUpperInvariant(t[0]) + t[1..], out known)) return known;
         if (t.StartsWith("Today is ") && DateTime.TryParseExact(t[9..], "dddd d MMMM yyyy", CultureInfo.GetCultureInfo("en-GB"), DateTimeStyles.None, out var d))
             return $"இன்று {d.ToString("dddd, d MMMM yyyy", CultureInfo.GetCultureInfo("ta-IN"))}";
-        foreach (var (rx, to) in Patterns) if (rx.Match(t) is { Success: true } m) return m.Result(to);
+        if (t.Contains('\n') && t.Split('\n') is var lines && lines.Select(InTamil).ToArray() is var each && each.All(x => x is not null)) return string.Join("\n", each);
+        foreach (var (rx, to) in Patterns) if (rx.Match(t) is { Success: true } m) return Lasting(m.Result(to));
         return null;
     }
 }

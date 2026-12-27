@@ -158,11 +158,14 @@ public sealed class VoicePlayer : IDisposable
     DateTime _until = DateTime.MinValue;
     public bool Speaking => DateTime.UtcNow < _until;
 
+    /// `FREEFALL_SILENT=1`: tests make no sound.
+    static readonly bool Mute = Environment.GetEnvironmentVariable("FREEFALL_SILENT") == "1";
     public void Play(ReadOnlySpan<byte> pcm)
     {
         if (pcm.Length < 2) return;
         lock (_gate)
         {
+            if (Mute) { _until = (Speaking ? _until : DateTime.UtcNow).AddSeconds(pcm.Length / 2.0 / Media.SampleRate); return; }
             if (_h == 0)
             {
                 var f = WinMm.Pcm(Media.SampleRate);

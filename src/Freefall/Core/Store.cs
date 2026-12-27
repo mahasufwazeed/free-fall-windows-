@@ -82,6 +82,10 @@ public sealed class Settings
     public bool FastCommands { get; set; } = true;
     /// Listens all the time for "Freefall, ..." on this PC.
     public bool HandsFree { get; set; }
+    /// Hands free: a soft tone when it listens, the answer out loud, and then a moment to go on without the name.
+    public bool CallSound { get; set; } = true;
+    public bool CallAloud { get; set; } = true;
+    public bool CallFollow { get; set; } = true;
     /// Off: Enter in a text field may send without a question, when nothing else about it is risky.
     public bool AskBeforeEnter { get; set; } = true;
     /// Whole sentences. "windows": recognised by Windows on this PC. "google" or "cloud" (OpenAI): through the brain.

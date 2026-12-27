@@ -17,9 +17,12 @@ public sealed class SpeechHelper : IDisposable
     public event Action<string>? NoVoice;
     /// Hands free: a command after "Freefall", or the sound of a request in the user's own words.
     public event Action<string>? Called;
-    public event Action<byte[]>? Asked;
-    /// It heard its name and listens to what follows.
-    public event Action? Woke;
+    /// The words, how sure they are (0 to 1), and the sound. No sound: nobody said anything. No words: only the sound is known.
+    public event Action<string, double, byte[]>? Asked;
+    /// It heard its name and listens to what follows. Waiting: the name was said alone, and now there is silence.
+    public event Action? Woke, Waiting;
+    /// What was understood so far, while the user talks, and the same at the first pause.
+    public event Action<string>? Words, Paused;
     static string Exe => Path.Combine(AppContext.BaseDirectory, "FreefallSpeech.exe");
     public static bool Available => File.Exists(Exe);
 
@@ -54,8 +57,12 @@ public sealed class SpeechHelper : IDisposable
                 case "said": _quiet = Environment.TickCount64 + 300; Finished?.Invoke(); break;
                 case "command": _command?.TrySetResult(e); break;
                 case "called": Called?.Invoke(e.Str("text")); break;
-                case "asked": Asked?.Invoke(Convert.FromBase64String(e.Str("pcm"))); break;
+                case "asked": Asked?.Invoke(e.Str("text").Trim(), e.Num("confidence") ?? 0, Convert.FromBase64String(e.Str("pcm"))); break;
                 case "wake": Woke?.Invoke(); break;
+                case "waiting": Waiting?.Invoke(); break;
+                case "words": Words?.Invoke(e.Str("text")); break;
+                case "pause": Paused?.Invoke(e.Str("text")); break;
+                case "names": Log.Write(e.TryGetProperty("own", out var own) && own.ValueKind == JsonValueKind.True ? "hands free: “Hey Freefall” is heard by its own model" : "hands free: only the recogniser of Windows is there"); break;
                 case "ready": _learnt?.TrySetResult(); break;
                 default: Log.Write($"speech: {e.Str("error")}"); break;
             }
@@ -111,7 +118,13 @@ public sealed class SpeechHelper : IDisposable
     /// While a question waits: "do it now" or "no", without a key held down.
     public void Answers(bool on) { if (on || _p is { HasExited: false }) Quietly($"answer {(on ? "on" : "off")}"); }
     public void Answer(byte[] pcm) => Quietly($"apcm {Convert.ToBase64String(pcm)}");
-    public void Hands(byte[] pcm) => Quietly($"hpcm {Convert.ToBase64String(pcm)}");
+    /// `own`: Freefall's own voice or tone is in it, so only "Hey Freefall" counts.
+    public void Hands(byte[] pcm, bool own = false) => Quietly($"{(own ? "npcm" : "hpcm")} {Convert.ToBase64String(pcm)}");
+    /// Listens on without the name, for this long, and no longer.
+    public void Follow(int seconds) { if (_hands) Quietly($"follow {seconds}"); }
+    public void Enough() { if (_hands && _p is { HasExited: false }) Quietly("enough"); }
+    /// The model for whole sentences takes a second to load, so it begins when the user begins to talk.
+    public void Load() => Quietly("load");
     void Quietly(string line) { try { Send(line); } catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception) { Log.Write($"speech: {e.Message}"); } }
 
     /// What was said, recognised on this PC, and how sure that is (0 to 1). Empty when nothing was understood.
@@ -143,9 +156,11 @@ public sealed class SpeechHelper : IDisposable
     {
         if (text.Trim().Length == 0) return;
         _quiet = Environment.TickCount64 + 120_000;
+        LastSaid = text;
         Send($"say {(int)Math.Round((rate - 0.5) * 12)} {(voice.Length == 0 ? "-" : B64(voice))} {B64(text.Length > 1500 ? text[..1500] : text)} {tongue}");
     }
     long _quiet;
+    public string LastSaid { get; private set; } = "";
     /// Its own voice is in the room: what the microphone hears now is not the user.
     public bool Speaking => Environment.TickCount64 < Volatile.Read(ref _quiet);
     public void Stop() { _quiet = Math.Min(_quiet, Environment.TickCount64 + 300); if (_p is { HasExited: false }) try { Send("stop"); } catch (IOException) { } }

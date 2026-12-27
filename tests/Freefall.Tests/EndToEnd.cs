@@ -29,9 +29,11 @@ sealed class FixtureApp : IDisposable
         File.Delete(_log); File.Delete(_layout);
         // A copy of this program's starter under the target's own name, so it counts as a separate app.
         var exe = Path.Combine(AppContext.BaseDirectory, id + ".exe");
-        File.Copy(Environment.ProcessPath!, exe, true);
+        // Only when it is another one: Windows looks through every new program before its first start, and that takes a while.
+        if (!File.Exists(exe) || new FileInfo(exe).Length != new FileInfo(Environment.ProcessPath!).Length || File.GetLastWriteTimeUtc(exe) != File.GetLastWriteTimeUtc(Environment.ProcessPath!)) File.Copy(Environment.ProcessPath!, exe, true);
         _p = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false }.With(kind.Length > 0 ? ["lists", kind, title, $"{x}", $"{y}", _log, _layout] : ["fixture", title, $"{x}", $"{y}", _log, _layout]))!;
-        for (var i = 0; i < 100 && !File.Exists(_layout); i++) Thread.Sleep(50);
+        for (var i = 0; i < 1200 && !File.Exists(_layout); i++) Thread.Sleep(50);
+        if (!File.Exists(_layout)) { _p.Kill(); throw new InvalidOperationException("the test window did not open within a minute"); }
         Thread.Sleep(80);
         _at = File.ReadAllLines(_layout).Select(l => l.Split(' ')).ToDictionary(l => l[0], l => l.Skip(1).Select(double.Parse).ToArray());
         _p.Refresh();
@@ -355,6 +357,7 @@ static class EndToEnd
         i.Environment["FREEFALL_VAULT"] = Vault; // never the user's own keys
         i.Environment["FREEFALL_MICROPHONE"] = Clip; // nobody is recorded: silence, or a recording this test puts there
         i.Environment["FREEFALL_POWER"] = "pretend"; // never locks or shuts down this PC
+        i.Environment["FREEFALL_SILENT"] = "1"; // no voice and no tone comes out of this PC
         i.Environment["FREEFALL_LOCK"] = "polite"; // a real hand at this PC ends its display, keyboard and mouse lock at once
         i.Environment["FREEFALL_SCREENSHOTS"] = Path.Combine(_work, "shots");
         i.Environment["FREEFALL_GEMINI_BASE_URL"] = $"http://localhost:{LiveServer.Port}/v1beta";
@@ -449,7 +452,7 @@ static class EndToEnd
             var k = 1366 / d.Bounds.W;
             string At(string name, double dx = 0.5, double dy = 0.5) { var r = fx.Rect(name); return $"{Math.Round((r.X + r.W * dx - d.Bounds.X) * k)} {Math.Round((r.Y + r.H * dy - d.Bounds.Y) * k)}"; }
             object Settings(string mode, bool drive = false, bool priv = false, bool seen = true) => new { Onboarded = true, OpenKeys = "Ctrl+Alt+Shift+F11", TalkKeys = "Ctrl+Alt+Shift+F12", Mode = mode, DriveAllowed = drive, Provider = "Local", Models = new Dictionary<string, string> { ["Local"] = "scripted" }, ModelSeesFreefall = seen, Accepted = Array.Empty<string>(), PrivateMode = priv, PrivateApp = priv ? "Freefall-fixture" : "", Countdown = 6, ShowBuddy = true };
-            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("phone", Phone), ("watch", Watch), ("call", Calling), ("locks", Locked), ("android", Android), ("real", Real), ("reallong", RealLong) };
+            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("hey", Hey), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("phone", Phone), ("watch", Watch), ("call", Calling), ("locks", Locked), ("android", Android), ("real", Real), ("reallong", RealLong) };
             foreach (var (name, go) in suites) if (only.Length == 0 ? name is not ("real" or "android") : only.Split(',').Contains(name)) { Console.WriteLine($"{name}  ({clock.Elapsed.TotalSeconds:0} s)"); go(); }
 
             void Background()
@@ -838,7 +841,7 @@ static class EndToEnd
             // Clear commands, typed and spoken, are done by the app itself. The "model" must never hear of them.
             void Direct()
             {
-                string[] phrases = ["press send", "click save", "do it now", "click delete account", "click delete account do it now", "what time is it", "volume up", "summarise this page for me and write it down", "freefall, click save", "no", "maximise this window", "shut down the computer", "freefall, what is the weather like in the north"];
+                string[] phrases = ["press send", "click save", "do it now", "click delete account", "click delete account do it now", "what time is it", "volume up", "summarise this page for me and write it down", "hey freefall, click save", "no", "maximise this window", "shut down the computer", "hey freefall, what is the weather like in the north"];
                 Record(phrases);
                 int Asked() { lock (_model.Requests) return _model.Requests.Count; }
                 TaskRecord? Typed(string text, double seconds = 6) => Do(fx.Window, "answer \"the model was asked\"\ndone \"model\"\n", seconds, text);
@@ -988,16 +991,16 @@ static class EndToEnd
                     Thread.Sleep(1200);
                     Check("hands free: nothing happens without “Freefall”", !fx.Saw("click") && Asked() == 0, string.Join(" / ", fx.New) + LogTail(4));
                     var h = Stopwatch.StartNew();
-                    Aloud("freefall, click save");
+                    Aloud("hey freefall, click save");
                     var heard = Until(() => fx.Saw("click save"), 4);
-                    Check("hands free: “Freefall, click save”", heard, LogTail(5));
+                    Check("hands free: “Hey Freefall, click save”", heard, LogTail(5));
                     Thread.Sleep(400);
                     fx.Mark();
                     Do(fx.Window, "done \"model\"\n", 1, "click delete account");
                     if (Question("Do it now")) { Thread.Sleep(600); Aloud("do it now"); }
                     Check("hands free: “do it now” answers a question", Until(() => fx.Saw("click delete"), 4), LogTail(6));
                     Thread.Sleep(500);
-                    Aloud("freefall, what is the weather like in the north");
+                    Aloud("hey freefall, what is the weather like in the north");
                     Check("hands free: a whole request reaches the model or is shown first", Until(() => Asked() > 0 || Texts("Freefall").Count > 0 || LogTail(6).Contains("heard"), 9), LogTail(6));
 
                     // While Live listens
@@ -1026,6 +1029,75 @@ static class EndToEnd
                     File.Delete(Clip);
                 }
                 if (times.Count > 0) Console.WriteLine($"       from letting go of the keys to the effect: {string.Join(", ", times.Select(x => $"{x:0} ms"))}");
+            }
+
+            /// A conversation without keys, as it looks.
+            void Hey()
+            {
+                Record("hey freefall, click save", "hey freefall", "hey freefall, click delete account", "do it now", "hey freefall, what is this window for", "click save", "thank you", "hey freefall, set a timer for five seconds", "stop");
+                int Asked() { lock (_model.Requests) return _model.Requests.Count; }
+                const string card = "Freefall listens";
+                bool Shows(string text, double seconds = 4) => Until(() => Win(card) is not null && Texts(card).Any(t => t.Contains(text, StringComparison.OrdinalIgnoreCase)), seconds);
+                bool Gone(double seconds = 12) => Until(() => Win(card) is null, seconds);
+                string Now() => $"card: {(Win(card) is null ? "none" : string.Join(" | ", Texts(card)))} {LogTail(6)}";
+                var hands = JsonSerializer.SerializeToNode(Settings("Background"))!;
+                hands["HandsFree"] = true;
+                StartApp(hands);
+                var load = Stopwatch.StartNew();
+                Check("its own model listens", Until(() => LogTail(50).Contains("own model"), 45), LogTail(8));
+                Console.WriteLine($"       after {load.Elapsed.TotalSeconds:0.0} s");
+                Thread.Sleep(800);
+                try
+                {
+                    Front(fx.Window);
+                    var front = Win32.GetForegroundWindow();
+                    fx.Mark();
+                    Aloud("hey freefall, click save");
+                    Check("the name and a command in one go", Until(() => fx.Saw("click save"), 4), Now());
+                    Check("the card goes away by itself", Gone(6), Now());
+                    Aloud("hey freefall");
+                    Check("the name alone: the card says that it listens", Shows("I am listening", 3), Now());
+                    Check("the window in front stays in front", Win32.GetForegroundWindow() == front, Now());
+                    Press(0x1B);
+                    Check("Esc ends it", Gone(3), Now());
+                    Thread.Sleep(500);
+
+                    fx.Mark();
+                    Aloud("hey freefall, click delete account");
+                    Check("what is risky asks first", Question2("Do it now", 6) && !fx.Saw("click delete"), Now());
+                    Check("the card makes room for the question", Gone(2), Now());
+                    Thread.Sleep(2500);
+                    Aloud("do it now");
+                    Check("“do it now” is enough", Until(() => fx.Saw("click delete"), 6), Now());
+                    Gone();
+                    Thread.Sleep(500);
+
+                    var n = Tasks().Count;
+                    _model.Play("answer \"It is a small form\"\ndone \"Explained\"\n");
+                    Aloud("hey freefall, what is this window for");
+                    Check("a question goes to the model", Until(() => Asked() > 0, 8), Now());
+                    Check("its answer is on the card", Shows("small form", 12), Now());
+                    Check("then it listens on", Shows("still listening", 12), Now());
+                    fx.Mark();
+                    Aloud("click save");
+                    Check("without the name", Until(() => fx.Saw("click save"), 5), Now());
+                    Gone();
+                    Thread.Sleep(500);
+                    _model.Play("done \"There are four buttons\"\n");
+                    Aloud("hey freefall, what is this window for");
+                    Check("an answer that comes only with the end is on the card, too", Shows("four buttons", 12), Now());
+                    Gone(20);
+                    Thread.Sleep(500);
+
+                    Aloud("hey freefall, set a timer for five seconds");
+                    Check("a timer", Shows("5 seconds", 5), Now());
+                    Check("rings", Shows("over", 12), Now());
+                    Thread.Sleep(2200);
+                    Aloud("stop");
+                    Check("until “stop”", Gone(6), Now());
+                }
+                finally { File.Delete(Clip); }
+                bool Question2(string part, double seconds) => Until(() => Part("Freefall asks", part) is not null, seconds);
             }
 
             /// Long sentences written down by Google.

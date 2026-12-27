@@ -147,7 +147,7 @@ public sealed class Buddy : FloatingWindow
         IsHitTestVisible = false;
         _poll = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
         _poll.Tick += (_, _) => Poll();
-        app.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(AppState.Status) or nameof(AppState.Pill) or nameof(AppState.LiveOn) or nameof(AppState.Confirming) or nameof(AppState.Locks)) Refresh(); if (e.PropertyName == nameof(AppState.Level)) _drop.Level = app.Level; };
+        app.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(AppState.Status) or nameof(AppState.Pill) or nameof(AppState.LiveOn) or nameof(AppState.Confirming) or nameof(AppState.Locks) or nameof(AppState.Assist)) Refresh(); if (e.PropertyName == nameof(AppState.Level)) _drop.Level = app.Level; };
         app.SettingsChanged += Refresh;
     }
 
@@ -172,7 +172,7 @@ public sealed class Buddy : FloatingWindow
         _dot.Fill = Theme.Brush(StatusLook.BrushOf(_app.Status, _app.Link));
         _text.Text = _app.Pill ?? _app.StatusText;
         // The question itself is in its own window, with buttons.
-        _pill.Visibility = _app.ShowPill && _app.Confirming is null ? Visibility.Visible : Visibility.Collapsed;
+        _pill.Visibility = _app.ShowPill && _app.Confirming is null && _app.Assist == Assist.Off ? Visibility.Visible : Visibility.Collapsed;
         _drop.InvalidateVisual();
         PlacePill();
         Go();
@@ -340,6 +340,7 @@ public sealed class Overlay : IOverlay
     readonly AppState _app;
     public Buddy Buddy { get; }
     public ConfirmPill Confirm { get; }
+    public Glow Glow { get; }
     readonly Dictionary<uint, Board> _boards = [];
 
     public Overlay(AppState app)
@@ -347,6 +348,7 @@ public sealed class Overlay : IOverlay
         _app = app;
         Buddy = new(app);
         Confirm = new(app);
+        Glow = new(app);
         app.SettingsChanged += Affinity;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => _ui.BeginInvoke(Again);
         app.EscPressed += () => { if (_boards.Values.Any(b => b.Count > 0)) ClearDrawings(true); };
@@ -358,6 +360,7 @@ public sealed class Overlay : IOverlay
         Theme.SeenByModel(_app.S.ModelSeesFreefall);
         Buddy.SeenByModel(_app.S.ModelSeesFreefall);
         Confirm.SeenByModel(_app.S.ModelSeesFreefall);
+        Glow.SeenByModel(_app.S.ModelSeesFreefall);
         foreach (var b in _boards.Values) b.SeenByModel(DrawingsSeen);
     }
     bool DrawingsSeen => _app.S.DrawingsVisible && !_app.S.PrivateMode;

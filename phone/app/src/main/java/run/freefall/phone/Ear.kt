@@ -117,32 +117,42 @@ class Ear(private val context: Context, private val told: Told) {
     var busy by mutableStateOf(false)
         private set
 
-    /** `once`: one sentence, then the microphone closes. */
+    /**
+     * `once`: one sentence, then the microphone closes. `open`: it is open already, since the name was heard, and what was
+     * said after the name belongs to the sentence. `tone`: called when nothing followed the name, so the user waits for a sign.
+     */
     @SuppressLint("MissingPermission")
-    fun start(languages: List<String>, once: Boolean = false) {
+    fun start(languages: List<String>, once: Boolean = false, open: Open? = null, tone: (() -> Unit)? = null) {
         if (on) return
         on = true
         wrap = false
         val mine = ++run
         thread(name = "ear", isDaemon = true) {
-            val rec = try { AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, RATE) } catch (_: RuntimeException) { null }
+            val rec = open?.rec ?: try { AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, RATE) } catch (_: RuntimeException) { null }
             if (rec?.state != AudioRecord.STATE_INITIALIZED) { rec?.release(); main.post { if (run == mine) { stop(); told.not(SpeechRecognizer.ERROR_AUDIO, false) } }; return@thread }
             var to: Said? = null
             var began = false
             try {
-                rec.startRecording()
+                if (open == null) rec.startRecording()
                 val s = Sentence()
                 val before = ArrayDeque<ShortArray>()
+                val had = ArrayDeque(open?.since.orEmpty())
+                var count = 0
+                var deaf = 0
+                var sign = tone
                 while (run == mine && !wrap) {
-                    val piece = ShortArray(RATE / 50)
-                    val n = rec.read(piece, 0, piece.size)
+                    val piece = had.removeFirstOrNull() ?: ShortArray(RATE / 50)
+                    val n = if (count++ < (open?.since?.size ?: 0)) piece.size else rec.read(piece, 0, piece.size)
                     if (n <= 0) { main.post { if (run == mine) { stop(); told.not(SpeechRecognizer.ERROR_AUDIO, false) } }; break }
-                    val now = s.hear(piece, n)
+                    // Half a second of silence after the name: the tone. The phone hears it too, and it is nobody's voice.
+                    if (sign != null && !began && had.isEmpty() && count > 25 && s.level == 0f) { val t = sign; sign = null; deaf = 25; main.post { if (run == mine) t() } }
+                    val now = if (deaf > 0) { deaf--; s.hear(SILENCE) } else s.hear(piece, n)
                     val l = s.level
                     main.post { if (run == mine) level = l }
-                    val open = to
-                    if (open == null) { before.addLast(piece); if (before.size > 40) before.removeFirst() } else open.add(piece)
-                    if (now == Sentence.Now.Begins) { val q = Said(before); before.clear(); to = q; began = true; main.post { if (run == mine) write(q, languages) } }
+                    val saying = to
+                    if (saying == null) { before.addLast(piece); if (before.size > 40) before.removeFirst() } else saying.add(piece)
+                    // Right after the name: 0.7 s of silence first, or the speech service often swallows the first word.
+                    if (now == Sentence.Now.Begins) { val q = Said(if (open == null) before else List(35) { SILENCE } + before); before.clear(); to = q; began = true; main.post { if (run == mine) write(q, languages) } }
                     if (now == Sentence.Now.Ends) { to?.end(); to = null; if (once) break }
                 }
             } catch (e: RuntimeException) { Log.w("Freefall", "ear", e) } finally { to?.end(); try { rec.stop() } catch (_: RuntimeException) { }; rec.release() }
@@ -267,6 +277,7 @@ class Ear(private val context: Context, private val told: Told) {
 
     companion object {
         private const val RATE = 16_000
+        private val SILENCE = ShortArray(RATE / 50)
         /** The service was not ready, or its line broke. The sentence itself is fine. */
         val PASSING = listOf(SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_SERVER, SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_RECOGNIZER_BUSY, 10, 11)
         /** Not this language. Sometimes it says so by mistake, so it is asked twice. */

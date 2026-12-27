@@ -7,3 +7,6 @@ local.properties
 .kotlin/
 *.p12
 keys.properties
+app/libs/
+app/src/main/assets/hear/*.onnx
+app/src/main/assets/hear/name-tokens.txt

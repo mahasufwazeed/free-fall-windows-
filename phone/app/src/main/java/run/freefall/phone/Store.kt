@@ -71,6 +71,16 @@ class Store(context: Context) {
     var listens: Boolean
         get() = p.getBoolean("listens", true)
         set(v) = p.edit().putBoolean("listens", v).apply()
+    /** “Hey Freefall”: with the app open; also when it is closed; also when the phone is locked. */
+    var hey: Boolean
+        get() = p.getBoolean("hey", false)
+        set(v) = p.edit().putBoolean("hey", v).apply()
+    var heyAway: Boolean
+        get() = p.getBoolean("heyAway", false)
+        set(v) = p.edit().putBoolean("heyAway", v).apply()
+    var heyLocked: Boolean
+        get() = p.getBoolean("heyLocked", false)
+        set(v) = p.edit().putBoolean("heyLocked", v).apply()
     /** The English of the voice: a country. */
     var accent: String
         get() = p.getString("accent", null) ?: "IN"

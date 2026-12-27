@@ -68,7 +68,8 @@ public sealed partial class AppState
                 Unfinished.Drop(m);
                 _run?.Notes.Add($"{m.Goal}: {m.Summary}");
                 _cameOut = m.Summary;
-                if (m.Steps.Count > 1) ShowResult(m.Summary);
+                // What was called out is answered with words, also when they came only with the end.
+                if (m.Steps.Count > 1 || (_called && Answer is not { Length: > 0 })) ShowResult(m.Summary);
                 return;
             case "asked":
                 Unfinished.Put(m);
@@ -89,7 +90,7 @@ public sealed partial class AppState
         Answer = Answer is { Length: > 0 } a ? $"{a}\n\n{text}" : text;
         if (Task is { } t) t.Answer = Answer;
         _toRead = true;
-        if (S.SpeakReplies && !LiveOn) SayAloud(text);
+        Speak(text);
     }
 
     /// A task that ended before it was finished can be gone on with later.
@@ -206,7 +207,7 @@ public sealed partial class AppState
         Answer = full;
         Say(Status.Done, Notice.Fit(brief), 3.5);
         if (full.Contains('\n') || Notice.Fit(full) != full) AnswerWanted?.Invoke();
-        if (S.SpeakReplies) SayAloud(full);
+        if (_called) Respond(full, true); else if (S.SpeakReplies) SayAloud(full);
     }
 
     /// From the history, which is there with the memory off, too.
