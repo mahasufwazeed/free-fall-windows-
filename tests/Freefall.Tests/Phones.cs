@@ -146,7 +146,7 @@ static class Phones
     /// what a PC would say: a task with steps, a question before "delete", an answer. "Remove this phone" does that.
     public static int Host(string relays, string? picture)
     {
-        var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "0.10.0", ["live"] = true, ["mode"] = "Drive", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
+        var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "0.11.0", ["live"] = true, ["mode"] = "Drive", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
         var gate = new Lock();
         var askedAt = 0L;
         string Now() { lock (gate) { if (state["question"] is JsonObject q) q["left"] = Math.Max(0, 60 - (int)((Environment.TickCount64 - askedAt) / 1000)); return Said(state).ToJsonString(); } }
@@ -255,6 +255,10 @@ static class Phones
             ["step"] = step is null ? null : new JsonObject { ["text"] = step, ["state"] = "done", ["time"] = "0.4 s" },
         });
         if (Environment.GetEnvironmentVariable("HOST_OLD") is null) Talk(false);
+        // Its shortcuts are the real apps of this PC, but nothing is opened: "Calculator" is, one with a V is gone, one with a Z
+        // never answers. HOST_APPS=old: it knows neither these nor written words.
+        var offers = Environment.GetEnvironmentVariable("HOST_OLD") is null && Environment.GetEnvironmentVariable("HOST_APPS") != "old";
+        if (offers) (state["apps"], state["writes"]) = (true, true);
         // Its locks. HOST_LOCK=no: it refuses. HOST_LOCK=old: it knows none yet.
         var locks = Environment.GetEnvironmentVariable("HOST_LOCK") ?? "";
         void Lock(bool display, bool input, string? note = null) => Set(s => s["lock"] = new JsonObject { ["display"] = display, ["input"] = input, ["note"] = note });
@@ -339,6 +343,32 @@ static class Phones
                     var clear = Freefall.Core.Quick.Parse(text, Freefall.Core.Around.Nothing with { Asking = true }) is [{ What: Freefall.Core.Do.Yes or Freefall.Core.Do.No }];
                     Log($"to the question: {text}, {(clear ? "clear" : "not clear")}");
                     Set(s => { if (clear) { s.Remove("question"); s["line"] = "Live on your phone"; } else if (s["question"] is JsonObject q) q["again"] = (int)q["again"]! + 1; });
+                    break;
+                case "apps" when offers: _ = Task.Run(() => { var all = Native.Opener.List(); host.Post(d, new() { ["t"] = "apps", ["apps"] = new JsonArray([.. all.Select(a => (JsonNode)new JsonArray(a.Id, a.Name))]) }); }); break;
+                case "icons" when offers:
+                    var (of, size) = (m.GetProperty("of").EnumerateArray().Select(x => x.GetString()!).ToList(), m.GetProperty("edge").GetInt32());
+                    _ = Task.Run(() =>
+                    {
+                        var icons = Native.AppIcons.Of([.. of.Select(x => Native.Opener.ById(x)?.Path ?? "none")], size);
+                        var o = new JsonObject();
+                        for (var i = 0; i < of.Count; i++) o[of[i]] = icons[i] is { } png ? Convert.ToBase64String(png) : "";
+                        host.Post(d, new() { ["t"] = "icons", ["edge"] = size, ["icons"] = o });
+                    });
+                    break;
+                case "open" when offers:
+                    var app = Native.Opener.ById(m.Text("app"));
+                    Log($"would open {app?.Name ?? "nothing"}");
+                    if (app is { } a && a.Name.Contains('Z', StringComparison.OrdinalIgnoreCase)) break;
+                    var gone = app is null || app.Name.Contains('V');
+                    _ = Task.Run(() => { Thread.Sleep(900); host.Post(d, new() { ["t"] = "opened", ["app"] = m.Text("app"), ["ok"] = !gone, ["said"] = gone ? "That app is not on the PC any more. Take it off your shortcuts." : $"{app!.Name} is open" }); });
+                    break;
+                case "say" when offers:
+                    Log($"written: {text}");
+                    if (voice is null || m.GetProperty("round").GetInt64() != call.Round) { Set(s => s["note"] = "That did not reach the Live model, because the conversation is over. Please send it again."); break; }
+                    voice.Hush();
+                    (call.You, call.It) = (text, "");
+                    host.Post(d, new() { ["t"] = "words", ["round"] = call.Round, ["you"] = text, ["it"] = "" });
+                    _ = Task.Run(() => { Thread.Sleep(800); call.It = "You wrote: " + text; host.Post(d, new() { ["t"] = "words", ["round"] = call.Round, ["you"] = text, ["it"] = call.It }); });
                     break;
                 case "stop": stop = true; answer.Add(false); break;
                 case "leave": KeyVault.Delete($"phone-{d.Id}"); File.Delete(known); host.Remove(d); break;

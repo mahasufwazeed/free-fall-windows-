@@ -60,7 +60,9 @@ public sealed partial class AppState
         return true;
     }
 
-    async System.Threading.Tasks.Task RunDirect(List<Quick> all, bool spoken, bool beside, string? asked = null)
+    const string Stopped = "It was stopped";
+    /// `Wrong`: why it did not work. `Said`: what was done.
+    async System.Threading.Tasks.Task<(string? Wrong, string Said)> RunDirect(List<Quick> all, bool spoken, bool beside, string? asked = null)
     {
         var t = new TaskRecord { Id = $"{DirectId}{++_direct}", Title = string.Join(_tongue == "ta" ? ", பிறகு " : ", then ", all.Select(q => T(q.Said))), ModeName = Mode.Title(), Asked = asked };
         if (!beside)
@@ -85,12 +87,12 @@ public sealed partial class AppState
             var step = new StepView { Text = T(q.Said), State = "active", Record = new() { Text = q.Said, CmdId = t.Id } };
             if (!beside) Steps.Add(step);
             (var how, said) = await One(q, t, step, beside, i == 0, spoken, phone);
-            if (how == Went.Gone) return;
+            if (how == Went.Gone) return (Stopped, "");
             if (how == Went.Model && all.Count == 1)
             {
                 // Nothing of exactly that name: the model looks at the screen instead.
                 if (ReferenceEquals(Task, t)) { Task = null; Steps.Clear(); ToModel($"Click “{q.Text}”", spoken, false); }
-                return;
+                return (null, "");
             }
             if (how == Went.Model) { said = $"There is no single “{q.Text}” to click"; (step.State, step.Record.Status) = ("failed", "failed"); }
             if (how != Went.Done) wrong = said;
@@ -103,13 +105,14 @@ public sealed partial class AppState
             Changed(nameof(Recent));
             Caption = T(wrong ?? said);
             if (!IsBusy) Say(wrong is null ? Status.Done : Status.Error, Fit(wrong ?? said), 2.5);
-            return;
+            return (wrong, said);
         }
-        if (!ReferenceEquals(Task, t) || t.Ended is not null) return;
+        if (!ReferenceEquals(Task, t) || t.Ended is not null) return (wrong, said);
         if (all is [{ What: Do.Battery or Do.Time or Do.Date or Do.Network }] && wrong is null) { Answer = T(said); if (S.SpeakReplies) SayAloud(Answer); }
         Trouble = wrong;
         Finish(wrong is null, wrong);
         if (wrong is null) Say(Status.Done, Fit(said), 2.5);
+        return (wrong, said);
     }
 
     /// Gone: replaced or stopped meanwhile. Model: nothing of exactly that name is there to click.

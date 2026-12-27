@@ -437,6 +437,8 @@ public sealed class Session : IDisposable
     }
     public void StartLive(string spec, bool speak) => Post(() => { FreshFrame(1500); Send("live.start", new() { ["provider"] = spec, ["speak"] = speak }); });
     public void StopLive() => Send("live.stop", new());
+    /// Text instead of speech. Only for the brain this app started. `stop`: what is being done ends first.
+    public void WriteLive(string text, bool stop) => Send("live.text", new() { ["text"] = text, ["stop"] = stop });
 
     /// Stops at once: the running line ends, held keys and buttons go up, the brain is told.
     public void Stop(string scope)

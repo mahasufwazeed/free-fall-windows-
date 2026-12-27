@@ -190,11 +190,11 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         return overlay.Draw(l.Draw, map, el) is { } err ? throw new LineException(err) : Via("overlay");
     }
 
-    JsonObject Open(string name, bool dry)
+    JsonObject Open(string name, bool dry, string? path = null)
     {
-        if (Quick.FromLine(name) is { } q) return System(q, dry);
+        if (path is null && Quick.FromLine(name) is { } q) return System(q, dry);
         if (cfg.PrivateMode && dry) return Planned([$"open {name}"]);
-        if (dry) return new() { ["via"] = "dry-run", ["planned"] = Strings([$"open {Opener.Kind(name)}"]) };
+        if (dry) return new() { ["via"] = "dry-run", ["planned"] = Strings([$"open {(path is null ? Opener.Kind(name) : "app")}"]) };
         // The same page twice in a moment is a second try because the first looked slow. One tab is enough.
         if (!cfg.PrivateMode && name == _page.Url && Environment.TickCount64 - _page.At < 15_000 && Win32.IsWindow(_page.Window))
         {
@@ -203,7 +203,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         }
         var before = Win32.GetForegroundWindow();
         var title = Win32.Title(before);
-        var (kind, what) = Opener.Open(name, cfg.PrivateMode ? Target : null);
+        var (kind, what) = path is null || cfg.PrivateMode ? Opener.Open(name, cfg.PrivateMode ? Target : null) : Opener.OpenApp(path) ?? throw new LineException("open_not_found");
         nint front = 0;
         for (var i = 0; i < 100 && !Poster.Cancelled(); i++)
         {
@@ -252,7 +252,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         for (var i = 0; i < 75 && Keys.ModifierVks.Any(v => Win32.GetAsyncKeyState(v) < 0); i++) Thread.Sleep(20);
         switch (q.What)
         {
-            case Do.Open or Do.Search: return Open(q.Text, cfg.Mode == Mode.DryRun)["front"]?.ToString() is { Length: > 0 } t ? t : q.Said;
+            case Do.Open or Do.Search: return Open(q.Text, cfg.Mode == Mode.DryRun, q.App)["front"]?.ToString() is { Length: > 0 } t ? t : q.Said;
             case Do.Keys:
                 if (q.Text == "enter" && cfg is { Confirm: true, AskEnter: true } && uia.Focused() is { } at && (at.Password || (at.IsField && Risk.EnterSends(at.Name, Processes.Exe(at.Pid)))) && (at.Password || !_now)
                     && AskUser?.Invoke($"press enter ({(at.Password ? "secure field" : at.Role)} \"{at.Name.Replace('"', '\'')}\")", null) != true) throw new LineException(Bad + NotAllowed);

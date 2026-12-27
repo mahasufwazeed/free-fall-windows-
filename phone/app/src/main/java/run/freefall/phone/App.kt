@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -26,6 +27,7 @@ class App : Application() {
     private val later = Runnable { if (shown == 0 && !Watch.on && !agent.on) close() }
     /** The Live model of the PC, on this phone. */
     val agent = Agent(this)
+    val shortcuts by lazy { Shortcuts(this) }
 
     // What the screen shows. Written on the main thread only.
     var pc by mutableStateOf<Pc?>(null)
@@ -90,9 +92,11 @@ class App : Application() {
                     "screen", "live" -> if (watching && !film.now) pictureProblem = "${p.name} did not answer."
                     "talk" -> if (what.on("on")) agent.end("${p.name} did not answer.")
                     "answer", "reply", "stop" -> problem = "That did not reach ${p.name}."
+                    "open", "apps" -> shortcuts.lost(what.text("t"))
+                    "say" -> agent.lost()
                     "lock" -> { locking = null; problem = "${p.name} did not answer, so its locks are as they were." }
                 }
-                if (what.text("t") !in listOf("screen", "live", "talk", "agent", "lock")) Talk.lost(this@App, "That did not reach the PC. Is it on and awake?")
+                if (what.text("t") !in listOf("screen", "live", "talk", "agent", "lock", "open", "apps", "icons", "say")) Talk.lost(this@App, "That did not reach the PC. Is it on and awake?")
                 Watch.look(this@App)
             }
         })
@@ -105,6 +109,7 @@ class App : Application() {
         when (o.text("t")) {
             "state" -> { if (locking != null && (Locks.of(o) == locking || Locks.of(o) != locks || !o.part("lock")?.text("note").isNullOrEmpty())) locking = null; state = o; stateAt = android.os.SystemClock.elapsedRealtime(); Talk.look(this); Watch.look(this); agent.look() }
             "words" -> agent.words(o)
+            "apps", "icons", "opened" -> shortcuts.heard(o)
             "noscreen" -> pictureProblem = o.text("why")
             "gone" -> forget("${pc?.name ?: "The PC"} removed this phone. Connect it again if that was not meant.")
         }
@@ -136,6 +141,11 @@ class App : Application() {
     /** Nobody looks, and nothing runs: the line is not needed much longer. */
     fun closeSoon() { main.removeCallbacks(later); main.postDelayed(later, 5000) }
     fun clear() { problem = null; link?.ask("clear") }
+    /** Written to the Live model, in the conversation that has this number. */
+    fun write(text: String, round: Long) { link?.ask("say", mapOf("text" to JsonPrimitive(text), "round" to JsonPrimitive(round))) }
+    fun openOnPc(id: String) { problem = null; open(); link?.ask("open", mapOf("app" to JsonPrimitive(id)), true) }
+    fun askApps() { open(); link?.ask("apps", instead = true) }
+    fun askIcons(ids: List<String>, edge: Int) { link?.ask("icons", mapOf("of" to JsonArray(ids.map { JsonPrimitive(it) }), "edge" to JsonPrimitive(edge))) }
     private var lockSaid = 0L
     /** The blur on the display of the PC, and its keyboard and mouse. */
     fun lock(want: Locks) {
@@ -219,6 +229,7 @@ class App : Application() {
         pc = null
         state = null
         locking = null
+        shortcuts.forget()
         watching = false
         film.end()
         joinProblem = why

@@ -41,6 +41,8 @@ Say on your phone what the PC should do, and it does it, in the same Wi-Fi or in
 - **Talk or type**, in English, Tamil or another language, and change it from one sentence to the next (new in 1.2.0). "Open YouTube", "click Save" or a long task: everything you can ask for on the PC.
 - **Go live**: you see the screen of the PC as it moves, and talk with it like on a call. Say something, watch it happen, hear the answer, say the next thing. The microphone stays ready, without a tap and without a beep.
 - **Talk with the Live model** (new in 1.3.0): with a Gemini or OpenAI key on the PC, Gemini Live or OpenAI Realtime answers on the live page, with its own voice. It sees the screen of the PC and works on it, just as in *Live conversation* on the PC.
+- **Shortcuts on the first page** (new in 1.5.0): put the apps of your PC there and open each with one tap. [More about it](#open-an-app-of-the-pc-with-one-tap).
+- **Write while you are live** (new in 1.5.0): the live page has a text bar above the microphone. Talk and type in the same conversation, whichever suits you at the moment.
 - **It talks to you**, in the language you just spoke (new in 1.2.0): the answer, what became of a request, each part of a long task, and its questions. After a question it listens for a few seconds, so you can just say "do it now" or "no". There are 50 seconds to answer, and when only part of the answer was heard, it asks again.
 - **It asks you on the phone** before anything risky: **Do it now** or **No**. You have a minute. No answer means no. With the phone in your pocket the question comes as a notification.
 - **Lock the PC for everyone else** (new in 1.4.0): one button blurs its display and switches its keyboard and mouse off. You see everything clearly on the phone, and work on. [More about it](#lock-the-pc-but-not-for-your-phone).
@@ -53,6 +55,8 @@ Say on your phone what the PC should do, and it does it, in the same Wi-Fi or in
 | Just talk, in any language | It answers in the same one, and does what you ask for on the PC |
 | Talk while it speaks, or tap the microphone | It stops and listens |
 | Tap the microphone while it is silent | It does not hear you until the next tap |
+| Type something and send it (new in 1.5.0) | It counts like something you said. If the model is speaking, it stops for it |
+| Type "do it now" or "no" while a question is open | That is your answer to the question |
 | Before anything risky | The phone reads out the question of the PC. Say "do it now" or "no" in your language, or tap |
 | Leave the app, or switch the screen off | The conversation goes on, like a call. A notification shows it, with *End* |
 | **End**, or close the page | It is over. So it is after ten quiet minutes, and when the PC does not hear the phone for 20 seconds |
@@ -71,6 +75,18 @@ Only the microphone and the loudspeaker are those of the phone. The model talks 
 | Two fingers, or tap twice on the picture | Closer. While the PC works, the picture then follows the pointer |
 
 The picture is about half a second behind. Only what changes on the screen is sent: at most 200 KB a second, and at most 60 KB (about 200 MB an hour) on mobile data. Password fields and password managers stay black. Whoever sits at the PC sees a note that your phone is looking, and *Show it the screen* in Settings > Phone switches it off. On a slow connection it gets coarser instead of stopping (new in 1.2.0). The live picture needs Freefall 0.7.0 on the PC; answers in your language need 0.8.0.
+
+### Open an app of the PC with one tap
+
+New in 1.5.0, with Freefall 0.11.0 on the PC.
+
+1. On the first page of the phone app: **Shortcuts > Add apps**. The phone gets the list of the apps in your PC's Start menu, with their icons.
+2. Tick what you want, up to 24. The search field finds them by any part of the name.
+3. Tap an icon, and the app opens on the PC. The line above the icons says what became of it. Hold an icon, or tap **Change**, to change your choice.
+
+It needs no AI, and what else is on the page stays there. Nothing is opened while the PC is locked with Windows' own lock, in Guide mode or Private mode, while Freefall asks you something, or while a task is running, because the new window would come between it and its next click. The phone can only name apps from that list, never a file or a command. An app that asks for administrator rights waits for a yes at the PC itself.
+
+**Typing without the microphone:** the text bar on the live page also works when the app may not use the microphone. The answer is then still spoken and shown. That conversation ends when you leave the app.
 
 ### Lock the PC, but not for your phone
 
@@ -218,6 +234,7 @@ Tests are in `tests/Freefall.Tests`:
 ```
 Freefall.Tests [lines_cases.json]        the parts without a screen; the file is from the Freefall repository
 Freefall.Tests part logic|phone|sound|live   a part of it; the four can run at the same time
+Freefall.Tests apps                      the apps of this PC as the phone gets them
 Freefall.Tests livespeed                 what a picture for the phone costs this PC
 Freefall.Tests pc                        the same, and volume, brightness and windows on this PC (it puts them back)
 Freefall.Tests capture <folder>          what a screenshot contains

@@ -35,7 +35,7 @@ class Store(context: Context) {
             return Pc(p.getString("id", "")!!, p.getString("name", "")!!, secret, p.getString("relays", "")!!)
         }
         set(v) {
-            if (v == null) { p.edit().remove("secret").remove("id").remove("name").remove("relays").remove("recent").apply(); return }
+            if (v == null) { p.edit().remove("secret").remove("id").remove("name").remove("relays").remove("recent").remove("shortcuts").apply(); return }
             val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
             p.edit().putString("secret", Base64.encodeToString(c.iv + c.doFinal(v.secret), Base64.NO_WRAP)).putString("id", v.id).putString("name", v.name).putString("relays", v.relays).apply()
         }
@@ -81,6 +81,11 @@ class Store(context: Context) {
     var recent: List<String>
         get() = try { JSONArray(p.getString("recent", "[]")).let { a -> List(a.length()) { a.getString(it) } } } catch (_: org.json.JSONException) { emptyList() }
         set(v) = p.edit().putString("recent", JSONArray(v.distinct().take(6)).toString()).apply()
+
+    /** The apps of the PC on the first page, as text. */
+    var shortcuts: String
+        get() = p.getString("shortcuts", null) ?: "[]"
+        set(v) = p.edit().putString("shortcuts", v).apply()
 
     private companion object { const val NAME = "freefall-pc" }
 }

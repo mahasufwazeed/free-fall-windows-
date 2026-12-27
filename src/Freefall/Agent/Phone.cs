@@ -101,6 +101,13 @@ public sealed partial class AppState
             case "reply" when Confirming is { } c && c.Id == m.Text("q"): SaidToQuestion(c, m.Text("text")); break;
             case "agent": AgentFromPhone(m.Text("name")); break;
             case "lock": LockFromPhone(d, m); break;
+            case "say": WrittenToLive(d, m); break;
+            case "apps": AppsToPhone(d); return;
+            case "icons": IconsToPhone(d, m); return;
+            case "open":
+                if (_views.TryGetValue(d.Id, out var looks)) looks.Awake();
+                OpenFromPhone(d, m.Text("app"));
+                return;
             case "leave": RemovePhone(d); return;
         }
         TellPhones(true);
@@ -191,6 +198,8 @@ public sealed partial class AppState
             ["busy"] = IsBusy, ["locked"] = _locked, ["ready"] = Link == Link.Connected, ["note"] = (_phoneNote ?? needs) is { } note ? T(note) : null, ["sees"] = S.PhoneSees, ["live"] = true,
             // The language to speak in, and whether the line says more than the name of a state.
             ["lang"] = _tongue, ["news"] = Pill is not null, ["talk"] = LiveForPhone(), ["lock"] = LocksForPhone(),
+            // What this version can do for the phone: a list of its apps, and text for the Live model. Another brain than Freefall's own cannot read text.
+            ["apps"] = true, ["writes"] = Missions,
         };
         if (Task is { } t)
         {

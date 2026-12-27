@@ -23,6 +23,8 @@ public sealed partial record Quick(Do What, string Text = "", int N = 0)
 {
     /// "..., do it now": the user has answered the question before it is asked.
     public bool Now { get; init; }
+    /// Open: exactly this app of the Start menu, by the path Windows knows it by. A name can belong to two.
+    public string? App { get; init; }
     public bool System => What <= Do.Settings;
     /// These always ask first, whoever wants them: they end or close something.
     public bool Asks => What is Do.CloseWindow or Do.CloseApp or Do.Sleep or Do.ShutDown or Do.Restart or Do.SignOut;

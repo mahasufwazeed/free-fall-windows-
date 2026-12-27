@@ -79,6 +79,23 @@ public sealed partial class AppState
         _phoneNote = Unclear;
         Say(Status.Waiting, Unclear);
     }
+    /// Written on the phone while the conversation goes on. The model takes it like something that was said.
+    void WrittenToLive(PhoneDevice d, JsonElement m)
+    {
+        var text = m.Text("text").Trim();
+        if (text.Length == 0) return;
+        if (text.Length > 4000) text = text[..4000];
+        // Asked while it was on its way.
+        if (Confirming is { } q) { SaidToQuestion(q, text); return; }
+        var round = m.TryGetProperty("round", out var r) && r.ValueKind == JsonValueKind.Number && r.TryGetInt64(out var i) ? i : 0;
+        if (_call is not { } c || c.Phone.Id != d.Id || c.Round != round || !LiveOn || _handOver || _session is not { Open: true } s) { _phoneNote = "That did not reach the Live model, because the conversation is over. Please send it again."; return; }
+        Log.Write($"phone: wrote to Live ({text.Length} characters)"); // never the words
+        _phoneNote = null;
+        if (Tongue.Of(text, _tongue) is var now && now != _tongue) { _tongue = now; if (Missions) s.Speak(now); }
+        c.Voice.Hush(); // who writes no longer listens
+        (c.You, c.It, Caption) = (text, "", $"“{text}”");
+        s.WriteLive(text, Quick.Parse(text, Quick_Around()) is [{ What: Do.Stop }]);
+    }
     /// Which Live model to talk with, chosen on the phone. Only one that has a key.
     void AgentFromPhone(string name)
     {

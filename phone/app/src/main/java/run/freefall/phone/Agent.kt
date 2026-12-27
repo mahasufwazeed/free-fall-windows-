@@ -90,15 +90,25 @@ class Agent(private val app: App) {
     private var hereAt = 0L
     private var beatAt = 0L
 
+    /** Without the microphone, because the user does not allow it. What is written works all the same. */
+    var silent by mutableStateOf(false)
+        private set
+    /** Written before the model was there. */
+    private val written = ArrayDeque<String>()
+    private fun allowed() = ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
     fun mute(yes: Boolean) { muted = yes; deaf = yes }
     private fun now() = SystemClock.elapsedRealtime()
 
-    fun start() {
-        if (on) return
-        if (ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+    /** `writing`: also when the microphone may not be used. */
+    fun start(writing: Boolean = false) {
+        if (on) { if (silent && allowed()) { silent = false; Air.begin(app); turn() }; return }
+        if (!allowed() && !writing) return
         if (audio.mode != AudioManager.MODE_NORMAL) { note = "The phone is in a call."; return }
         Talk.drop()
         Talk.warm(app) // so that the first question is read out at once
+        silent = !allowed()
+        written.clear()
         round = maxOf(round + 1, System.currentTimeMillis())
         order = InOrder()
         sent = 0
@@ -119,9 +129,28 @@ class Agent(private val app: App) {
         audio.registerAudioDeviceCallback(devices, main)
         speaker = Speaker()
         app.talk(true, round)
-        Air.begin(app)
+        // For Android it is a call only with the microphone. Without it the conversation ends with the page.
+        if (!silent) Air.begin(app)
         turn()
     }
+
+    /** Written instead of said, in the same conversation. If there is none yet, it begins now. */
+    fun write(text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        if (!on) start(true)
+        if (!on) return // the note says why
+        you = t
+        it = ""
+        note = null
+        newsAt = now()
+        written.addLast(t)
+        post()
+    }
+    private fun post() { while (on && live) app.write(written.removeFirstOrNull() ?: return, round) }
+    fun lost() { if (on) note = "That did not reach ${app.pc?.name ?: "the PC"}. Please send it again." }
+    /** The page is no longer on the screen. */
+    fun away() { if (on && silent) end() }
 
     /** `why` stands on the screen. The PC is told, unless it ended there. */
     fun end(why: String? = null, tell: Boolean = true) {
@@ -188,7 +217,7 @@ class Agent(private val app: App) {
         val t = app.state?.part("talk") ?: return
         fun number(name: String) = t.number(name)?.toLong() ?: 0L
         when {
-            t.on("on") && number("round") == round -> if (!live) { live = true; note = null; newsAt = now(); turn() }
+            t.on("on") && number("round") == round -> if (!live) { live = true; note = null; newsAt = now(); post(); turn() }
             t.on("starting") && number("round") == round -> {}
             live || number("last") >= round -> end(t.text("why").ifEmpty { if (live) "Ended on the PC." else "It did not start." }, tell = false)
         }
@@ -196,6 +225,7 @@ class Agent(private val app: App) {
     }
     fun words(o: JsonObject) {
         if (!on || o.number("round")?.toLong() != round) return
+        if (o.text("you").isEmpty() && o.text("it").isEmpty() && written.isNotEmpty()) return // it has not got there yet
         if (o.text("you") != you || o.text("it") != it) newsAt = now()
         you = o.text("you")
         it = o.text("it")
@@ -234,7 +264,7 @@ class Agent(private val app: App) {
         val q = app.state?.part("question")
         if (q == null) {
             if (question.isNotEmpty()) { question = ""; asking = false; deaf(); Talk.quiet(); Watch.asked(app, null); newsAt = t }
-            if (live && mic == null) mic = Mic(round)
+            if (live && mic == null && !silent) mic = Mic(round)
         } else ask(q, t)
         if (app.line == Link.Line.Here) hereAt = t else if (t - hereAt > 30_000) { end("${app.pc?.name ?: "The PC"} is no longer there."); return }
         // As long as somebody has to answer a question the microphone is closed. The PC must not think that the phone is gone.
@@ -245,7 +275,7 @@ class Agent(private val app: App) {
 
     private fun ask(q: JsonObject, t: Long) {
         // Without a speech service of its own the phone sends the answer to the PC, which understands English.
-        if (!SpeechRecognizer.isRecognitionAvailable(app)) { if (live && mic == null) mic = Mic(round); if (question != q.text("id")) { question = q.text("id"); Watch.asked(app, q) }; return }
+        if (silent || !SpeechRecognizer.isRecognitionAvailable(app)) { if (live && mic == null && !silent) mic = Mic(round); if (question != q.text("id")) { question = q.text("id"); Watch.asked(app, q) }; return }
         val lang = app.state?.text("lang").orEmpty().ifEmpty { "en" }
         val now = q.number("again")?.toInt() ?: 0
         if (question != q.text("id") || now > again) {

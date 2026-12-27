@@ -113,6 +113,8 @@ class Conversation(private val app: App) {
     }
     fun pause(why: String?) { on = false; if (why != null) note = why; words = ""; next = emptyList(); quiet() }
     fun end() { over = true; pause(null); main.removeCallbacksAndMessages(null); if (Build.VERSION.SDK_INT >= 33) ear?.close(); voice?.close() }
+    /** Written instead of said. */
+    fun write(text: String) { you = text.trim(); words = ""; note = null; next = emptyList(); saidAt = now(); Talk.quiet(); app.ask(text, false) }
     /** The user touched the microphone: whatever is being said, now it is their turn. */
     fun touch() { if (Talk.speaking) { Talk.quiet(); if (!on) start() } else if (on) pause("Paused. Tap the microphone to go on.") else start() }
 

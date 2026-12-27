@@ -100,26 +100,39 @@ public static class Opener
     public static IEnumerable<string> Short => Aliases.Keys.Concat(Folders.Keys).Append("downloads");
     static List<(string Name, string Id)>? _apps;
     static DateTime _read;
+    static readonly Lock Reading = new();
 
     /// Names and launch ids of everything in the Start menu's app list.
-    public static List<(string Name, string Id)> Apps()
+    public static List<(string Name, string Id)> Apps(double seconds = 300)
     {
-        if (_apps is not null && DateTime.UtcNow - _read < TimeSpan.FromMinutes(5)) return _apps;
-        var o = new List<(string, string)>();
+        // Two readers at once get in each other's way in the shell, and one of them would end with nothing. The second one
+        // waits and takes what the first one found.
+        lock (Reading)
+        {
+            if (_apps is { Count: > 0 } && DateTime.UtcNow - _read < TimeSpan.FromSeconds(seconds)) return _apps;
+            // Half a list is worse than one that is a little old.
+            if (Read() is { Count: > 0 } all) (_apps, _read) = (all, DateTime.UtcNow);
+            return _apps ?? [];
+        }
+    }
+    static List<(string, string)>? Read()
+    {
+        List<(string, string)>? all = null;
         var t = new Thread(() =>
         {
             try
             {
+                var o = new List<(string, string)>();
                 dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")!)!;
                 foreach (dynamic i in shell.NameSpace("shell:AppsFolder").Items()) o.Add(((string)i.Name, (string)i.Path));
+                Volatile.Write(ref all, o);
             }
-            catch (Exception e) { Log.Write($"app list: {e.Message}"); }
-        });
+            catch (Exception e) { Log.Write($"app list: {e.GetType().Name}: {e.Message}"); }
+        }) { IsBackground = true };
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
-        t.Join(6000);
-        (_apps, _read) = (o, DateTime.UtcNow);
-        return o;
+        if (!t.Join(8000)) Log.Write("app list: Windows took too long");
+        return Volatile.Read(ref all);
     }
 
     static string Norm(string s) => string.Concat(s.ToLowerInvariant().Where(c => char.IsLetterOrDigit(c) || c == ' ')).Trim();
@@ -176,6 +189,18 @@ public static class Opener
 
     public static string Kind(string name) => Web(name) is not null ? "url" : Folder(name) is not null ? "folder" : Titled(name, true) is not null || FindApp(name) is not null || Titled(name, false) is not null ? "app" : throw new LineException("open_not_found");
 
+    /// The same for a phone: only what is an app, and by an id.
+    public static List<AppEntry> List(double seconds = 300) => AppList.Of(Apps(seconds));
+    public static AppEntry? ById(string id) => List().Find(a => a.Id == id);
+    /// One app of that list. Null: it is not installed any more.
+    public static (string Kind, string What)? OpenApp(string path)
+    {
+        if (List().Find(a => a.Path == path) is not { } app) return null;
+        if (Running(app.Name) is { } h) Win32.Activate(h); else Start(app.Path);
+        return ("app", app.Name);
+    }
+    static void Start(string path) => Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { $@"shell:AppsFolder\{path}" }, UseShellExecute = false })?.Dispose();
+
     /// Opens it, or brings a running copy to the front. Returns what it did.
     public static (string Kind, string What) Open(string name, Binding? only)
     {
@@ -198,7 +223,7 @@ public static class Opener
             return ("app", name.Trim());
         }
         if (Running(app.Name) is { } h) { Win32.Activate(h); return ("app", app.Name); }
-        Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { $@"shell:AppsFolder\{app.Id}" }, UseShellExecute = false })?.Dispose();
+        Start(app.Id);
         return ("app", app.Name);
     }
 

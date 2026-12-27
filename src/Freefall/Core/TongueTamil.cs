@@ -134,6 +134,15 @@ public static partial class Tongue
         Planned. Nothing was clicked|திட்டம் மட்டும். எதுவும் கிளிக் செய்யப்படவில்லை
         The microphone did not open|மைக்ரோஃபோன் திறக்கவில்லை
         The PC is locked. Unlock it first: nobody can click on a locked screen, not even Freefall|கணினி பூட்டப்பட்டிருக்கிறது. முதலில் அதைத் திறங்கள்: பூட்டிய திரையில் Freefall-ஆலும் கிளிக் செய்ய முடியாது
+        The PC is locked. Unlock it first: nothing can be opened on a locked screen|கணினி பூட்டப்பட்டிருக்கிறது. முதலில் அதைத் திறங்கள்: பூட்டிய திரையில் எதையும் திறக்க முடியாது
+        Freefall asks something. Answer that first|Freefall ஒரு கேள்வி கேட்கிறது. முதலில் அதற்குப் பதில் சொல்லுங்கள்
+        Freefall is still working. Tap Stop first, or wait until it is done|Freefall இன்னும் வேலை செய்கிறது. முதலில் Stop அழுத்துங்கள், அல்லது முடியும் வரை காத்திருங்கள்
+        That app is not on the PC any more. Take it off your shortcuts|அந்த ஆப் இப்போது கணினியில் இல்லை. அதை ஷார்ட்கட்டிலிருந்து எடுத்துவிடுங்கள்
+        That did not reach the Live model, because the conversation is over. Please send it again|உரையாடல் முடிந்துவிட்டதால் அது Live-க்குப் போகவில்லை. மறுபடியும் அனுப்புங்கள்
+        Freefall is in Guide mode on the PC: it only shows, and opens nothing. Switch to Drive or Background there|கணினியில் Freefall, Guide முறையில் இருக்கிறது: அது காட்டும், எதையும் திறக்காது. அங்கே Drive அல்லது Background-க்கு மாற்றுங்கள்
+        Freefall is in Private mode on the PC and works in one app only|கணினியில் Freefall, Private முறையில் இருக்கிறது. ஒரே ஒரு ஆப்பில் மட்டும் வேலை செய்யும்
+        Freefall only plans on the PC and opens nothing. Switch to Drive or Background there|கணினியில் Freefall திட்டம் மட்டும் போடுகிறது, எதையும் திறக்காது. அங்கே Drive அல்லது Background-க்கு மாற்றுங்கள்
+        Windows did not say which apps there are. Please try again|எந்த ஆப்கள் இருக்கின்றன என்று Windows சொல்லவில்லை. மறுபடியும் முயற்சி செய்யுங்கள்
         The PC is locked|கணினி பூட்டப்பட்டிருக்கிறது
         Freefall is in Guide mode on the PC: it only shows, and never clicks. Switch to Drive or Background there|கணினியில் Freefall, Guide முறையில் இருக்கிறது: அது காட்டும், கிளிக் செய்யாது. அங்கே Drive அல்லது Background-க்கு மாற்றுங்கள்
         Showing the screen is switched off on the PC, in Settings > Phone|திரையைக் காட்டுவது கணினியில் Settings > Phone பகுதியில் நிறுத்தப்பட்டிருக்கிறது
@@ -194,6 +203,8 @@ public static partial class Tongue
         (.+) on the right|$1 வலது பக்கம் வந்தது
         (.+) was asked to close and is still open. It may be asking about unsaved work|$1 இன்னும் மூடவில்லை. சேமிக்காத வேலை பற்றி அது கேட்கலாம்
         (.+) did not react. Windows does not let Freefall move apps that run as administrator|$1 பதில் தரவில்லை. அட்மினிஸ்ட்ரேட்டராக ஓடும் ஆப்களை நகர்த்த விண்டோஸ் விடுவதில்லை
+        (.+) was started\. No window came to the front yet|$1 தொடங்கிவிட்டேன். இன்னும் எந்த விண்டோவும் முன்னால் வரவில்லை
+        (.+) is open|$1 திறந்திருக்கிறது
         (.+) is not open|$1 திறந்திருக்கவில்லை
         Saved as (\S+\.png) in Pictures > Screenshots|Pictures > Screenshots-ல் $1 என்று சேமித்துவிட்டேன்
         Open (.+) settings|$1 அமைப்புகளைத் திற

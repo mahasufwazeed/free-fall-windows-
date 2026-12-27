@@ -305,7 +305,100 @@ async def modes():
         check(f"{mode} clicks nothing", got["ok"] is ok and not a.sent, got)
 
 
+async def writing():
+    class Google:
+        def __init__(self, log):
+            self.log, self.dropped_text = log, 0
+
+        async def send_text(self, text):
+            await asyncio.sleep(0.01)
+            self.log.append(text)
+
+    class OpenAI(Google):
+        ends = True
+
+        def session_update(self):
+            pass
+
+        async def _send(self, m):
+            self.log.append(m["type"])
+            if self.ends:
+                asyncio.get_running_loop().call_later(0.05, ended)
+
+    def talk(backend, **more):
+        log = []
+
+        async def barge():
+            log.append("silence")
+
+        async def stop():
+            log.append("stop")
+
+        app = type("S", (), {"stop": staticmethod(stop)})()
+        return log, type("Live", (), {"backend": backend(log), "s": app, "_barge_in": staticmethod(barge), "heard_stop": True, **more})()
+
+    said = []
+    real, live.event = live.event, lambda kind, **more: said.append((kind, more))
+    log, a = talk(Google)
+    await live.written(a, {"text": "  hello\nthere "})
+    check("text goes to the model as it was typed", log == ["hello\nthere"] and not a.heard_stop, log)
+    log, a = talk(Google, answering=True)
+    await live.written(a, {"text": "hello"})
+    check("Gemini needs no word that its answer ends", log == ["hello"], log)
+    log, a = talk(Google)
+    await live.written(a, {"text": "stop", "stop": True})
+    check("“stop” ends what runs, and then the model hears it", log == ["silence", "stop", "stop"], log)
+    log, a = talk(Google)
+    await asyncio.gather(*(live.written(a, {"text": f"line {i}"}) for i in range(5)))
+    check("several stay in order", log == [f"line {i}" for i in range(5)], log)
+
+    log, a = talk(OpenAI)
+    await live.written(a, {"text": "hello"})
+    check("OpenAI without an answer running: only the text", log == ["hello"], log)
+    log, a = talk(OpenAI, answering=True)
+
+    def ended():
+        log.append("ended")
+        a.answering = False
+        a.answered.set()
+
+    await live.written(a, {"text": "hello"})
+    check("OpenAI in the middle of an answer: that one ends first", log == ["response.cancel", "ended", "hello"], log)
+    log, a = talk(OpenAI, answering=True)
+    a.backend.ends = False
+    t = asyncio.get_running_loop().time()
+    await live.written(a, {"text": "hello"})
+    took = asyncio.get_running_loop().time() - t
+    check("OpenAI that never says so: the text still goes, after two seconds", log == ["response.cancel", "hello"] and 1.8 < took < 2.6, (log, took))
+
+    check("nothing went wrong so far", not said, said)
+    await live.written(None, {"text": "hello"})
+    check("no conversation: that stands in the log, without the words", [k for k, _ in said] == ["note"] and "hello" not in str(said), said)
+    said.clear()
+    log, a = talk(Google)
+    await live.written(a, {"text": "   "})
+    await live.written(a, {})
+    check("nothing typed, nothing sent", not log, log)
+    said.clear()
+
+    class Deaf(Google):
+        async def send_text(self, text):
+            self.dropped_text += 1
+
+    class Gone(Google):
+        async def send_text(self, text):
+            raise ConnectionError("closed")
+
+    for kind, words in ((Deaf, "takes no text"), (Gone, "closed")):
+        said.clear()
+        log, a = talk(kind)
+        await live.written(a, {"text": "a secret word"})
+        check(f"{kind.__name__}: the log says why", len(said) == 1 and said[0][0] == "error" and words in str(said) and "secret" not in str(said), said)
+    live.event = real
+
+
 lines()
+asyncio.run(writing())
 asyncio.run(waits())
 asyncio.run(modes())
 asyncio.run(flows())

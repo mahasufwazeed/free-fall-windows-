@@ -6,6 +6,7 @@ using Freefall.Native;
 
 Freefall.Tests.Pictures.SetProcessDpiAwarenessContext(-4); // real pixels, as the app uses
 if (Environment.GetEnvironmentVariable("FREEFALL_VAULT") is null) Environment.SetEnvironmentVariable("FREEFALL_VAULT", "FreefallTest"); // never the user's own keys
+if (Environment.GetEnvironmentVariable("FREEFALL_DATA") is null) Environment.SetEnvironmentVariable("FREEFALL_DATA", Path.Combine(Path.GetTempPath(), "freefall-tests-" + Environment.ProcessId)); // nor their log, in any of these
 if (args is ["fixture", ..]) return Freefall.Tests.Fixture.Run(args[1..]);
 if (args is ["select", var place2]) return Freefall.Tests.Lists.Select(place2);
 if (args is ["lists", ..]) return Freefall.Tests.Lists.Run(args[1..]);
@@ -15,6 +16,7 @@ if (args is ["looks", var album]) return Freefall.Tests.Looks.Run(album);
 if (args is ["qr", var words, var to]) return Freefall.Tests.Phones.Code(words, to);
 if (args is ["relay", var number]) return Freefall.Tests.Phones.Serve(int.Parse(number));
 if (args is ["host", ..]) return Freefall.Tests.Phones.Host(args.ElementAtOrDefault(1) ?? "", args.ElementAtOrDefault(2));
+if (args is ["apps"]) { var bad = 0; Freefall.Tests.Shortcuts.Run((n, ok, got) => { if (!ok) { bad++; Console.WriteLine($"FAIL {n} (got {got})"); } }); Console.WriteLine($"apps: {bad} failed"); return bad; }
 if (args is ["livespeed"]) return Freefall.Tests.Live.Speed();
 if (args is ["slowline"]) return Freefall.Tests.SlowLine.Measure();
 if (args is ["windows"]) return Freefall.Tests.Pictures.Windows();
@@ -31,7 +33,6 @@ bool SameKeys(IEnumerable<string> a, IEnumerable<string> b)
     return a.Select(One).SequenceEqual(b.Select(One));
 }
 bool Refuses(string line) { try { LineParser.Parse(line); return false; } catch (LineException) { return true; } }
-Environment.SetEnvironmentVariable("FREEFALL_DATA", Path.Combine(Path.GetTempPath(), "freefall-tests-" + Environment.ProcessId));
 
 // `part logic|phone|sound|live|slow`: these do not depend on each other and can run at the same time
 var part = args is ["part", var one] ? one : null;
@@ -246,6 +247,7 @@ foreach (var other in (string[])["brain: hello", "live-event ", "live-event nons
 
 // Commands that need no model
 Freefall.Tests.Locking.Run(Check);
+Freefall.Tests.Shortcuts.Run(Check);
 Freefall.Tests.Commands.Run(Check);
 if (args is [.., "pc"]) Freefall.Tests.Commands.Pc(Check);
 

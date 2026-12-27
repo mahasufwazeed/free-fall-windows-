@@ -1,6 +1,6 @@
 """Live, and the questions the brain asks, on a Windows PC. Loaded by freefall_windows.py.
 
-The brain was written for the Mac and stays as it is. On Windows six things were missing:
+The brain was written for the Mac and stays as it is. On Windows seven things were missing:
 
 - Live looks for controls by their Mac names (AXTextField, AXButton). Windows says "field" and "button", so "the search
   field" was never found. `match` knows the Windows names.
@@ -11,6 +11,7 @@ The brain was written for the Mac and stays as it is. On Windows six things were
 - Nothing Live did was written down. `event` prints one line per step for the app's log, never the words to be typed.
 - Live models write lines a little differently from the manual (`click "+ New"`). `tidy` reads what was meant, `nearest`
   names what is on the screen when something is not found, and `settle` ends a long wait once the window stands still.
+- Live only listened. `written` gives it text the user typed on the phone, in the middle of the conversation.
 - Lists, tick boxes and the button after them took many guesses. `flow` does them in one go: it reads the real state
   before and after every click, and does not press the button when something before it failed.
 """
@@ -321,7 +322,18 @@ async def settle(ring, ms, quiet=0.7, first=1.5):
 
 
 def teach_session(session):
-    request = session.Session.request
+    request, receive = session.Session.request, session.Session.receive
+
+    async def received(self, msg):
+        if isinstance(msg, str) and '"live.text"' in msg[:200]:
+            e = json.loads(msg)
+            if e.get("type") == "live.text" and isinstance(e.get("data"), dict):
+                # Beside the other messages of the app: it may have to wait for the model.
+                t = asyncio.create_task(written(self.live, e["data"]))
+                WRITING.add(t)
+                t.add_done_callback(WRITING.discard)
+                return None
+        return await receive(self, msg)
 
     async def patient(self, key, kind, timeout, **data):
         t0 = time.perf_counter()
@@ -340,7 +352,46 @@ def teach_session(session):
             self.opened = self.observed if isinstance(self.observed, dict) and self.observed.get("open") else None
         return reply
 
-    session.Session.request = patient
+    session.Session.request, session.Session.receive = patient, received
+
+
+WRITING = set()
+
+
+async def written(live, data):
+    """The user typed something. To the model it is the next thing they say. What is running goes on, except after "stop"."""
+    text = str(data.get("text") or "").strip()[:4000]
+    if live is None or not text:
+        event("note", text="the text came when no conversation was running")
+        return
+    if getattr(live, "pen", None) is None:
+        live.pen = asyncio.Lock()
+    async with live.pen:  # two texts, one after the other
+        await write(live, text, data.get("stop") is True)
+
+
+async def write(live, text, stop):
+    if stop:
+        await live._barge_in()
+        await live.s.stop()
+    live.heard_stop = False
+    live.typed = len(text)
+    backend = live.backend
+    try:
+        if hasattr(backend, "session_update") and getattr(live, "answering", False):
+            # OpenAI makes one answer at a time and refuses a second: the one that is running ends first.
+            live.answered = asyncio.Event()
+            await backend._send({"type": "response.cancel"})
+            try:
+                await asyncio.wait_for(live.answered.wait(), 2)
+            except TimeoutError:
+                pass
+        dropped = getattr(backend, "dropped_text", 0)
+        await backend.send_text(text)
+        if getattr(backend, "dropped_text", 0) > dropped:
+            event("error", error="this model takes no text")
+    except Exception as exc:
+        event("error", error=short(f"the text did not reach the model: {type(exc).__name__}: {exc}", 200))
 
 
 def under(x, y, els):
@@ -758,7 +809,7 @@ def teach_live(agent, session, decide, resolve):
     if "press enter" in agent.LIVE_PROMPT and "\n- find(target)" in agent.LIVE_PROMPT:
         text = re.sub(r'(\n    type "text".*)', lambda m: m.group(1) + "\n" + MORE_LINES, agent.LIVE_PROMPT, count=1)
         agent.LIVE_PROMPT = text.replace("\n- find(target)", "\n" + MORE_TOOLS + "\n- find(target)", 1)
-    agent.LIVE_PROMPT += "\n\nThe user may talk in any language and change it at any time. Always answer in the language of their last words, spoken and written: Tamil in Tamil, English in English, Hindi in Hindi. Tamil with English words in it is Tamil. Speak it the way people do every day. Results of tools are in English: tell what matters of them in the user's language. Names of apps, buttons and files, and text you type for them, stay as they are."
+    agent.LIVE_PROMPT += "\n\nThe user may talk in any language and change it at any time. Always answer in the language of their last words, spoken and written: Tamil in Tamil, English in English, Hindi in Hindi. Tamil with English words in it is Tamil. Speak it the way people do every day. Results of tools are in English: tell what matters of them in the user's language. Names of apps, buttons and files, and text you type for them, stay as they are. The user may also type instead of talking: that counts the same, and you answer it the same way."
     agent.TOOLS += [
         ToolSpec("controls", "List the controls of the current window with their state (checked, selected, greyed out).", {"type": "object", "properties": {"kind": {"type": "string", "description": "button, field, checkbox, row, link, tab..."}, "name": {"type": "string", "description": "Part of the name."}}}),
         ToolSpec("flow", 'Select list items, set tick boxes and press the button after them, checked step by step. Steps: select "A" "B", also select "C", unselect "A", tick "A", untick "B", press "Save".', {"type": "object", "properties": {"steps": {"type": "array", "items": {"type": "string"}, "description": f"At most {STEP_LIMIT} steps."}}, "required": ["steps"]}),
@@ -846,8 +897,18 @@ def teach_live(agent, session, decide, resolve):
             event("error", error="the service ended the conversation")
         elif ev.kind == "interrupted":
             event("note", text="the user talked over the answer")
+        elif ev.kind == "turn_complete" and (typed := getattr(self, "typed", 0)) and self.agent_text.strip():
+            event("note", text=f"read {typed} characters, answered {len(self.agent_text.strip())}")
+            self.typed = 0
         elif ev.kind == "turn_complete" and self.user_text.strip():
             event("note", text=f"heard {len(self.user_text.strip())} characters, answered {len(self.agent_text.strip())}")
+        # Is the model in the middle of an answer? A tool it calls belongs to one, too.
+        if ev.kind in ("transcript_out", "audio_out", "tool_call"):
+            self.answering = True
+        elif ev.kind == "turn_complete":
+            self.answering = False
+            if getattr(self, "answered", None) is not None:
+                self.answered.set()
         await on_event(self, ev)
 
     async def honest_check(self, question=""):
