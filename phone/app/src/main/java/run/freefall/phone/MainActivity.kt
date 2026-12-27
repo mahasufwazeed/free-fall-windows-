@@ -245,6 +245,7 @@ private fun Remote(app: App) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             app.problem?.let { Card(border = c.cutaway) { Note(it, color = c.ink) } }
             s?.text("note")?.takeIf { it.isNotEmpty() }?.let { Card(border = c.hold) { Note(it, color = c.ink) } }
+            if (here) LockCard(app)
             app.sending?.let { (_, t) -> Card { Note("Sending to ${pc.name}"); Spacer(Modifier.height(4.dp)); Text(t) } }
             if (question != null) Question(question, app) { voice.cancel() }
             val task = s?.part("task")
@@ -307,6 +308,40 @@ private fun Remote(app: App) {
 
     if (looking) Live(app) { looking = false }
     if (settings) ModalBottomSheet({ settings = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.surface) { Settings(app, speaks, { speaks = it; app.store.languages = it; tongue = app.store.tongue }, talks, { talks = it }) { settings = false } }
+}
+
+/** One button for both locks of the PC, and a switch for each. */
+@Composable
+private fun LockCard(app: App) {
+    val c = LocalPaint.current
+    val now = app.locks
+    if (now == null) { Card { Note("To lock the display, keyboard and mouse of the PC from here, update Freefall on the PC to version 0.10.0.") }; return }
+    val shown = app.locking ?: now
+    var open by rememberSaveable { mutableStateOf(false) }
+    Card(border = if (now.any) c.landed else c.edge) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(if (now.any) R.drawable.lock else R.drawable.lock_open), null, Modifier.size(24.dp), tint = if (now.any) c.landed else c.ink2)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("At the PC", fontWeight = FontWeight.SemiBold)
+                Note(if (app.locking != null) "One moment" else now.words())
+            }
+        }
+        app.state?.part("lock")?.text("note")?.takeIf { it.isNotEmpty() }?.let { Spacer(Modifier.height(8.dp)); Note(it, color = c.hold) }
+        Spacer(Modifier.height(12.dp))
+        val press = { app.lock(now.toggled()) }
+        if (now.any) OutlinedButton(press, Modifier.fillMaxWidth().height(50.dp), enabled = app.locking == null, shape = RoundedCornerShape(12.dp)) { Text(if (now.both) "Unlock both" else "Unlock", color = c.ink, fontWeight = FontWeight.SemiBold) }
+        else Button(press, Modifier.fillMaxWidth().height(50.dp), enabled = app.locking == null, shape = RoundedCornerShape(12.dp)) { Text("Lock display, keyboard and mouse", fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center) }
+        if (!open) TextButton({ open = true }, Modifier.align(Alignment.CenterHorizontally)) { Text("Only one of them", color = c.ink2) }
+        else {
+            Spacer(Modifier.height(12.dp))
+            Choice("Display", "Blurred at the PC. Here you see it clearly.", shown.display) { app.lock(shown.copy(display = it)) }
+            Spacer(Modifier.height(10.dp))
+            Choice("Keyboard and mouse", "They do nothing at the PC. This phone works on.", shown.input) { app.lock(shown.copy(input = it)) }
+            Spacer(Modifier.height(10.dp))
+            Note("Without the phone, a sign-in to Windows at the PC ends both.")
+        }
+    }
 }
 
 private fun asks(s: JsonObject?) = s?.text("asks").orEmpty().isNotEmpty()
@@ -437,6 +472,7 @@ private fun Live(app: App, close: () -> Unit) {
         onDispose { activity?.volumeControlStream = AudioManager.STREAM_MUSIC }
     }
 
+    var locks by rememberSaveable { mutableStateOf(false) }
     var closer by remember { mutableStateOf(false) }
     val picture = @Composable { m: Modifier -> Monitor(app, busy, m) { closer = it } }
     val head = @Composable {
@@ -451,6 +487,7 @@ private fun Live(app: App, close: () -> Unit) {
                 }
             }
             IconButton({ talks = !talks; app.store.talk = talks; if (!talks) { Talk.drop(); if (a.on) a.quiet() } }) { Icon(painterResource(if (talks) R.drawable.sound else R.drawable.silent), if (talks) "Talking is on" else "Talking is off", tint = if (talks) c.ink else c.ink2) }
+            IconButton({ locks = true }, enabled = here) { Icon(painterResource(if (app.locks?.any == true) R.drawable.lock else R.drawable.lock_open), if (app.locks?.any == true) "The PC is locked for others" else "Lock the PC for others", tint = if (!here) c.edge else if (app.locks?.any == true) c.landed else c.ink) }
             IconButton({ leave() }) { Icon(painterResource(R.drawable.close), "Close", tint = c.ink) }
         }
     }
@@ -517,6 +554,7 @@ private fun Live(app: App, close: () -> Unit) {
         }
     }
 
+    if (locks) LockSheet(app) { locks = false }
     Surface(Modifier.fillMaxSize(), color = c.surface) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
             val (wide, tall) = maxWidth to maxHeight
@@ -540,6 +578,12 @@ private fun Live(app: App, close: () -> Unit) {
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LockSheet(app: App, close: () -> Unit) = ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = LocalPaint.current.surface) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 28.dp)) { LockCard(app); app.problem?.let { Spacer(Modifier.height(10.dp)); Note(it, color = LocalPaint.current.cutaway) } }
 }
 
 /** The picture itself. Two fingers or a double tap bring it closer; then it follows the pointer while the PC works. */

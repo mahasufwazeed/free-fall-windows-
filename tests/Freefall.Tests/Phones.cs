@@ -146,7 +146,7 @@ static class Phones
     /// what a PC would say: a task with steps, a question before "delete", an answer. "Remove this phone" does that.
     public static int Host(string relays, string? picture)
     {
-        var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "0.9.0", ["live"] = true, ["mode"] = "Drive", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
+        var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "0.10.0", ["live"] = true, ["mode"] = "Drive", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
         var gate = new Lock();
         var askedAt = 0L;
         string Now() { lock (gate) { if (state["question"] is JsonObject q) q["left"] = Math.Max(0, 60 - (int)((Environment.TickCount64 - askedAt) / 1000)); return Said(state).ToJsonString(); } }
@@ -255,6 +255,10 @@ static class Phones
             ["step"] = step is null ? null : new JsonObject { ["text"] = step, ["state"] = "done", ["time"] = "0.4 s" },
         });
         if (Environment.GetEnvironmentVariable("HOST_OLD") is null) Talk(false);
+        // Its locks. HOST_LOCK=no: it refuses. HOST_LOCK=old: it knows none yet.
+        var locks = Environment.GetEnvironmentVariable("HOST_LOCK") ?? "";
+        void Lock(bool display, bool input, string? note = null) => Set(s => s["lock"] = new JsonObject { ["display"] = display, ["input"] = input, ["note"] = note });
+        if (locks != "old") Lock(false, false);
         void HangUp(string? why) { voice?.Dispose(); voice = null; Talk(false, why); Log($"talk is over, {call.In.Lost} lost"); }
         host.Heard += (d, p) =>
         {
@@ -316,6 +320,10 @@ static class Phones
                 case "do" when Now().Contains("\"question\":") && Freefall.Core.Quick.Parse(text, Freefall.Core.Around.Nothing with { Asking = true }) is [{ What: Freefall.Core.Do.Yes or Freefall.Core.Do.No } q]: answer.Add(q.What == Freefall.Core.Do.Yes); break;
                 case "do": tongue = m.TryGetProperty("lang", out var lang) ? lang.GetString()! : Freefall.Core.Tongue.Of(text, tongue); _ = Task.Run(() => Play(text)); break;
                 case "answer": answer.Add(m.GetProperty("yes").GetBoolean()); if (voice is not null) Set(s => { s.Remove("question"); s["line"] = "Live on your phone"; }); break;
+                case "lock":
+                    if (locks == "no") Lock(false, false, "This Windows cannot hide the display and still show it to the phone. That needs Windows 10 version 2004 or newer.");
+                    else if (locks != "old") Lock(m.GetProperty("display").GetBoolean(), m.GetProperty("input").GetBoolean());
+                    break;
                 case "talk":
                     var round = m.GetProperty("round").GetInt64();
                     if (!m.GetProperty("on").GetBoolean()) { if (voice is not null && call.Round == round) HangUp(null); break; }

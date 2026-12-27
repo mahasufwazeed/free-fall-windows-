@@ -73,6 +73,13 @@ public sealed partial class SettingsWindow
             Toggle(m, "Keep this PC awake", "A PC that sleeps or is locked cannot be used from afar. With this on it does neither by itself, so whoever is at the desk can use it, too.", S.PhoneAwake, x => { S.PhoneAwake = x; S.Save(); _app.UsePhones(); });
         }
 
+        var k = Section("Lock this PC, but not for your phone");
+        void Lock(bool display, bool input) { if (_app.LockHere(display, input) is { } why) MessageBox.Show(this, why, "Freefall", MessageBoxButton.OK, MessageBoxImage.Information); }
+        Add(k, Row("Display, keyboard and mouse", "Both at the same time. The phone has the same button.", Ui.Button("Lock both", () => Lock(true, true), S.Phones.Count > 0 ? "Primary" : "ButtonBase")));
+        Add(k, Row("Display", "Blurs it for whoever is at the PC. Your phone sees it clearly.", Ui.Button("Lock the display", () => Lock(true, false))));
+        Add(k, Row("Keyboard and mouse", "They do nothing at the PC. Your phone works on.", Ui.Button("Lock keyboard and mouse", () => Lock(false, true))));
+        k.Children.Add(Ui.Text("To unlock: tap on the phone. Or here press Ctrl+Alt+Del, choose “Lock”, and sign in to Windows. Windows keeps this way open for you, whatever happens to Freefall or the phone. When the PC restarts, the locks are off.", "Note", new(2, 8, 0, 0)));
+
         var w = Section("The way between them");
         var lines = p.Lines;
         var state = lines.Count == 0 ? "Not in use." : string.Join("\n", lines.Select(r => $"{r.Name}: {(r.Up ? "connected" : r.Trouble ?? "connecting")}"));

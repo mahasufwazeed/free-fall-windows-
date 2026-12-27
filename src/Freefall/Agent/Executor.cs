@@ -14,6 +14,8 @@ public interface IOverlay
     void ClearDrawings(bool byUser);
     void FlyTo(double x, double y);
     void Copied(byte[] png);
+    /// Draws the locks on the display, or takes them away. Returns why it cannot.
+    string? Shade(Locks now);
     /// Hides one of Freefall's own windows until the task is over. False when it is not one that can.
     bool StepAside(nint window);
 }

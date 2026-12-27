@@ -90,6 +90,17 @@
           <StackPanel><TextBlock Text="Live" Style="{StaticResource Strong}"/><TextBlock x:Name="LiveNote" Style="{StaticResource Note}"/></StackPanel>
         </DockPanel>
 
+        <StackPanel Margin="2,12,0,0">
+          <TextBlock Text="Lock this PC, but not for your phone" Style="{StaticResource Strong}"/>
+          <TextBlock x:Name="LockNote" Style="{StaticResource Note}" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite"/>
+          <WrapPanel>
+            <Button x:Name="LockBoth" Click="OnLockBoth" Margin="0,0,6,6" AutomationProperties.Name="Lock display, keyboard and mouse" ToolTip="Blurs this display, and switches keyboard and mouse off">
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE72E;" Style="{StaticResource Glyph}" FontSize="12" Margin="0,1,7,0"/><TextBlock Text="Lock both" FontWeight="SemiBold"/></StackPanel></Button>
+            <Button Content="Display" Click="OnLockDisplay" Margin="0,0,6,6" AutomationProperties.Name="Lock only the display" ToolTip="Blurs this display. The phone sees it clearly"/>
+            <Button Content="Keyboard and mouse" Click="OnLockInput" Margin="0,0,0,6" AutomationProperties.Name="Lock only keyboard and mouse" ToolTip="Keyboard and mouse do nothing here. The phone works on"/>
+          </WrapPanel>
+        </StackPanel>
+
         <Border x:Name="AnswerCard" Style="{StaticResource Card}" Margin="0,12,0,0" Visibility="{Binding Answer, Converter={StaticResource Show}}">
           <StackPanel>
             <TextBox Text="{Binding Answer, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" Background="Transparent" BorderThickness="0" Padding="0" Margin="-2,0,0,0" MinHeight="0" FontSize="13" AutomationProperties.Name="Answer">

@@ -35,6 +35,9 @@ class App : Application() {
     /** Asked for, and not confirmed by the PC yet. */
     var sending by mutableStateOf<Pair<String, String>?>(null)
     var problem by mutableStateOf<String?>(null)
+    /** The locks as the user just chose them, until the PC says how they are. */
+    var locking by mutableStateOf<Locks?>(null)
+    val locks get() = Locks.of(state)
     val film = Film()
     var pictureProblem by mutableStateOf<String?>(null)
     /** While a PC is being connected: its name, then the digits. */
@@ -87,8 +90,9 @@ class App : Application() {
                     "screen", "live" -> if (watching && !film.now) pictureProblem = "${p.name} did not answer."
                     "talk" -> if (what.on("on")) agent.end("${p.name} did not answer.")
                     "answer", "reply", "stop" -> problem = "That did not reach ${p.name}."
+                    "lock" -> { locking = null; problem = "${p.name} did not answer, so its locks are as they were." }
                 }
-                if (what.text("t") !in listOf("screen", "live", "talk", "agent")) Talk.lost(this@App, "That did not reach the PC. Is it on and awake?")
+                if (what.text("t") !in listOf("screen", "live", "talk", "agent", "lock")) Talk.lost(this@App, "That did not reach the PC. Is it on and awake?")
                 Watch.look(this@App)
             }
         })
@@ -99,7 +103,7 @@ class App : Application() {
 
     private fun hear(o: JsonObject) {
         when (o.text("t")) {
-            "state" -> { state = o; stateAt = android.os.SystemClock.elapsedRealtime(); Talk.look(this); Watch.look(this); agent.look() }
+            "state" -> { if (locking != null && (Locks.of(o) == locking || Locks.of(o) != locks || !o.part("lock")?.text("note").isNullOrEmpty())) locking = null; state = o; stateAt = android.os.SystemClock.elapsedRealtime(); Talk.look(this); Watch.look(this); agent.look() }
             "words" -> agent.words(o)
             "noscreen" -> pictureProblem = o.text("why")
             "gone" -> forget("${pc?.name ?: "The PC"} removed this phone. Connect it again if that was not meant.")
@@ -132,6 +136,15 @@ class App : Application() {
     /** Nobody looks, and nothing runs: the line is not needed much longer. */
     fun closeSoon() { main.removeCallbacks(later); main.postDelayed(later, 5000) }
     fun clear() { problem = null; link?.ask("clear") }
+    private var lockSaid = 0L
+    /** The blur on the display of the PC, and its keyboard and mouse. */
+    fun lock(want: Locks) {
+        problem = null
+        open()
+        lockSaid = maxOf(lockSaid + 1, System.currentTimeMillis())
+        locking = want
+        link?.ask("lock", want.message(lockSaid), true)
+    }
 
     /** The live view is on the phone's screen. */
     var watching = false
@@ -205,6 +218,7 @@ class App : Application() {
         store.pc = null
         pc = null
         state = null
+        locking = null
         watching = false
         film.end()
         joinProblem = why

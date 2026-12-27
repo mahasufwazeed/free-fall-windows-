@@ -10,8 +10,8 @@
     <RootNamespace>Freefall</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\freefall.ico</ApplicationIcon>
-    <Version>0.9.0</Version>
-    <FileVersion>0.9.0.0</FileVersion>
+    <Version>0.10.0</Version>
+    <FileVersion>0.10.0.0</FileVersion>
     <Product>Freefall for Windows</Product>
     <AssemblyTitle>Freefall</AssemblyTitle>
     <Description>Talk. It clicks. Freefall for Windows.</Description>

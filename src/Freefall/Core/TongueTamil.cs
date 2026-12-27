@@ -58,6 +58,19 @@ public static partial class Tongue
         Restart the PC?|கணினியை மறுபடியும் தொடங்கட்டுமா?
         Sign out of Windows|விண்டோஸிலிருந்து வெளியேறு
         Sign out of Windows?|விண்டோஸிலிருந்து வெளியேறட்டுமா?
+        Lock the display|டிஸ்ப்ளேவைப் பூட்டு
+        Lock the keyboard and mouse|கீபோர்டையும் மவுஸையும் பூட்டு
+        Lock the display, keyboard and mouse|டிஸ்ப்ளே, கீபோர்ட், மவுஸ் மூன்றையும் பூட்டு
+        Unlock the display|டிஸ்ப்ளேவின் பூட்டைத் திற
+        Unlock the keyboard and mouse|கீபோர்ட், மவுஸ் பூட்டைத் திற
+        Unlock the display, keyboard and mouse|டிஸ்ப்ளே, கீபோர்ட், மவுஸ் பூட்டைத் திற
+        The display is locked|டிஸ்ப்ளே பூட்டப்பட்டது
+        Keyboard and mouse are locked|கீபோர்டும் மவுஸும் பூட்டப்பட்டன
+        Display, keyboard and mouse are locked|டிஸ்ப்ளே, கீபோர்ட், மவுஸ் மூன்றும் பூட்டப்பட்டன
+        Nothing is locked|எதுவும் பூட்டப்பட்டிருக்கவில்லை
+        Connect a phone first. With keyboard and mouse locked only the phone could use this PC|முதலில் ஒரு போனை இணைக்கவும். கீபோர்டும் மவுஸும் பூட்டியிருக்கும்போது போன் மட்டுமே இந்தக் கணினியை இயக்க முடியும்
+        Unlock it on your phone, or sign in to Windows here: press Ctrl+Alt+Del, choose “Lock”, and sign in|உங்கள் போனில் திறக்கவும். அல்லது இங்கே Ctrl+Alt+Del அழுத்தி, “Lock” தேர்ந்தெடுத்து, விண்டோஸில் உள்நுழையவும்
+        Windows itself is locked on that PC. Nobody gets in there|அந்தக் கணினியில் விண்டோஸ் பூட்டப்பட்டிருக்கிறது. அங்கே யாரும் உள்ளே போக முடியாது
         Search the web|இணையத்தில் தேடு
         Scroll up|மேலே நகர்த்து
         Scroll down|கீழே நகர்த்து

@@ -65,15 +65,16 @@ public sealed record InputEvent(EventKind Kind)
     };
 }
 
-/// What the agent holds down right now (drive mode), so a stop can let go of it.
+/// What the agent holds down right now (drive mode), so a stop can let go of it. One thread presses while others ask.
 public sealed class Held
 {
     readonly List<string> _keys = [];
     readonly List<MouseButton> _buttons = [];
     (double, double)? _pointer, _pressedAt;
+    readonly Lock _gate = new();
 
-    public IReadOnlyList<string> Keys => _keys;
-    public bool IsEmpty => _keys.Count == 0 && _buttons.Count == 0;
+    public IReadOnlyList<string> Keys { get { lock (_gate) return [.. _keys]; } }
+    public bool IsEmpty { get { lock (_gate) return _keys.Count == 0 && _buttons.Count == 0; } }
     public static MouseButton? ButtonOf(string key) => key switch
     {
         "mouse_left" => MouseButton.Left, "mouse_right" => MouseButton.Right, "mouse_middle" => MouseButton.Middle, _ => null,
@@ -81,7 +82,7 @@ public sealed class Held
 
     public void Apply(InputEvent e)
     {
-        switch (e.Kind)
+        lock (_gate) switch (e.Kind)
         {
             case EventKind.KeyDown when !_keys.Contains(e.Key): _keys.Add(e.Key); break;
             case EventKind.KeyUp: _keys.Remove(e.Key); break;
@@ -97,20 +98,23 @@ public sealed class Held
         }
     }
 
-    public List<string> Names() => [.. _keys, .. _buttons.Select(b => $"mouse_{b.ToString().ToLowerInvariant()}")];
+    public List<string> Names() { lock (_gate) return [.. _keys, .. _buttons.Select(b => $"mouse_{b.ToString().ToLowerInvariant()}")]; }
 
     /// Everything up: buttons first, then keys in reverse. `back` first returns a held
     /// button to where it went down, since a button acts where it is let go.
     public List<InputEvent> ReleaseEvents(bool back)
     {
         var o = new List<InputEvent>();
-        if (back && _buttons.Count > 0 && _pressedAt is var (x, y)) o.Add(new(EventKind.Move) { X = x, Y = y });
-        o.AddRange(_buttons.Select(b => new InputEvent(EventKind.ButtonUp) { Button = b }));
-        o.AddRange(Enumerable.Reverse(_keys).Select(k => new InputEvent(EventKind.KeyUp) { Key = k }));
+        lock (_gate)
+        {
+            if (back && _buttons.Count > 0 && _pressedAt is var (x, y)) o.Add(new(EventKind.Move) { X = x, Y = y });
+            o.AddRange(_buttons.Select(b => new InputEvent(EventKind.ButtonUp) { Button = b }));
+            o.AddRange(Enumerable.Reverse(_keys).Select(k => new InputEvent(EventKind.KeyUp) { Key = k }));
+        }
         return o;
     }
 
-    public void Clear() { _keys.Clear(); _buttons.Clear(); _pressedAt = null; }
+    public void Clear() { lock (_gate) { _keys.Clear(); _buttons.Clear(); _pressedAt = null; } }
 }
 
 public static class Planner

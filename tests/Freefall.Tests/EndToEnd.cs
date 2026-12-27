@@ -270,7 +270,7 @@ static class EndToEnd
     [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO i);
     /// The Freefall that someone uses on this PC, perhaps from a phone: then nobody touches the keys, and still these
     /// tests would take the screen, the mouse and the one place to act away from it. Its log says when it did something.
-    static double QuietSeconds()
+    internal static double QuietSeconds()
     {
         try
         {
@@ -351,6 +351,7 @@ static class EndToEnd
         i.Environment["FREEFALL_VAULT"] = Vault; // never the user's own keys
         i.Environment["FREEFALL_MICROPHONE"] = Clip; // nobody is recorded: silence, or a recording this test puts there
         i.Environment["FREEFALL_POWER"] = "pretend"; // never locks or shuts down this PC
+        i.Environment["FREEFALL_LOCK"] = "polite"; // a real hand at this PC ends its display, keyboard and mouse lock at once
         i.Environment["FREEFALL_SCREENSHOTS"] = Path.Combine(_work, "shots");
         i.Environment["FREEFALL_GEMINI_BASE_URL"] = $"http://localhost:{LiveServer.Port}/v1beta";
         if (_model is not null) i.Environment["FREEFALL_OLLAMA_BASE_URL"] = $"http://localhost:{ModelServer.Port}/v1";
@@ -444,7 +445,7 @@ static class EndToEnd
             var k = 1366 / d.Bounds.W;
             string At(string name, double dx = 0.5, double dy = 0.5) { var r = fx.Rect(name); return $"{Math.Round((r.X + r.W * dx - d.Bounds.X) * k)} {Math.Round((r.Y + r.H * dy - d.Bounds.Y) * k)}"; }
             object Settings(string mode, bool drive = false, bool priv = false, bool seen = true) => new { Onboarded = true, OpenKeys = "Ctrl+Alt+Shift+F11", TalkKeys = "Ctrl+Alt+Shift+F12", Mode = mode, DriveAllowed = drive, Provider = "Local", Models = new Dictionary<string, string> { ["Local"] = "scripted" }, ModelSeesFreefall = seen, Accepted = Array.Empty<string>(), PrivateMode = priv, PrivateApp = priv ? "Freefall-fixture" : "", Countdown = 6, ShowBuddy = true };
-            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("phone", Phone), ("watch", Watch), ("call", Calling), ("android", Android), ("real", Real), ("reallong", RealLong) };
+            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("phone", Phone), ("watch", Watch), ("call", Calling), ("locks", Locked), ("android", Android), ("real", Real), ("reallong", RealLong) };
             foreach (var (name, go) in suites) if (only.Length == 0 ? name is not ("real" or "android") : only.Split(',').Contains(name)) { Console.WriteLine($"{name}  ({clock.Elapsed.TotalSeconds:0} s)"); go(); }
 
             void Background()
@@ -1157,8 +1158,10 @@ static class EndToEnd
                         Typed("new tab");
                         Check($"{mode}, web page: “new tab”", Until(() => !Home(), 4), Win32.Title(page.Window));
                         Front(page.Window);
+                        n = Tasks().Count;
                         Tell("next tab");
                         Check($"{mode}, web page: “next tab” by voice", Until(Home, 4), $"{Win32.Title(page.Window)} {LogTail(4)}");
+                        Until(() => Tasks().Count > n, 4); // or a slow PC takes it for the end of what comes next
                         Typed("next tab");
                         Typed("close tab");
                         Check($"{mode}, web page: “close tab”", Until(Home, 4), Win32.Title(page.Window));
@@ -1823,6 +1826,148 @@ static class EndToEnd
                     if (System.Text.Json.Nodes.JsonNode.Parse(File1("settings.json") is { Length: > 0 } t ? t : "{}")!["Phones"] is System.Text.Json.Nodes.JsonArray all)
                         foreach (var d in all) KeyVault.Delete($"phone-{d!["Id"]}");
                 }
+            }
+
+            // The display lock and the keyboard and mouse lock, from a phone made of code. What this test types and clicks
+            // stands for a person at the PC.
+            void Locked()
+            {
+                if (KeyVault.Vault != Vault) throw new InvalidOperationException("the tests would touch the user's own keys, so nothing was tried");
+                using var relay = new FakeRelay();
+                var secret = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+                const string id = "e2elocks", All = "Lock display, keyboard and mouse";
+                nint Shown(string title) => Windows().FirstOrDefault(h => Win32.IsWindowVisible(h) && Win32.Title(h) == title);
+                nint Sheet() => Shown("Freefall display lock");
+                nint Sign() => Shown("Freefall keyboard and mouse lock");
+                POINT Mouse() { Win32.GetCursorPos(out var p); return p; }
+                // The keyboard goes to the text field: on a button a letter would do nothing, lock or no lock.
+                void Field() { Front(fx.Window); AutomationElement.FromHandle(fx.Window).FindFirst(TreeScope.Descendants, new AndCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit), new PropertyCondition(AutomationElement.NameProperty, "Name")))!.SetFocus(); Thread.Sleep(150); }
+                // Someone at the PC types into the window in front, clicks where the pointer is and moves it.
+                void Someone(ushort key = 0x51)
+                {
+                    Press(key);
+                    Send(new INPUT { type = 0, u = new() { mi = new() { dwFlags = 2 } } }, new INPUT { type = 0, u = new() { mi = new() { dwFlags = 4 } } });
+                    Nudge(-9, -9);
+                    Thread.Sleep(250);
+                }
+                void Session(int what) { foreach (var h in Windows()) if (Win32.ClassName(h).StartsWith(".NET-BroadcastEventWindow")) SendMessageTimeoutW(h, 0x02B1, what, 0, 2, 3000, out _); }
+                try
+                {
+                    KeyVault.Save($"phone-{id}", Convert.ToBase64String(secret));
+                    var phones = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["Id"] = id, ["Name"] = "Test phone" });
+                    object With() => Knowing(("PhoneOn", true), ("Phones", phones.DeepClone()), ("PhoneRelay", relay.Address), ("DriveAllowed", true), ("Mode", "Drive"), ("Countdown", 4), ("PhoneSees", true));
+                    StartApp(With());
+                    using var ph = new CodePhone(relay.Address, secret, "Test phone");
+                    JsonElement S() { ph.Ping(); return ph.Last("state") ?? default; }
+                    (bool Display, bool Input, string Note) L() => S() is { ValueKind: JsonValueKind.Object } st && st.TryGetProperty("lock", out var l) ? (l.GetProperty("display").GetBoolean(), l.GetProperty("input").GetBoolean(), l.Text("note")) : (false, false, "nothing");
+                    string Asked() => S() is { ValueKind: JsonValueKind.Object } st && st.TryGetProperty("question", out var x) ? x.Text("id") : "";
+                    long n = 10;
+                    void Lock(bool display, bool input, long at = 0) => ph.Say(new() { ["t"] = "lock", ["id"] = Guid.NewGuid().ToString("N"), ["display"] = display, ["input"] = input, ["n"] = at > 0 ? at : ++n });
+                    bool Is(bool display, bool input) => Until(() => L() is var l && l.Display == display && l.Input == input, 5);
+                    byte[]? Look() { int had; lock (ph.Got) had = ph.Pictures.Count; ph.Say(new() { ["t"] = "screen", ["id"] = Guid.NewGuid().ToString("N") }); return Until(() => { lock (ph.Got) return ph.Pictures.Count > had; }, 6) ? ph.Pictures[^1] : null; }
+                    Check("the phone reaches the PC", ph.Join(8) && Until(() => S() is { ValueKind: JsonValueKind.Object } st && st.GetProperty("ready").GetBoolean(), 8), LogTail());
+                    Check("the PC says that nothing is locked", L() is (false, false, ""), L());
+                    Front(fx.Window);
+                    _model.Play($"click {At("name")}\ndone \"there\"\n"); ph.Do("go to the name field please"); Until(() => Tasks().Count > 0, 10);
+                    fx.Mark(); Press(0x51);
+                    Check("before the lock a person can type", Until(() => fx.Saw("name"), 3), string.Join(" / ", fx.New));
+                    var sharp = Look();
+
+                    // Both, with one message
+                    var clock = Stopwatch.StartNew();
+                    Lock(true, true);
+                    Check("one tap on the phone locks both", Is(true, true) && Until(() => Sheet() != 0, 3), L() + LogTail());
+                    Console.WriteLine($"       {clock.ElapsedMilliseconds} ms until both are locked");
+                    Check("the display is covered to the edge", Win32.GetWindowRect(Sheet(), out var all) && all.ToRectD() == Displays.All()[0].Bounds, all.ToRectD());
+                    Check("and that is left out of every picture", Win32.GetWindowDisplayAffinity(Sheet(), out var how) && how == 0x11, how);
+                    fx.Mark(); var was = Mouse();
+                    Someone();
+                    Check("a person's keys and clicks do nothing", fx.New.Length == 0, string.Join(" / ", fx.New));
+                    Check("the pointer stays", Mouse() is var p && p.X == was.X && p.Y == was.Y, $"{Mouse().X} {Mouse().Y}, was {was.X} {was.Y}");
+                    Press(OpenPanel); Thread.Sleep(600);
+                    Check("the panel does not open", Shown("Freefall") == 0);
+                    Press(0x1B); Press(0x1B);
+                    Check("Freefall's own buddy tells nothing", Shown("Freefall buddy") == 0);
+                    var seen = Look();
+                    var (a, b) = (sharp is null ? 0 : Freefall.Tests.Curtains.Detail(sharp), seen is null ? 0 : Freefall.Tests.Curtains.Detail(seen));
+                    Check("the phone sees the screen as sharp as before", a > 0 && Math.Abs(a - b) < a * 0.15, $"{a:0.00} before, {b:0.00} locked");
+
+                    // The phone works on
+                    fx.Mark(); ph.Do("click save");
+                    Check("the phone clicks", Until(() => fx.Saw("click save"), 6), string.Join(" / ", fx.New) + LogTail());
+                    fx.Mark(); var tasks = Tasks().Count;
+                    _model.Play($"click {At("name")}\npress ctrl+a\ntype \"FROM THE PHONE\"\ndone \"typed\"\n"); ph.Do("write something into the name field for me");
+                    Check("and types", Until(() => fx.Saw("name FROM THE PHONE"), 10), string.Join(" / ", fx.New.TakeLast(3)) + LogTail());
+                    Until(() => Tasks().Count > tasks, 8); tasks = Tasks().Count;
+                    fx.Mark(); _model.Play($"click {At("delete")}\ndone \"saved\"\n"); ph.Do("save this page and close it");
+                    Check("a question comes to the phone", Until(() => Asked().Length > 0, 10), S().ToString());
+                    Check("and is not on the locked display", Shown("Freefall asks") == 0);
+                    Press(0x0D); Press(0x59); Thread.Sleep(300);
+                    Check("nobody at the PC answers it", Asked().Length > 0 && !fx.Saw("click delete"), string.Join(" / ", fx.New));
+                    ph.Say(new() { ["t"] = "answer", ["id"] = Guid.NewGuid().ToString("N"), ["q"] = Asked(), ["yes"] = true });
+                    Check("the phone answers it", Until(() => fx.Saw("click delete"), 8), string.Join(" / ", fx.New) + LogTail());
+                    Until(() => Tasks().Count > tasks, 8);
+                    Check("the lock held all the time", L() is (true, true, _) && Sheet() != 0 && LogTail(400).Split("display lock: grey").Length < 3, L() + LogTail(12));
+
+                    // One of them
+                    Lock(true, false);
+                    Check("the phone opens only keyboard and mouse", Is(true, false) && Sheet() != 0, L());
+                    Lock(true, true, n - 1);
+                    Thread.Sleep(400);
+                    Check("what comes late changes nothing", L() is (true, false, _), L());
+                    Field(); fx.Mark(); Press(0x5A);
+                    Check("keys work again", Until(() => fx.Saw("name"), 3), string.Join(" / ", fx.New));
+                    Press(OpenPanel); Thread.Sleep(600);
+                    Check("but no panel opens over the blur", Shown("Freefall") == 0);
+                    Lock(false, true);
+                    Check("only keyboard and mouse: the display is clear and says so", Is(false, true) && Until(() => Sheet() == 0 && Sign() != 0, 3), L());
+                    Field(); fx.Mark(); Someone();
+                    Check("and a person's keys do nothing", fx.New.Length == 0, string.Join(" / ", fx.New));
+                    ph.Do("unlock");
+                    Check("“unlock” said on the phone opens it", Is(false, false) && Until(() => Sheet() == 0 && Sign() == 0, 3), L() + LogTail());
+                    ph.Do("டிஸ்ப்ளே கீபோர்ட் மவுஸ் லாக் பண்ணு");
+                    Check("in Tamil it locks both", Is(true, true), L() + LogTail());
+
+                    // Whoever knows the way into Windows
+                    Session(7);
+                    Check("Windows' own lock is noticed", Until(() => S().GetProperty("locked").GetBoolean(), 4), S().ToString());
+                    Check("both stay locked behind it", L() is (true, true, _), L());
+                    Session(8);
+                    Check("a sign-in to Windows opens both", Is(false, false) && Until(() => Sheet() == 0, 3), L() + LogTail());
+                    Check("and the phone learns of it", L().Note.Contains("signed in"), L());
+                    Check("the pointer is free again", Until(() => { was = Mouse(); Nudge(-7, 0); Thread.Sleep(60); return Mouse().X != was.X; }, 3));
+
+                    // The button at the PC
+                    bool Panel() { for (var i = 0; i < 3; i++) { Polite(); Press(OpenPanel); if (Until(() => Part("Freefall", All) is not null, 2)) return true; } return false; }
+                    Check("the panel has the button", Panel(), LogTail());
+                    Check("it locks both", Push("Freefall", All) && Is(true, true) && Until(() => Shown("Freefall") == 0, 3), L() + LogTail());
+
+                    // The phone goes away for good
+                    ph.Say(new() { ["t"] = "leave", ["id"] = Guid.NewGuid().ToString("N") });
+                    Check("without a phone the keyboard is free, the display stays locked", Until(() => LogTail(8).Contains("no phone is connected"), 5) && Sheet() != 0, LogTail(8));
+                    Field(); fx.Mark(); Press(0x5A);
+                    Check("keys work", Until(() => fx.Saw("name"), 3), string.Join(" / ", fx.New));
+
+                    // Freefall ends while it is locked
+                    PostMessageW(Sheet(), 0x10, 0, 0); Thread.Sleep(400);
+                    Check("another program cannot close the blur", Sheet() != 0);
+                    foreach (var h in Windows()) SendMessageTimeoutW(h, 0x11, 0, 0, 2, 3000, out _);
+                    foreach (var h in Windows()) PostMessageW(h, 0x16, 1, 0);
+                    Check("Freefall ends", _app!.WaitForExit(8000), LogTail());
+                    Check("and leaves Windows locked behind it", LogTail(12).Contains("so Windows locks") && LogTail(12).Contains("power: locked (pretended)"), LogTail(12));
+                    _app = null;
+
+                    // Without a phone
+                    StartApp(Settings("Drive", drive: true));
+                    Check("without a phone the panel has the button, too", Panel(), LogTail());
+                    Push("Freefall", All);
+                    Check("but it locks nobody out, and leads to connecting a phone", Until(() => Win("Freefall settings") is not null || Texts("Freefall").Any(t => t.StartsWith("Connect a phone first")), 5) && Sheet() == 0 && Sign() == 0, LogTail());
+                    Field(); fx.Mark(); Press(0x5A);
+                    Check("the keyboard is free", Until(() => fx.Saw("name"), 3), string.Join(" / ", fx.New));
+                }
+                // Whatever goes wrong here: this PC does not stay locked.
+                catch (Exception e) when (e is not InUse) { Check("no surprise", false, e.ToString()); }
+                finally { StopApp(); KeyVault.Delete($"phone-{id}"); }
             }
 
             // A phone made of code, through a relay of our own. Nobody touches the PC.

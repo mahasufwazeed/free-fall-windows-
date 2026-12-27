@@ -50,11 +50,13 @@ public partial class App : Application
             return;
         }
         DispatcherUnhandledException += (_, x) => { Log.Write($"ui: {x.Exception.GetType().Name}: {x.Exception.Message} {string.Join(" < ", (x.Exception.StackTrace ?? "").Split('\n').Take(5).Select(l => l.Trim()))}"); x.Handled = true; };
-        AppDomain.CurrentDomain.UnhandledException += (_, x) => { Log.Write($"crash: {x.ExceptionObject}"); LastEnd.Say($"a crash ({x.ExceptionObject.GetType().Name})"); };
+        AppDomain.CurrentDomain.UnhandledException += (_, x) => { Log.Write($"crash: {x.ExceptionObject}"); LastEnd.Say($"a crash ({x.ExceptionObject.GetType().Name})"); _app?.LeaveLocked(); };
         TaskScheduler.UnobservedTaskException += (_, x) => { Log.Write($"task: {x.Exception.InnerException?.Message}"); x.SetObserved(); };
 
         LastEnd.Begin(Log.AppVersion, System.IO.File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, "freefall-files.txt")) ? System.IO.File.GetLastWriteTimeUtc(System.IO.Path.Combine(AppContext.BaseDirectory, "freefall-files.txt")) : null);
         Closing.Watch(this, why => { LastEnd.Say(why); Shutdown(); });
+        Gamma.Repair();
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => Gamma.Restore();
         _app = new AppState();
         Theme.Apply(_app.S.Theme);
         var overlay = new Overlay(_app);
@@ -90,6 +92,7 @@ public partial class App : Application
     void Menu()
     {
         var a = _app!;
+        if (a.Locks.Any) return;
         var m = new ContextMenu { Placement = PlacementMode.MousePoint };
         MenuItem Item(string text, Action click, bool on = false, string keys = "") { var i = new MenuItem { Header = text, IsChecked = on, InputGestureText = keys }; i.Click += (_, _) => click(); m.Items.Add(i); return i; }
         Item("Open Freefall", OpenPanel, keys: a.S.OpenKeys);
@@ -97,6 +100,7 @@ public partial class App : Application
         m.Items.Add(new Separator { Margin = new(4), Opacity = 0.3 });
         foreach (var mode in (Mode[])[Mode.DryRun, Mode.Background, Mode.Drive, Mode.Guide]) Item(mode.Title(), () => a.SetMode(mode), a.S.Mode == mode);
         m.Items.Add(new Separator { Margin = new(4), Opacity = 0.3 });
+        Item("Lock display, keyboard and mouse", () => a.LockHere(true, true)).IsEnabled = a.S.Onboarded;
         Item("History", () => HistoryWindow.Open(a));
         Item("Settings", () => a.OpenSettings());
         Item("Quit Freefall", () => { LastEnd.Say("Quit in the tray menu"); Shutdown(); });

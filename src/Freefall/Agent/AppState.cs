@@ -122,7 +122,7 @@ public sealed partial class AppState : Observable, ISessionHost
     public string ModeNote => Providers.Named(S.Provider).Scripted && S.Mode is Mode.Background or Mode.Drive ? "The Demo model only plans. Pick a real model to let it act." : Mode.Note();
     public string? PrivateAppName => !S.PrivateMode ? null : S.PrivateApp.Length == 0 ? "" : WindowList.Shareable().FirstOrDefault(a => a.Exe.Equals(S.PrivateApp, StringComparison.OrdinalIgnoreCase)).Name ?? S.PrivateApp;
     public List<string> Recipients => Disclosure.Recipients(S.Provider, S.Model, LiveOn || LiveStarting ? _liveNow.Spec : null, S.SpeechSpec, _info?.Decider);
-    public string Indicator => Disclosure.Indicator(S.PrivateMode, PrivateAppName, Recipients, _session?.Sending == true, S.VoiceLocal && !LiveOn) + (PhoneTalks ? $". Your phone talks with {LiveName}" : "") + (!_views.IsEmpty ? ". Your phone sees this screen live" : _phones?.AnyHere == true ? ". Your phone is connected" : "");
+    public string Indicator => Disclosure.Indicator(S.PrivateMode, PrivateAppName, Recipients, _session?.Sending == true, S.VoiceLocal && !LiveOn) + (PhoneTalks ? $". Your phone talks with {LiveName}" : "") + (!_views.IsEmpty ? ". Your phone sees this screen live" : _phones?.AnyHere == true ? ". Your phone is connected" : "") + (_locks.Any ? $". {_locks.Say()}" : "");
     public List<TaskRecord> Recent => [.. History.Tasks.Take(4)];
 
     public AppState()
@@ -153,6 +153,7 @@ public sealed partial class AppState : Observable, ISessionHost
         {
             Hooks = new Hooks();
             Hooks.Input += OnInput;
+            Hooks.RealHand += () => On(() => Lock(false, false, "a hand at the PC, in a test"));
         }
         catch (InvalidOperationException e) { Log.Write(e.Message); }
         ApplyTolerance();
@@ -420,7 +421,7 @@ public sealed partial class AppState : Observable, ISessionHost
 
     public void TalkDown()
     {
-        if (Talking || LiveOn || LiveStarting) return;
+        if (_locks.Input || Talking || LiveOn || LiveStarting) return;
         GetReady();
         if (!S.Covers(Recipients)) { NeedsConsent = true; FlyoutWanted?.Invoke(); return; }
         Speech.Stop();
@@ -766,6 +767,7 @@ public sealed partial class AppState : Observable, ISessionHost
         if (Task is { Ended: null } t) Elapsed = Clock(t.Seconds);
         Timed();
         LookAfterCall();
+        LookAfterLocks();
         TellPhones();
         if (Confirming is { } c)
         {
@@ -790,6 +792,7 @@ public sealed partial class AppState : Observable, ISessionHost
         Freefall for Windows {Log.AppVersion}
         Windows {Environment.OSVersion.Version}, .NET {Environment.Version}
         Mode {Mode.Wire()}, provider {S.Provider}, model {S.Model}, private {S.PrivateMode}, speech {S.Speech}
+        Locks {_locks.Say()}
         Link {Link}, problem: {Log.Redact(Problem ?? "none")}
         Last: {Log.Redact(Trouble ?? "nothing went wrong")}
         Closed before this: {LastEnd.Before ?? "in the normal way"}
@@ -800,6 +803,7 @@ public sealed partial class AppState : Observable, ISessionHost
     public void Shutdown()
     {
         _tick.Stop();
+        LeaveLocked();
         _phones?.Dispose();
         Memory.Dispose();
         _session?.Dispose();

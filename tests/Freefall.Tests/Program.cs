@@ -19,6 +19,7 @@ if (args is ["livespeed"]) return Freefall.Tests.Live.Speed();
 if (args is ["slowline"]) return Freefall.Tests.SlowLine.Measure();
 if (args is ["windows"]) return Freefall.Tests.Pictures.Windows();
 if (args is ["capture", var folder]) return Freefall.Tests.Pictures.Run(folder);
+if (args is ["curtain", ..]) return Freefall.Tests.Curtains.Run(args[1..]);
 
 int passed = 0, failed = 0;
 void Check(string name, bool ok, object? got = null) { if (ok) { passed++; return; } failed++; Console.WriteLine($"FAIL {name}{(got is null ? "" : $" (got {got})")}"); }
@@ -62,6 +63,14 @@ Check("drag goes down, moves, then up", plan.First(e => e.Kind is EventKind.Butt
 var held = new Held();
 foreach (var e in Planner.Plan(LineParser.Parse("hold shift"), m)) held.Apply(e);
 Check("hold is remembered", !held.IsEmpty && held.ReleaseEvents(true).Any(e => e.Kind == EventKind.KeyUp));
+// The report for the brain reads what is held while the hand is at work.
+var busy = new Held();
+var broke = "";
+var stopBusy = Environment.TickCount64 + 400;
+System.Threading.Tasks.Parallel.Invoke(
+    () => { while (Environment.TickCount64 < stopBusy) foreach (var e in Planner.Plan(LineParser.Parse("press ctrl+shift+t"), m)) try { busy.Apply(e); } catch (Exception x) { broke = x.GetType().Name; } },
+    () => { while (Environment.TickCount64 < stopBusy) try { busy.Names(); _ = busy.Keys.Count(k => k.Length > 0); busy.ReleaseEvents(true); } catch (Exception x) { broke = x.GetType().Name; } });
+Check("what is held can be read while it changes", broke.Length == 0, broke);
 Check("press lets go of everything", Planner.Plan(LineParser.Parse("press ctrl+shift+t"), m) is var pr && pr.Count(e => e.Kind == EventKind.KeyDown) == 3 && pr.Count(e => e.Kind == EventKind.KeyUp) == 3);
 
 // Keys
@@ -236,6 +245,7 @@ Check("the end in the log", LiveLog.Read("""live-event {"event":"end","seconds":
 foreach (var other in (string[])["brain: hello", "live-event ", "live-event nonsense", "live-event [1]", "live-event {\"event\":\"new thing\"}", "live-event {}"]) Check($"no log line from '{other}'", LiveLog.Read(other) is null);
 
 // Commands that need no model
+Freefall.Tests.Locking.Run(Check);
 Freefall.Tests.Commands.Run(Check);
 if (args is [.., "pc"]) Freefall.Tests.Commands.Pc(Check);
 

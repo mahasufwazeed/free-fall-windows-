@@ -76,6 +76,7 @@ public sealed partial class AppState
         }
         var said = "";
         string? wrong = null;
+        var phone = _viaPhone;
         for (var i = 0; i < all.Count && wrong is null; i++)
         {
             var q = all[i];
@@ -83,7 +84,7 @@ public sealed partial class AppState
             if (spoken && q.What == Do.Unmute) try { if (!SystemControl.Muted) q = q with { What = Do.Mute }; } catch (LineException) { }
             var step = new StepView { Text = T(q.Said), State = "active", Record = new() { Text = q.Said, CmdId = t.Id } };
             if (!beside) Steps.Add(step);
-            (var how, said) = await One(q, t, step, beside, i == 0, spoken);
+            (var how, said) = await One(q, t, step, beside, i == 0, spoken, phone);
             if (how == Went.Gone) return;
             if (how == Went.Model && all.Count == 1)
             {
@@ -115,7 +116,7 @@ public sealed partial class AppState
     enum Went { Done, Failed, Gone, Model }
 
     /// Does one command, and says what was done or why not.
-    async System.Threading.Tasks.Task<(Went How, string Said)> One(Quick q, TaskRecord t, StepView step, bool beside, bool first, bool spoken)
+    async System.Threading.Tasks.Task<(Went How, string Said)> One(Quick q, TaskRecord t, StepView step, bool beside, bool first, bool spoken, bool phone = false)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         string said;
@@ -129,7 +130,7 @@ public sealed partial class AppState
                 if (q.Asks && !q.Now && !await AskDirect(q, step)) throw new LineException("bad_command: " + Executor.NotAllowed);
                 if (!beside && (!ReferenceEquals(Task, t) || t.Ended is not null)) return (Went.Gone, "");
                 var h = _session?.Worked() ?? WindowList.Front()?.Hwnd ?? 0;
-                var done = q.System ? await System.Threading.Tasks.Task.Run(() => SystemControl.Run(q, h)) : q.What == Do.CloseApp ? await System.Threading.Tasks.Task.Run(() => SystemControl.CloseApp(q.Text))
+                var done = q.What == Do.Guard ? Guarded(q, phone) : q.System ? await System.Threading.Tasks.Task.Run(() => SystemControl.Run(q, h)) : q.What == Do.CloseApp ? await System.Threading.Tasks.Task.Run(() => SystemControl.CloseApp(q.Text))
                     : _session is { Open: true } s ? await s.Direct(q, first) : throw new LineException("no_target_app");
                 if (done is null) return (Went.Model, "");
                 said = done;
@@ -192,11 +193,11 @@ public sealed partial class AppState
     /// Gets the recogniser ready, and the microphone too when the user wants to talk without touching a key.
     async void ListenAlong()
     {
-        if (!S.Onboarded || !Commandable || !SpeechHelper.Available) { if (_along) { _along = false; if (!Talking && !LiveOn && !LiveStarting) CloseMic(); Speech.HandsFree(false); Changed(nameof(HearsName)); } return; }
+        if (!S.Onboarded || !Commandable || !SpeechHelper.Available || _locks.Input) { if (_along) { _along = false; if (!Talking && !LiveOn && !LiveStarting) CloseMic(); Speech.HandsFree(false); Changed(nameof(HearsName)); } return; }
         try
         {
             await System.Threading.Tasks.Task.Run(Speech.Ready);
-            var on = S.HandsFree && Commandable;
+            var on = S.HandsFree && Commandable && !_locks.Input;
             Speech.HandsFree(on);
             if (on == _along) return;
             _along = on;
@@ -228,5 +229,6 @@ public sealed partial class AppState
         Caption = $"“{text}”";
         if (!TryHere(text, true)) Say(Status.Idle, "I heard you, but not what to do", 2.5);
     }
-    void SayAloud(string text) { try { Speech.Say(text, S.Voice, S.VoiceRate, Tongue.Tag(Tongue.Of(text, _tongue))); } catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception) { Log.Write($"voice: {e.Message}"); } }
+    void SayAloud(string text) { if (_locks.Display) return; try { // what nobody may read there, nobody may hear there
+        Speech.Say(text, S.Voice, S.VoiceRate, Tongue.Tag(Tongue.Of(text, _tongue))); } catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception) { Log.Write($"voice: {e.Message}"); } }
 }

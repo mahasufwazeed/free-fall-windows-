@@ -147,7 +147,7 @@ public sealed class Buddy : FloatingWindow
         IsHitTestVisible = false;
         _poll = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
         _poll.Tick += (_, _) => Poll();
-        app.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(AppState.Status) or nameof(AppState.Pill) or nameof(AppState.LiveOn) or nameof(AppState.Confirming)) Refresh(); if (e.PropertyName == nameof(AppState.Level)) _drop.Level = app.Level; };
+        app.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(AppState.Status) or nameof(AppState.Pill) or nameof(AppState.LiveOn) or nameof(AppState.Confirming) or nameof(AppState.Locks)) Refresh(); if (e.PropertyName == nameof(AppState.Level)) _drop.Level = app.Level; };
         app.SettingsChanged += Refresh;
     }
 
@@ -160,7 +160,8 @@ public sealed class Buddy : FloatingWindow
         return new(d.Work.Right - 64 * Scale, d.Work.Bottom - 64 * Scale);
     }
 
-    bool Wanted => _app.S.Onboarded && (_app.S.ShowBuddy || _app.ShowPill) && !(_app.Status == Status.Idle && FullScreenApp);
+    // It lies above everything, so it would tell what the display lock hides.
+    bool Wanted => _app.S.Onboarded && !_app.Locks.Display && (_app.S.ShowBuddy || _app.ShowPill) && !(_app.Status == Status.Idle && FullScreenApp);
 
     void Refresh()
     {
@@ -294,7 +295,7 @@ public sealed class ConfirmPill : FloatingWindow
         box.MouseLeave += (_, _) => { _app.ConfirmHeld = false; Words(); };
         SizeChanged += (_, _) => Place();
         app.ConfirmChanged += Refresh;
-        app.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(AppState.ConfirmLeft)) Words(); };
+        app.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(AppState.ConfirmLeft)) Words(); if (e.PropertyName == nameof(AppState.Locks)) Refresh(); };
         app.EscPressed += () => { if (IsVisible && (DateTime.UtcNow - _shown).TotalSeconds > 0.3) _app.AnswerConfirm(false); };
     }
 
@@ -314,7 +315,8 @@ public sealed class ConfirmPill : FloatingWindow
 
     void Refresh()
     {
-        if (_app.Confirming is not { } c) { _app.ConfirmHeld = false; Hide(); return; }
+        // While the display is locked the phone asks.
+        if (_app.Confirming is not { } c || _app.Locks.Display) { _app.ConfirmHeld = false; Hide(); return; }
         _what.Text = c.Summary;
         _shown = DateTime.UtcNow;
         Win32.GetCursorPos(out _rest);
@@ -346,6 +348,7 @@ public sealed class Overlay : IOverlay
         Buddy = new(app);
         Confirm = new(app);
         app.SettingsChanged += Affinity;
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => _ui.BeginInvoke(Again);
         app.EscPressed += () => { if (_boards.Values.Any(b => b.Count > 0)) ClearDrawings(true); };
         Affinity();
     }
@@ -396,6 +399,36 @@ public sealed class Overlay : IOverlay
         _aside.Clear();
     }
 
+    // The locks
+
+    Curtain? _curtain;
+    LockSign? _sign;
+    Locks _shade;
+    public string? Shade(Locks now)
+    {
+        var (title, how) = now.Words();
+        if (now.Display && _curtain is null)
+        {
+            _curtain = Curtain.Draw(title, how, out var problem);
+            if (_curtain is null) return problem;
+        }
+        else if (now.Display) _curtain!.Say(title, how);
+        else { _curtain?.Dispose(); _curtain = null; }
+        // Nobody should think that the PC hangs.
+        if (now is { Input: true, Display: false }) { if (_sign is null) { _sign = new(); _sign.Show(); _sign.Place(); } } else { _sign?.Close(); _sign = null; }
+        _shade = now;
+        return null;
+    }
+    /// A display came, went or has another size. The new sheets hang before the old ones go.
+    void Again()
+    {
+        _sign?.Place();
+        if (_curtain is not { } old) return;
+        var (title, how) = _shade.Words();
+        if (Curtain.Draw(title, how, out var problem) is { } next) { _curtain = next; old.Dispose(); Log.Write("display lock: drawn again, the displays changed"); }
+        else Log.Write($"display lock: not drawn again: {problem}");
+    }
+
     public void FlyTo(double x, double y) => _ui.BeginInvoke(() => Buddy.FlyTo(x, y));
 
     public string? Draw(DrawSpec spec, Mapping map, RectD? element) => _ui.Invoke(() =>
@@ -409,7 +442,9 @@ public sealed class Overlay : IOverlay
             b.Shifted += ids => _app.Drawings("moved", ids);
         }
         if (spec.Shape == DrawShape.Answer) _app.ShowAnswer(spec.Text!);
-        return b.Add(spec, map, element);
+        var why = b.Add(spec, map, element);
+        _curtain?.Raise();
+        return why;
     });
 
     public void Point(double x, double y, string label) => _ui.BeginInvoke(() =>

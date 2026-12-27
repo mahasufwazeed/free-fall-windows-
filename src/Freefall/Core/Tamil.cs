@@ -32,7 +32,7 @@ public static class Tamil
         ("send", "சென்ட்"), ("ok", "ஓகே|ஓக்கே"), ("cancel", "கேன்சல்"), ("next", "நெக்ஸ்ட்"), ("submit", "சப்மிட்"), ("login", "லாகின்"), ("tab", "டேப்|டாப்"), ("volume", "வால்யூம்|வால்யும்|வாலியூம்"), ("sound", "சவுண்ட்|சவுண்டு"), ("brightness", "பிரைட்னஸ்|பிரைட்னெஸ்|ப்ரைட்னஸ்"),
         ("open", "ஓபன்|ஓப்பன்"), ("close", "க்ளோஸ்|குளோஸ்|கிளோஸ்"), ("search", "சர்ச்|செர்ச்"), ("click", "கிளிக்|க்ளிக்"), ("type", "டைப்"), ("scroll", "ஸ்க்ரோல்|ஸ்குரோல்"), ("start", "ஸ்டார்ட்"), ("play", "ப்ளே|பிளே"), ("pause", "பாஸ்"), ("stop", "ஸ்டாப்"),
         ("mute", "மியூட்|ம்யூட்"), ("unmute", "அன்மியூட்|அன்ம்யூட்"), ("copy", "காப்பி|காபி"), ("paste", "பேஸ்ட்"), ("save", "சேவ்"), ("undo", "அன்டூ|அண்டூ"), ("select", "செலக்ட்"), ("enter", "என்டர்|எண்டர்"), ("lock", "லாக்"), ("shut down", "ஷட்டவுன்|ஷட் டவுன்|ஷட்டௌன்"),
-        ("restart", "ரீஸ்டார்ட்|ரீ ஸ்டார்ட்"), ("sleep", "ஸ்லீப்"), ("off", "ஆஃப்|ஆப்"), ("window", "விண்டோ"), ("minimise", "மினிமைஸ்"), ("maximise", "மேக்ஸிமைஸ்|மேக்சிமைஸ்"), ("desktop", "டெஸ்க்டாப்"), ("screenshot", "ஸ்கிரீன்ஷாட்|ஸ்க்ரீன்ஷாட்|ஸ்கிரீன் ஷாட்"),
+        ("restart", "ரீஸ்டார்ட்|ரீ ஸ்டார்ட்"), ("sleep", "ஸ்லீப்"), ("off", "ஆஃப்|ஆப்"), ("on", "ஆன்"), ("display", "டிஸ்ப்ளே|டிஸ்பிளே|டிஸ்ப்ளை"), ("keyboard", "கீபோர்ட்|கீபோர்டு|கீ போர்ட்|கீ போர்டு"), ("mouse", "மவுஸ்|மௌஸ்"), ("unlock", "அன்லாக்|அன் லாக்"), ("window", "விண்டோ"), ("minimise", "மினிமைஸ்"), ("maximise", "மேக்ஸிமைஸ்|மேக்சிமைஸ்"), ("desktop", "டெஸ்க்டாப்"), ("screenshot", "ஸ்கிரீன்ஷாட்|ஸ்க்ரீன்ஷாட்|ஸ்கிரீன் ஷாட்"),
         ("battery", "பேட்டரி|பாட்டரி"), ("time", "டைம்"), ("date", "டேட்"), ("computer", "கம்ப்யூட்டர்|கணினி|லேப்டாப்|சிஸ்டம்|பிசி"), ("video", "வீடியோ"), ("song", "பாட்டு|பாடல்|சாங்"), ("refresh", "ரிஃப்ரெஷ்|ரெப்ரெஷ்|ரிப்ரெஷ்"), ("increase", "இன்க்ரீஸ்"), ("decrease", "டிக்ரீஸ்"),
         ("page", "பேஜ்"), ("workflow", "ஒர்க்ஃப்ளோ|வொர்க்ஃப்ளோ|ஒர்க்ப்ளோ|ஒர்க் ஃப்ளோ"), ("run", "ரன்"),
     ];
@@ -62,6 +62,7 @@ public static class Tamil
 
     const string Up = "ஏத்து|ஏற்று|கூட்டு|அதிகமா|அதிகமாக்கு|அதிகப்படுத்து|அதிகம் பண்ணு|அதிகமா பண்ணு|அதிகமாக பண்ணு|ஜாஸ்தி பண்ணு|increase பண்ணு|அதிகமா வை", Down = "குறை|குறைக்கவும்|குறைச்சிடு|கம்மி பண்ணு|இறக்கு|decrease பண்ணு|கம்மியா பண்ணு|குறைவா வை", Sound = "volume|சத்தம்|சத்தத்தை|ஒலி|ஒலியை|sound",
         Open = "open பண்ணு|திற|திறக்கவும்|திறந்துடு|தொற|start பண்ணு|போ", Shut = "close பண்ணு|மூடு|மூடவும்|மூடிடு", Hit = "click பண்ணு|அழுத்து|அமுக்கு|தட்டு|கிளிக்", Look = "தேடு|தேடவும்|search பண்ணு|தேடி காட்டு";
+    const string Two = "ரெண்டையும்|இரண்டையும்|ரெண்டும்|both", Hands = "(?:keyboard(?:யும்|ும்|,)?(?: and| மற்றும்)? mouse(?:யும்|ும்)?|keyboard|mouse)", Bolt = "lock(?: on)? பண்ணு|lock போடு|lock on|lock|பூட்டு|பூட்டவும்", Unbolt = "unlock(?: பண்ணு)?|lock off(?: பண்ணு)?|lock எடு|lock எடுத்துடு|lock திற|திற";
     static readonly (Regex Rx, string English)[] Table =
     [
         (Rx("ஆமா|ஆமாம்|ஆம்|சரி|சரி பண்ணு|ok|ok பண்ணு|பண்ணு"), "yes"), (Rx("(?:சரி |ஆமா |ஆமாம் )?(?:இப்பவே|இப்போவே|இப்போதே|உடனே|இப்ப|இப்போ) பண்ணு"), "do it now"), (Rx("வேண்டாம்|வேணாம்|இல்லை|இல்ல|cancel பண்ணு|விடு|பண்ணாதே|பண்ணாத"), "no"),
@@ -74,6 +75,9 @@ public static class Tamil
         (Rx("(?:கீழே?|கீழ) (?:போ|scroll பண்ணு|இறக்கு|இறங்கு|வா)|scroll down பண்ணு"), "scroll down"), (Rx("(?:மேலே?|மேல) (?:போ|scroll பண்ணு|ஏத்து|ஏறு|வா)|scroll up பண்ணு"), "scroll up"),
         (Rx("window (?:minimise பண்ணு|சின்னதாக்கு|சிறிதாக்கு)|minimise பண்ணு"), "minimise this window"), (Rx("window (?:maximise பண்ணு|பெருசாக்கு|பெரிதாக்கு|பெருசு பண்ணு)|maximise பண்ணு"), "maximise this window"),
         (Rx($"window (?:{Shut})"), "close this window"), (Rx("desktop (?:காட்டு|போ)"), "show the desktop"), (Rx("screenshot(?: (?:எடு|எடுக்கவும்|எடுத்துடு|பண்ணு))?"), "take a screenshot"),
+        // The locks before "lock the computer": that one is Windows' own, and shuts the phone out, too.
+        (Rx($"(?:{Two}|display,? (?:and |மற்றும் )?{Hands}|{Hands},? (?:and |மற்றும் )?display) (?:{Bolt})"), "lock both"), (Rx($"display (?:{Bolt})|display blur பண்ணு"), "lock the display"), (Rx($"{Hands} (?:{Bolt})"), "lock the keyboard and mouse"),
+        (Rx($"(?:{Two}|display,? (?:and |மற்றும் )?{Hands}|{Hands},? (?:and |மற்றும் )?display|computer) (?:{Unbolt})|unlock(?: பண்ணு)?"), "unlock both"), (Rx($"display (?:{Unbolt})"), "unlock the display"), (Rx($"{Hands} (?:{Unbolt})"), "unlock the keyboard and mouse"),
         (Rx("computer (?:lock பண்ணு|பூட்டு)|screen lock பண்ணு"), "lock the computer"), (Rx("computer (?:shut down பண்ணு|off பண்ணு|அணை|அணைச்சிடு)|shut down பண்ணு"), "shut down the computer"), (Rx("(?:computer )?restart பண்ணு"), "restart the computer"), (Rx("computer sleep(?: பண்ணு|ல போடு| @ போடு)?"), "go to sleep"),
         (Rx("battery (?:எவ்வளவு|எவ்ளோ|எத்தனை)(?: இருக்கு| இருக்கிறது| percent இருக்கு)?"), "battery level"), (Rx("(?:இப்போ |இப்ப )?(?:மணி|time) (?:என்ன|எத்தனை|என்னாச்சு)(?: ஆச்சு)?"), "what time is it"), (Rx("(?:இன்னைக்கு |இன்று )?(?:என்ன )?(?:தேதி|date)(?: என்ன)?"), "what is the date"),
         (Rx("copy பண்ணு"), "copy"), (Rx("paste பண்ணு"), "paste"), (Rx("save பண்ணு|சேமி|சேமிக்கவும்"), "save"), (Rx("undo பண்ணு"), "undo"), (Rx("(?:எல்லாத்தையும்|எல்லாவற்றையும்|எல்லாம்) select பண்ணு"), "select all"), (Rx($"enter(?: key)? (?:{Hit}|பண்ணு)"), "press enter"),

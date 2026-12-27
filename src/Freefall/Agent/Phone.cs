@@ -100,6 +100,7 @@ public sealed partial class AppState
             case "talk": FromPhoneLive(d, m); break;
             case "reply" when Confirming is { } c && c.Id == m.Text("q"): SaidToQuestion(c, m.Text("text")); break;
             case "agent": AgentFromPhone(m.Text("name")); break;
+            case "lock": LockFromPhone(d, m); break;
             case "leave": RemovePhone(d); return;
         }
         TellPhones(true);
@@ -166,7 +167,7 @@ public sealed partial class AppState
     }
 
     /// How long a question waits. Over the phone it has to travel, and the user has to look.
-    double Patience(double seconds) => Math.Clamp(Math.Min(seconds, (_viaPhone || _call is not null) && _phones?.AnyHere == true ? 60 : S.Countdown), 1, 60);
+    double Patience(double seconds) => Math.Clamp(Math.Min(seconds, (_viaPhone || _call is not null || _locks.Any) && _phones?.AnyHere == true ? 60 : S.Countdown), 1, 60);
 
     static string Cut(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";
     static JsonArray Rows(IEnumerable<StepView> steps) => new([.. steps.Select(s => (JsonNode)new JsonObject { ["text"] = Cut(s.Text, 200), ["state"] = s.State, ["time"] = Cut(s.Time, 80) })]);
@@ -189,7 +190,7 @@ public sealed partial class AppState
             ["t"] = "state", ["pc"] = Environment.MachineName, ["version"] = Log.AppVersion, ["mode"] = Mode.Title(), ["status"] = Status.ToString().ToLowerInvariant(), ["line"] = Pill ?? StatusText,
             ["busy"] = IsBusy, ["locked"] = _locked, ["ready"] = Link == Link.Connected, ["note"] = (_phoneNote ?? needs) is { } note ? T(note) : null, ["sees"] = S.PhoneSees, ["live"] = true,
             // The language to speak in, and whether the line says more than the name of a state.
-            ["lang"] = _tongue, ["news"] = Pill is not null, ["talk"] = LiveForPhone(),
+            ["lang"] = _tongue, ["news"] = Pill is not null, ["talk"] = LiveForPhone(), ["lock"] = LocksForPhone(),
         };
         if (Task is { } t)
         {
@@ -217,7 +218,7 @@ public sealed partial class AppState
     /// A PC that sleeps hears nothing. Runs on the UI thread: Windows ties the wish to the thread that has it.
     void KeepAwake()
     {
-        var on = S.PhoneOn && S.Phones.Count > 0 && (S.PhoneAwake || _call is not null);
+        var on = S.PhoneOn && S.Phones.Count > 0 && (S.PhoneAwake || _call is not null || _locks.Any);
         if (on == _awake) return;
         _awake = on;
         SetThreadExecutionState(0x80000000 | (on ? 0x1u | 0x2u : 0)); // the system and the display: a dark display often locks the PC

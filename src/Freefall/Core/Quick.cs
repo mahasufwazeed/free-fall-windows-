@@ -6,7 +6,7 @@ namespace Freefall.Core;
 public enum Do
 {
     Volume, Louder, Quieter, Mute, Unmute, Brightness, Brighter, Darker, Play, Pause, NextTrack, PreviousTrack,
-    Minimise, Maximise, Restore, CloseWindow, SnapLeft, SnapRight, Desktop, Screenshot, Lock, Sleep, ShutDown, Restart, SignOut,
+    Minimise, Maximise, Restore, CloseWindow, SnapLeft, SnapRight, Desktop, Screenshot, Lock, Guard, Sleep, ShutDown, Restart, SignOut,
     Battery, Time, Date, Network, Settings,
     Open, CloseApp, Search, Keys, Scroll, Click, Type, Yes, No, Stop,
 }
@@ -27,7 +27,23 @@ public sealed partial record Quick(Do What, string Text = "", int N = 0)
     /// These always ask first, whoever wants them: they end or close something.
     public bool Asks => What is Do.CloseWindow or Do.CloseApp or Do.Sleep or Do.ShutDown or Do.Restart or Do.SignOut;
     /// Runs beside a task without ending it.
-    public bool Beside => What is <= Do.PreviousTrack or Do.Battery or Do.Time or Do.Date or Do.Network or Do.Screenshot;
+    public bool Beside => What is <= Do.PreviousTrack or Do.Battery or Do.Time or Do.Date or Do.Network or Do.Screenshot or Do.Guard;
+
+    /// The display lock and the keyboard and mouse lock. `Text`: display, input or both. `N`: 1 on, 0 off.
+    static readonly Regex Guards = new("^(?:(?<un>un)?lock |(?<un>un)?blur |(?:turn |switch )?(?<off>off|on) )?(?:(?:the|my|this|both|also)[ ,]+)*(?:(?<what>display|keyboard|mouse|monitor)(?<lock> lock)?(?:,? and |, | )?(?:(?:the|my) )?)+(?<lock2>locks?)?(?: (?<off2>off|on))?$", RegexOptions.CultureInvariant);
+    static Quick? Guarding(string s)
+    {
+        if (s is "lock both" or "lock display keyboard and mouse") return new(Do.Guard, "both", 1);
+        if (s is "unlock" or "unlock both" or "unlock everything" or "unlock the pc" or "unlock my pc" or "unlock the computer" or "unlock my computer" or "unlock my laptop") return new(Do.Guard, "both");
+        if (Guards.Match(s) is not { Success: true } m) return null;
+        var verb = s.StartsWith("lock ") || s.StartsWith("unlock ") || s.StartsWith("blur ") || s.StartsWith("unblur ");
+        if (!verb && !m.Groups["lock"].Success && !m.Groups["lock2"].Success) return null; // “display on” is about something else
+        var parts = m.Groups["what"].Captures.Select(c => c.Value).ToList();
+        var (shows, hands) = (parts.Exists(p => p is "display" or "monitor"), parts.Exists(p => p is "keyboard" or "mouse"));
+        if (hands && s.Contains("blur")) return null;
+        var off = m.Groups["un"].Success || m.Groups["off"].Value == "off" || m.Groups["off2"].Value == "off";
+        return new(Do.Guard, shows && hands ? "both" : shows ? "display" : "input", off ? 0 : 1);
+    }
 
     const RegexOptions R = RegexOptions.CultureInvariant;
     static Regex Rx(string s) => new($"^(?:{s})$", R);
@@ -169,6 +185,7 @@ public sealed partial record Quick(Do What, string Text = "", int N = 0)
         if (at.Asking) { if (Yeses.IsMatch(s)) return new(Do.Yes); if (Noes.IsMatch(s)) return new(Do.No); }
         if (Stops.IsMatch(s)) return new(Do.Stop);
         foreach (var (rx, what) in Fixed) if (rx.IsMatch(s)) return new(what);
+        if (Guarding(s) is { } guard) return guard;
         if (Level.Match(s) is { Success: true } l && Percent(l.Groups["n"].Value) is { } n) return new(l.Groups["w"].Value == "brightness" ? Do.Brightness : Do.Volume, "", n);
         foreach (var (rx, keys, browser) in TabKeys) if (rx.IsMatch(s)) return (browser ? at.Browser : at.Tabs) ? new(Do.Keys, keys) : null;
         foreach (var (rx, keys) in AnyKeys) if (rx.IsMatch(s)) return new(Do.Keys, keys);
@@ -224,7 +241,7 @@ public sealed partial record Quick(Do What, string Text = "", int N = 0)
         var s = name[7..].Trim().ToLowerInvariant();
         if (s.StartsWith("settings ")) return Page(s[9..].Trim()) is { } p ? new(Do.Settings, p) : null;
         s = s switch { "lock" => "lock computer", "sleep" => "go to sleep", "restart" => "restart computer", "sign out" => "sign out of windows", "restore" => "restore window", "desktop" => "show desktop", _ => s };
-        return One(s, Around.Nothing) is { System: true } q ? q : null;
+        return One(s, Around.Nothing) is { System: true, What: not Do.Guard } q ? q : null; // the locks are the user's: no page may talk a model out of them
     }
 
     /// Short words for the step list and the log. Never what was typed.
@@ -232,7 +249,7 @@ public sealed partial record Quick(Do What, string Text = "", int N = 0)
     {
         Do.Volume => $"Volume {N}%", Do.Louder => "Volume up", Do.Quieter => "Volume down", Do.Brightness => $"Brightness {N}%", Do.Brighter => "Brightness up", Do.Darker => "Brightness down",
         Do.NextTrack => "Next track", Do.PreviousTrack => "Previous track", Do.Minimise => "Minimise the window", Do.Maximise => "Maximise the window", Do.Restore => "Restore the window", Do.CloseWindow => "Close the window",
-        Do.SnapLeft => "Window to the left half", Do.SnapRight => "Window to the right half", Do.Desktop => "Show the desktop", Do.Screenshot => "Take a screenshot", Do.Lock => "Lock the PC", Do.Sleep => "Put the PC to sleep",
+        Do.SnapLeft => "Window to the left half", Do.SnapRight => "Window to the right half", Do.Desktop => "Show the desktop", Do.Screenshot => "Take a screenshot", Do.Lock => "Lock the PC", Do.Guard => $"{(N == 1 ? "Lock" : "Unlock")} {Text switch { "both" => "the display, keyboard and mouse", "input" => "the keyboard and mouse", _ => "the display" }}", Do.Sleep => "Put the PC to sleep",
         Do.ShutDown => "Shut down the PC", Do.Restart => "Restart the PC", Do.SignOut => "Sign out of Windows", Do.Settings => $"Open {Text} settings", Do.Open => $"Open {Short(Text)}", Do.CloseApp => $"Close {Text}",
         Do.Search => "Search the web", Do.Keys => $"Press {Text}", Do.Scroll => N < 0 ? "Scroll up" : "Scroll down", Do.Click => $"Click “{Text}”", Do.Type => $"Type {Text.Length} characters", _ => What.ToString(),
     };
@@ -245,7 +262,7 @@ public sealed partial record Quick(Do What, string Text = "", int N = 0)
         volume up|volume down|louder|quieter|turn the volume up|turn the volume down|turn it up|turn it down|mute|unmute|brightness up|brightness down|turn the brightness up|turn the brightness down|
         play|pause|play the music|play music|pause the music|pause the video|stop the music|next song|previous song|next track|previous track|skip this song|minimise this window|minimise the window|minimise|maximise this window|maximise the window|maximise|restore this window|
         snap left|snap right|move this window to the left|move this window to the right|show desktop|show the desktop|minimise everything|take a screenshot|screenshot|
-        lock the computer|lock my computer|lock the screen|lock my laptop|battery level|how much battery is left|what time is it|what is the date|what day is it|
+        lock the computer|lock my computer|lock the screen|lock my laptop|lock the display|lock the keyboard and mouse|lock the display keyboard and mouse|unlock the display|unlock the keyboard and mouse|unlock the computer|battery level|how much battery is left|what time is it|what is the date|what day is it|
         am i online|next tab|previous tab|new tab|open a new tab|close tab|close this tab|reopen tab|go back|go forward|reload|reload the page|refresh|refresh the page|go to the top|go to the bottom|copy|copy that|paste|paste it|cut|undo|undo that|redo|save|save this|save it|
         select all|zoom in|zoom out|scroll down|scroll up|scroll down a little|scroll up a little|scroll down a lot|scroll up a lot|page down|page up|escape|press escape|press enter|press tab|press space|yes|yes please|yes do it|do it|do it now|yes do it now|go ahead|no|okay|cancel|stop|stop it|never mind|click|double click|right click
         """.Split('|').Select(p => p.Trim()).ToArray();

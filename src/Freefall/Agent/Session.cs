@@ -487,7 +487,7 @@ public sealed class Session : IDisposable
                 if (_problem != e.Message) { _problem = e.Message; _host.Capture(e.Message); }
                 if (e.Fatal) { End(e.Message); return; }
             }
-            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or System.ComponentModel.Win32Exception or UiaException) { Log.Write($"capture: {e.Message}"); }
+            catch (Exception e) { Log.Write($"capture: {e.GetType().Name}: {e.Message}"); }
             var gap = (Busy || LiveOn ? 0.12 : 0.35) - (Now - began);
             _capture.WaitOne(TimeSpan.FromSeconds(Math.Max(0.03, gap)));
         }
@@ -599,7 +599,8 @@ public sealed class Session : IDisposable
         {
             // Sent even when nothing changed: the brain trusts what has the keyboard only from a report
             // that is clearly newer than the last click.
-            if (Sending) try { SendState(true); } catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UiaException or InvalidCastException) { Log.Write($"state: {e.Message}"); }
+            // Whatever goes wrong here, the next report comes in half a second. It must not end the whole app.
+            if (Sending) try { SendState(true); } catch (Exception e) { Log.Write($"state: {e.GetType().Name}: {e.Message}"); }
             // After a step it is read again once the app had a moment to move the focus.
             if (WaitHandle.WaitAny([_end.Token.WaitHandle, _stateSoon], 500) == 1) _end.Token.WaitHandle.WaitOne(320);
         }

@@ -182,7 +182,7 @@ public sealed partial class AppState
     void WatchLock() => Microsoft.Win32.SystemEvents.SessionSwitch += (_, e) => On(() =>
     {
         if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock) _locked = true;
-        if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock) _locked = false;
+        if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock) { _locked = false; SignedIn(); }
     });
 
     void Timed()

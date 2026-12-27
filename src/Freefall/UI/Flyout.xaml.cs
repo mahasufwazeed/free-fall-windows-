@@ -32,6 +32,8 @@ public partial class Flyout : Window
         app.PropertyChanged += Changed;
         app.SettingsChanged += Sync;
         app.FlowsChanged += Sync;
+        // Nobody could close it, and on the phone it would cover what is behind it.
+        app.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(AppState.Locks) && app.Locks.Any) Conceal(); };
         app.HeardUnsure += t => { Reveal(); Ask.Text = t; Ask.SelectAll(); };
         Deactivated += (_, _) => { if (!_pinned) Conceal(); };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { Conceal(); e.Handled = true; } };
@@ -62,7 +64,7 @@ public partial class Flyout : Window
     /// unless the pointer is on it.
     public void RevealQuietly()
     {
-        if (IsVisible) return;
+        if (IsVisible || _app.Locks.Any) return;
         Sync();
         ShowActivated = false;
         Show();
@@ -75,6 +77,7 @@ public partial class Flyout : Window
     void Loud() { _quiet?.Stop(); _quiet = null; }
     public void Reveal()
     {
+        if (_app.Locks.Any) return;
         Loud();
         _app.GetReady();
         Sync();
@@ -114,6 +117,7 @@ public partial class Flyout : Window
         KeysNote.Text = _app.HearsName ? $"Say “Freefall, scroll down”, or hold {_app.S.TalkKeys} and talk." : $"Hold {_app.S.TalkKeys} to talk from any app. Try “scroll down”.";
         Live.IsChecked = _app.LiveOn || _app.LiveStarting;
         LiveNote.Text = _app.LiveStarting ? "Starting…" : _app.PhoneTalks ? "Your phone is talking. Switch off to end it." : _app.LiveOn ? "Listening. Just talk." : $"Talk hands free, with {_app.LiveName}";
+        LockNote.Text = _app.HasPhone ? "It works on from your phone, and only from there." : AppState.Unlocking;
         ConsentText.Text = Disclosure.FirstRun(_app.AskedRecipients, _app.S.VoiceLocal, _app.S.MemoryOn);
         StopBtn.Visibility = _app.Task is { Ended: null } ? Visibility.Visible : Visibility.Collapsed;
         InsertBtn.IsEnabled = _app.Mode is Mode.Background or Mode.Drive;
@@ -164,6 +168,10 @@ public partial class Flyout : Window
     void OnRetry(object s, RoutedEventArgs e) => _app.Reconnect(false);
     void OnConsent(object s, RoutedEventArgs e) => _app.Consent();
     void OnLive(object s, RoutedEventArgs e) { _app.ToggleLive(); Sync(); }
+    void OnLockBoth(object s, RoutedEventArgs e) => LockPc(true, true);
+    void OnLockDisplay(object s, RoutedEventArgs e) => LockPc(true, false);
+    void OnLockInput(object s, RoutedEventArgs e) => LockPc(false, true);
+    void LockPc(bool display, bool input) { if (_app.LockHere(display, input) is { } why) LockNote.Text = why; }
     void OnStop(object s, RoutedEventArgs e) => _app.StopAll();
     void OnDismiss(object s, RoutedEventArgs e) => _app.DismissAnswer();
     void OnInsert(object s, RoutedEventArgs e) { Conceal(); _app.InsertAnswer(); }
