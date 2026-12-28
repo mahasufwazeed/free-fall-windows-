@@ -10,7 +10,7 @@ Raptra.Tests.Pictures.SetProcessDpiAwarenessContext(-4); // real pixels, as the 
 if (Environment.GetEnvironmentVariable("RAPTRA_VAULT") is null) Environment.SetEnvironmentVariable("RAPTRA_VAULT", "RaptraTest"); // never the user's own keys
 if (Environment.GetEnvironmentVariable("RAPTRA_DATA") is null) Environment.SetEnvironmentVariable("RAPTRA_DATA", Path.Combine(Path.GetTempPath(), "raptra-tests-" + Environment.ProcessId)); // nor their log, in any of these
 #if MAC
-if (args is ["native" or "looks" or "app", ..]) return Raptra.Mac.Tests.Start.Run(args);
+if (args is ["native" or "looks" or "app", ..] or ["finger", _, _]) return Raptra.Mac.Tests.Start.Run(args);
 Host.Mac = false; // these ask for the words of Windows
 #else
 if (args is ["fixture", ..]) return Raptra.Tests.Fixture.Run(args[1..]);
@@ -28,6 +28,7 @@ if (args is ["curtain", ..]) return Raptra.Tests.Curtains.Run(args[1..]);
 #endif
 if (args is ["qr", var words, var to]) return Raptra.Tests.Phones.Code(words, to);
 if (args is ["relay", var number]) return Raptra.Tests.Phones.Serve(int.Parse(number));
+if (args is ["far", var word, var minutes]) return Raptra.Tests.Phones.Far(word, double.Parse(minutes, System.Globalization.CultureInfo.InvariantCulture));
 if (args is ["host", ..]) return Raptra.Tests.Phones.Host(args.ElementAtOrDefault(1) ?? "", args.ElementAtOrDefault(2));
 if (args is ["livespeed"]) return Raptra.Tests.Live.Speed();
 if (args is ["slowline"]) return Raptra.Tests.SlowLine.Measure();

@@ -107,7 +107,7 @@ class App : Application() {
 
     private fun hear(o: JsonObject) {
         when (o.text("t")) {
-            "state" -> { if (locking != null && (Locks.of(o) == locking || Locks.of(o) != locks || !o.part("lock")?.text("note").isNullOrEmpty())) locking = null; state = o; stateAt = android.os.SystemClock.elapsedRealtime(); Talk.look(this); Watch.look(this); agent.look() }
+            "state" -> { if (locking != null && (Locks.of(o) == locking || Locks.of(o) != locks || !o.part("lock")?.text("note").isNullOrEmpty())) locking = null; state = o; store.hotspot = o.on("hotspot"); stateAt = android.os.SystemClock.elapsedRealtime(); Talk.look(this); Watch.look(this); agent.look() }
             "words" -> agent.words(o)
             "apps", "icons", "opened" -> shortcuts.heard(o)
             "noscreen" -> pictureProblem = o.text("why")
@@ -197,7 +197,7 @@ class App : Application() {
         lateinit var mine: Link
         mine = Link(p, phoneName, object : Link.Told {
             fun on(f: () -> Unit) { main.post { if (pairing === mine) f() } }
-            override fun line(now: Link.Line) = on { joinProblem = when (now) { Link.Line.NoNet -> "No connection to the internet, or it blocks port 8883."; Link.Line.Silent -> "The PC does not answer. The code may be too old: make a new one."; else -> null } }
+            override fun line(now: Link.Line) = on { joinProblem = when (now) { Link.Line.NoNet -> "This phone reaches none of the relays. Is it online?"; Link.Line.Silent -> "The PC does not answer. Is it online? The code may also be too old: make a new one."; else -> null } }
             override fun digits(four: String) = on { digits = four }
             override fun said(o: JsonObject) = on {
                 when (o.text("t")) {

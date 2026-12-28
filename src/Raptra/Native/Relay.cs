@@ -1,7 +1,10 @@
 using System.IO;
 using System.Net;
+using System.Net.Http;
+using System.Net.NetworkInformation;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
 using Raptra.Core;
@@ -20,7 +23,15 @@ public sealed class Relay : IDisposable
     readonly SemaphoreSlim _news = new(0, 1);
     readonly Lock _gate = new();
     readonly HashSet<string> _topics = [];
-    CancellationTokenSource? _line;
+    CancellationTokenSource? _line, _rest, _slow;
+    /// Somebody said that it is worth trying at once.
+    volatile bool _soon;
+    /// The door that opened last time, and the address of this computer that the line goes out from.
+    (int Port, string? Web)? _door;
+    volatile IPAddress? _own;
+    long _heard;
+    /// For tests: a network that swallows what goes to a port.
+    public static Func<string, int, bool>? Swallowed;
     /// Being closed: what still waits goes out first, such as "this phone was removed".
     volatile bool _closing;
     public RelayAddress Address { get; }
@@ -59,8 +70,33 @@ public sealed class Relay : IDisposable
     /// `first`: sound, which cannot wait. `key`: only the newest of this kind counts.
     public void Send(string topic, byte[] body, bool first = false, string? key = null) { if (Up) Put(Packet(0x30, [.. Text(topic), .. body]), first, key is null ? null : $"{topic} {key}"); }
 
-    /// After sleep or on another network the old line is dead, and waiting would only take longer.
-    public void Again() { try { _line?.Cancel(); } catch (ObjectDisposedException) { } }
+    /// After sleep or on another network the old line is dead, and waiting would only take longer. But not every change of the
+    /// network concerns this line: one that may still work is asked for a sign of life, and only cut when it gives none.
+    /// `dead`: it certainly is, such as after sleep.
+    public void Again(bool dead = false)
+    {
+        _soon = true;
+        try
+        {
+            _rest?.Cancel();
+            if (Up && !dead && _own is { } own && Has(own)) { if (_line is { } line) _ = Ask(line); }
+            else if (Up || dead) _line?.Cancel();
+            else _slow?.CancelAfter(6000); // it is just being tried: perhaps on the new network already
+        }
+        catch (ObjectDisposedException) { }
+    }
+    async Task Ask(CancellationTokenSource line)
+    {
+        var at = Environment.TickCount64;
+        Put([0xC0, 0], true);
+        await Task.Delay(8000);
+        if (Volatile.Read(ref _heard) < at) try { line.Cancel(); } catch (ObjectDisposedException) { }
+    }
+    static bool Has(IPAddress own)
+    {
+        try { return NetworkInterface.GetAllNetworkInterfaces().Any(n => n.OperationalStatus == OperationalStatus.Up && n.GetIPProperties().UnicastAddresses.Any(a => a.Address.Equals(own))); }
+        catch (NetworkInformationException) { return false; }
+    }
 
     static byte[] Subscribe(string t) => Packet(0x82, [0, 1, .. Text(t), 0]);
     static byte[] Text(string s) { var b = Encoding.UTF8.GetBytes(s); return [(byte)(b.Length >> 8), (byte)b.Length, .. b]; }
@@ -79,7 +115,7 @@ public sealed class Relay : IDisposable
             _line = line;
             var asked = false;
             try { await Line(line); }
-            catch (Exception e) when (e is IOException or SocketException or System.Security.Authentication.AuthenticationException or OperationCanceledException or InvalidDataException or ObjectDisposedException)
+            catch (Exception e) when (e is IOException or SocketException or System.Security.Authentication.AuthenticationException or OperationCanceledException or InvalidDataException or InvalidOperationException or WebSocketException or HttpRequestException)
             {
                 asked = e is OperationCanceledException;
                 Trouble = e switch { System.Security.Authentication.AuthenticationException => "its certificate is not valid", InvalidDataException => e.Message, OperationCanceledException => "no answer in time", _ => "not reachable" };
@@ -87,8 +123,15 @@ public sealed class Relay : IDisposable
             if (Up) { tries = 0; Up = false; }
             Changed?.Invoke();
             if (_end.IsCancellationRequested || _closing) return;
-            var wait = asked && tries < 2 ? 0.3 : Math.Min(60, Math.Pow(2, Math.Min(tries, 6))) * (0.75 + Random.Shared.NextDouble() / 2);
-            try { await Task.Delay(TimeSpan.FromSeconds(wait), _end.Token); } catch (OperationCanceledException) { return; }
+            var wait = asked && tries < 2 ? 0.3 : Math.Min(30, Math.Pow(2, Math.Min(tries, 5))) * (0.75 + Random.Shared.NextDouble() / 2);
+            using var rest = CancellationTokenSource.CreateLinkedTokenSource(_end.Token);
+            _rest = rest;
+            try { if (!_soon) await Task.Delay(TimeSpan.FromSeconds(wait), rest.Token); } catch (OperationCanceledException) { }
+            _rest = null;
+            if (!_soon) continue;
+            // The network is there again: not after the pause that grew while it was gone.
+            (_soon, tries) = (false, -1);
+            try { await Task.Delay(300, _end.Token); } catch (OperationCanceledException) { return; }
         }
     }
 
@@ -131,13 +174,75 @@ public sealed class Relay : IDisposable
         }
     }
 
+    /// The door that opened last time first. A network that blocks a port mostly swallows it without a word, so after a moment
+    /// the next door is tried beside it.
+    async Task<Stream> Enter(CancellationToken end)
+    {
+        var doors = Address.Doors.OrderBy(d => d == _door ? 0 : 1).ToList();
+        using var enough = CancellationTokenSource.CreateLinkedTokenSource(end);
+        var (tries, next, why) = (new List<(Task<(Stream S, IPAddress? Own)> Way, (int, string?) Door)>(), 0, default(Exception));
+        try
+        {
+            while (true)
+            {
+                if (next < doors.Count) { tries.Add((Through(doors[next], enough.Token), doors[next])); next++; }
+                else if (tries.Count == 0) throw why!;
+                var soon = Task.Delay(next < doors.Count ? 2500 : Timeout.Infinite, enough.Token);
+                while (tries.Count > 0)
+                {
+                    var done = await Task.WhenAny([.. tries.Select(t => (Task)t.Way), soon]);
+                    if (done == soon) { await soon; break; }
+                    var one = tries.First(t => t.Way == done);
+                    tries.Remove(one);
+                    if (one.Way.IsCompletedSuccessfully) { (_door, _own) = (one.Door, one.Way.Result.Own); return one.Way.Result.S; }
+                    why = one.Way.Exception?.InnerException ?? new OperationCanceledException(end);
+                    if (next < doors.Count) break; // this one said no: the next at once
+                }
+            }
+        }
+        finally
+        {
+            enough.Cancel();
+            foreach (var t in tries) _ = t.Way.ContinueWith(x => { if (x.IsCompletedSuccessfully) x.Result.S.Dispose(); else _ = x.Exception; }, TaskScheduler.Default);
+        }
+    }
+
+    async Task<(Stream, IPAddress?)> Through((int Port, string? Web) door, CancellationToken end)
+    {
+        if (Swallowed?.Invoke(Address.Host, door.Port) == true) await Task.Delay(Timeout.Infinite, end);
+        IPAddress? own = null;
+        async Task<Stream> Wire(string host, int port, CancellationToken t)
+        {
+            var s = await Reach([.. await Dns.GetHostAddressesAsync(host, t)], port, t);
+            own = (s.LocalEndPoint as IPEndPoint)?.Address is { IsIPv4MappedToIPv6: true } a ? a.MapToIPv4() : (s.LocalEndPoint as IPEndPoint)?.Address;
+            return new NetworkStream(s, true);
+        }
+        if (door.Web is null)
+        {
+            var s = await Wire(Address.Host, door.Port, end);
+            if (!Address.Tls) return (s, own);
+            var ssl = new SslStream(s);
+            try { await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = Address.Host }, end); return (ssl, own); } catch { ssl.Dispose(); throw; }
+        }
+        // As a web page does it. Through the proxy that is set in Windows, if a company has one.
+        var web = new ClientWebSocket();
+        try
+        {
+            web.Options.AddSubProtocol("mqtt");
+            web.Options.KeepAliveInterval = Timeout.InfiniteTimeSpan;
+            var ways = new SocketsHttpHandler { ConnectCallback = async (c, t) => await Wire(c.DnsEndPoint.Host, c.DnsEndPoint.Port, t) };
+            await web.ConnectAsync(new UriBuilder(Address.Tls ? "wss" : "ws", Address.Host, door.Port, door.Web).Uri, new HttpMessageInvoker(ways), end);
+            return (WebSocketStream.Create(web, WebSocketMessageType.Binary, TimeSpan.FromSeconds(1)), own);
+        }
+        catch { web.Dispose(); throw; }
+    }
+
     async Task Line(CancellationTokenSource line)
     {
         using var slow = CancellationTokenSource.CreateLinkedTokenSource(line.Token);
         slow.CancelAfter(TimeSpan.FromSeconds(30));
-        var tcp = await Reach([.. await Dns.GetHostAddressesAsync(Address.Host, slow.Token)], Address.Port, slow.Token);
-        Stream s = new NetworkStream(tcp, true);
-        if (Address.Tls) { var ssl = new SslStream(s); await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = Address.Host }, slow.Token); s = ssl; }
+        _slow = slow;
+        var s = await Enter(slow.Token);
         await using var _ = s;
         var flags = (byte)(2 | (Address.User is null ? 0 : 0x80) | (Address.Password is null ? 0 : 0x40));
         await s.WriteAsync(Packet(0x10, [.. Text("MQTT"), 4, flags, 0, Alive, .. Text("f" + RandomNumberGenerator.GetHexString(20, true)), .. Address.User is { } u ? Text(u) : [], .. Address.Password is { } p ? Text(p) : []]), slow.Token);
@@ -148,7 +253,7 @@ public sealed class Relay : IDisposable
         lock (_outGate) _out.Clear();
         lock (_gate) { Up = true; Trouble = null; foreach (var t in _topics) Put(Subscribe(t), true); }
         Changed?.Invoke();
-        var heard = Environment.TickCount64;
+        Volatile.Write(ref _heard, Environment.TickCount64);
         var write = Task.Run(async () =>
         {
             try
@@ -162,21 +267,21 @@ public sealed class Relay : IDisposable
                         // Something new, or the moment at which the relay takes the next one.
                         if (await _news.WaitAsync(wait < 0 ? TimeSpan.FromSeconds(Alive * 0.4) : TimeSpan.FromMilliseconds(wait), line.Token) || wait >= 0) continue;
                         // Nothing for a while: the relay hears that this end is there.
-                        if (Environment.TickCount64 - Volatile.Read(ref heard) > Alive * 1000) throw new IOException("silent");
+                        if (Environment.TickCount64 - Volatile.Read(ref _heard) > Alive * 1000) throw new IOException("silent");
                         next = [0xC0, 0];
                     }
                     await s.WriteAsync(next, line.Token);
                     await s.FlushAsync(line.Token);
                 }
             }
-            catch (Exception e) when (e is IOException or OperationCanceledException or ObjectDisposedException) { try { line.Cancel(); } catch (ObjectDisposedException) { } }
+            catch (Exception e) when (e is IOException or OperationCanceledException or InvalidOperationException or WebSocketException) { try { line.Cancel(); } catch (ObjectDisposedException) { } }
         });
         try
         {
             while (true)
             {
                 (kind, body) = await Read(s, line.Token);
-                Volatile.Write(ref heard, Environment.TickCount64);
+                Volatile.Write(ref _heard, Environment.TickCount64);
                 if (kind >> 4 != 3 || body.Length < 2) continue;
                 var n = body[0] << 8 | body[1];
                 if (body.Length < 2 + n) throw new InvalidDataException("it sent something unreadable");

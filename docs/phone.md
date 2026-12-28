@@ -94,14 +94,15 @@ It speaks with the voice of your phone. In the settings of the app: only when yo
 ## What it needs
 
 - The PC is on, awake and unlocked, and Raptra is running. *Keep this PC awake* is in Settings > Phone. A locked PC does only what needs no screen, such as "mute".
-- Both are on the internet and may use port 8883. Some company and hotel networks block it.
+- Both are on the internet, each on whatever network it likes. Where a network lets only web pages through, as in some companies, hotels and mobile networks, the two meet over port 443.
+- The PC needs a network that stays with it. A PC that is online through your phone's hotspot is offline as soon as you leave with the phone, and nothing can reach it then. Settings > Phone says so when it looks like that.
 - Your voice becomes text with the speech service of the phone. With Google's, that can happen at Google. In the live view only sentences go there, not the silence in between (Android 13 or newer; older phones beep now and then, and pause after a minute of silence).
 - With the Live model your voice goes from the phone, encrypted, to your PC, and from there to Google (Gemini) or OpenAI, together with one picture of the screen a second, as when you talk at the PC. That costs what Live costs there. Only the answer to a question of the PC is heard by the speech service of the phone.
 - The camera is only for the code. The app reads it on the phone, keeps no picture and sends nobody statistics. Without the camera you can paste the code.
 
 ## How they find each other
 
-The two meet at a relay on the internet, so nothing has to be changed in your router. Without a setting these are two free public ones, `broker.emqx.io` and `broker.hivemq.com`. Nobody guarantees that they are always there; one of them is enough. You can use your own MQTT relay instead (Settings > Phone > Your own relay), such as `user:password@relay.example.com:8883`.
+The two meet at a relay on the internet, so nothing has to be changed in your router. Without a setting these are two free public ones, `broker.emqx.io` and `broker.hivemq.com` (port 8883, or 8084 and 8884 where that is blocked). The PC also listens at `public.cloud.shiftr.io` and `demo.tbmq.io`, which can be reached on port 443; a phone goes there when it does not find its PC within a few seconds. Nobody guarantees that they are always there; one of the four is enough. You can use your own MQTT relay instead (Settings > Phone > Your own relay), such as `user:password@relay.example.com:8883`.
 
 - Everything is encrypted on the phone and on the PC (P-256, AES-256-GCM, new keys for each connection). A relay sees that something is sent, how much, when and from which address, never what.
 - The code on the PC is good for five minutes and one phone. After that the phone has a secret of its own, in the Android Keystore; the PC keeps its copy in Windows Credential Manager.

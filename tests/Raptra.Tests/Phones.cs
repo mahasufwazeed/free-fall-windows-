@@ -168,6 +168,28 @@ static class Phones
 
     /// `host [relays] [picture.jpg]`: a PC without a Raptra, to try the Android app with. It allows every phone and plays
     /// what a PC would say: a task with steps, a question before "delete", an answer. "Remove this phone" does that.
+    /// A PC without a Raptra, for a phone anywhere in the world: FarTest.kt with the same word in RAPTRA_FAR. Over the real relays.
+    /// RAPTRA_ONLY=443: as if this PC's network let nothing else through.
+    public static int Far(string word, double minutes)
+    {
+        if (int.TryParse(Environment.GetEnvironmentVariable("RAPTRA_ONLY"), out var only)) Relay.Swallowed = (_, port) => port != only;
+        var dev = new PhoneDevice { Id = "far", Name = "Far" };
+        void Log(string s) => Console.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {s}");
+        KeyVault.Save("phone-far", Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(word))));
+        try
+        {
+            var done = 0;
+            using var host = new PhoneHost("TEST-PC", () => $$"""{"t":"state","pc":"TEST-PC","line":"Did {{done}}"}""");
+            host.Wants += (_, o) => { if (o.Text("t") != "do") return; done++; Log($"asked: {o.Text("text")}"); host.Tell(); };
+            var before = "";
+            host.Changed += () => { var now = $"here {host.Connected(dev)} [{string.Join(", ", host.Lines.Select(l => $"{l.Name} {(l.Up ? "up" : l.Trouble)}"))}]"; if (now != before) Log(before = now); };
+            host.Use([dev], true, "");
+            Thread.Sleep(TimeSpan.FromMinutes(minutes));
+            return done > 0 ? 0 : 1;
+        }
+        finally { KeyVault.Delete("phone-far"); }
+    }
+
     public static int Host(string relays, string? picture)
     {
         var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "1.0.0", ["live"] = true, ["mode"] = "Shadow", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
@@ -438,6 +460,101 @@ static class Phones
         }
     }
 
+    /// The way out: networks that block a port, and ones that come and go.
+    static void Ways(Action<string, bool, object?> check)
+    {
+        var all = RelayAddress.All("", true);
+        check("four relays without a setting, two of them on the port of web pages", all.Count == 4 && all.Count(a => a.Doors.Any(d => d is { Port: 443, Web: "/mqtt" })) == 2 && all[2] is { Tls: true, User: "public", Password: "public" } && all[3] is { User: "demo", Password: null }, string.Join(" ", all));
+        check("beside a relay of one's own there is no other", RelayAddress.All("me@home.example.com:8883", true) is [{ Host: "home.example.com", User: "me", Web: null }], null);
+        check("the usual two have a second door", all.Take(2).All(a => a.Doors is [(8883, null), (8084 or 8884, "/mqtt")]), null);
+        check("addresses of a web socket", RelayAddress.Read("wss://a:b%40c@x.example.com:9443/way/in") is { Host: "x.example.com", Port: 9443, Tls: true, User: "a", Password: "b@c", Web: "/way/in" } && RelayAddress.Read("ws://127.0.0.1:81") is { Port: 81, Tls: false, Web: "/mqtt" } && RelayAddress.Read("wss://x.example.com/") is { Port: 443, Web: "/mqtt" } && RelayAddress.Read("tcp://192.168.1.5") is { Port: 1883, Tls: false, Web: null }, RelayAddress.Read("wss://a:b%40c@x.example.com:9443/way/in"));
+
+        // Through a web socket, both ways, also something large
+        using (var relay = new FakeRelay())
+        {
+            var web = RelayAddress.Read(relay.Address.Replace("tcp://", "ws://") + "/mqtt")!;
+            var came = new List<byte[]>();
+            using var a = new Relay(web);
+            using var b = new Relay(RelayAddress.Read(relay.Address)!);
+            a.Got += (_, x) => { lock (came) came.Add(x); };
+            a.Listen(["t/1"]);
+            var up = CodePhone.Until(() => a.Up && b.Up);
+            Thread.Sleep(100);
+            var large = RandomNumberGenerator.GetBytes(200_000);
+            b.Send("t/1", [1, 2, 3]); b.Send("t/1", large);
+            check("through a web socket", up && CodePhone.Until(() => { lock (came) return came.Count == 2; }) && came[0].Length == 3 && came[1].SequenceEqual(large), $"{up}, {came.Count}, {a.Trouble}");
+            a.Send("t/2", large);
+            check("and out of it", CodePhone.Until(() => relay.Seen.Any(s => s.Topic == "t/2" && s.Body.SequenceEqual(large))), null);
+        }
+
+        // A break, and a network that comes back after the pauses have grown
+        using (var relay = new FakeRelay())
+        {
+            var blocked = true;
+            var port = int.Parse(relay.Address.Split(':')[^1]);
+            Relay.Swallowed = (_, p) => p == port && blocked;
+            try
+            {
+                using var r = new Relay(RelayAddress.Read(relay.Address)!);
+                Thread.Sleep(300);
+                check("a blocked port brings nothing", !r.Up, null);
+                blocked = false;
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                r.Again(true);
+                check("the network is there again: at once", CodePhone.Until(() => r.Up, 3) && clock.ElapsedMilliseconds < 2500, clock.ElapsedMilliseconds);
+                r.Again();
+                Thread.Sleep(600);
+                check("a line that works is not cut when some network changes", r.Up && relay.Joined == 1, $"{r.Up}, {relay.Joined}");
+                relay.Deaf = true;
+                r.Again();
+                check("one that gives no sign of life is", CodePhone.Until(() => !r.Up, 11), r.Up);
+            }
+            finally { Relay.Swallowed = null; }
+        }
+        {
+            // Nobody there for a while: the pause has grown to several seconds
+            var port = 0;
+            using (var gone = new FakeRelay()) port = int.Parse(gone.Address.Split(':')[^1]);
+            using var r = new Relay(new("127.0.0.1", port, false, null, null));
+            Thread.Sleep(8500);
+            using var back = new FakeRelay(port);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            r.Again();
+            check("not after the pause that grew meanwhile", CodePhone.Until(() => r.Up, 3) && clock.ElapsedMilliseconds < 2500, $"{clock.ElapsedMilliseconds} ms, {r.Trouble}");
+        }
+
+        // Yesterday over one relay, today, in another network, only over another
+        using (var one = new FakeRelay())
+        using (var two = new FakeRelay())
+        {
+            var secret = RandomNumberGenerator.GetBytes(32);
+            var dev = new PhoneDevice { Id = "ways", Name = "Far" };
+            KeyVault.Save("phone-ways", Convert.ToBase64String(secret));
+            var there = two.Address.Replace("127.0.0.1", "localhost");
+            using var host = new PhoneHost("PC", () => "{\"t\":\"state\"}");
+            host.Use([dev], true, $"{one.Address} {there}");
+            CodePhone.Until(() => host.Lines.All(l => l.Up));
+            static bool Answers(CodePhone p) { p.Ping(); return CodePhone.Until(() => p.Last("state") is not null); }
+            using (var p = new CodePhone(one.Address, secret, "Far"))
+            {
+                check("linked over the first", p.Join(), p.Line);
+                p.Say(new() { ["t"] = "ping", ["over"] = "127.0.0.1" });
+                check("and the PC answers", Answers(p), p.Line);
+                Thread.Sleep(100);
+                var before = two.Seen.Count;
+                p.Ping(); Thread.Sleep(300);
+                check("nothing goes where the phone is not", two.Seen.Count == before, two.Seen.Count - before);
+            }
+            using (var p = new CodePhone(there, secret, "Far")) check("in another network over the other", p.Join() && Answers(p), $"{p.Line}, session {p.Session is not null}");
+            KeyVault.Delete("phone-ways");
+        }
+
+        System.Net.IPAddress Ip(string s) => System.Net.IPAddress.Parse(s);
+        byte[] made = [0x26, 1, 2, 3, 4, 5], real = [0x24, 1, 2, 3, 4, 5];
+        foreach (var (gate, mac, phone) in new[] { ("172.20.10.1", null, true), ("192.168.43.1", real, true), ("10.20.30.77", made, true), ("192.168.1.1", made, false), ("10.0.0.254", made, false), ("10.20.30.77", real, false), ("10.20.30.77", (byte[]?)null, false) })
+            check($"a phone's hotspot: {gate} {(mac == made ? "with an address it made up" : mac == real ? "with one from a maker" : "")}", Hotspot.Looks(Ip(gate), mac) == phone, !phone);
+    }
+
     public static void Run(Action<string, bool, object?> check)
     {
         // An order spoken into the phone
@@ -470,6 +587,7 @@ static class Phones
         }
 
         void Check(string name, bool ok, object? got = null) => check("phone: " + name, ok, got);
+        Ways(Check);
         byte[] secret = RandomNumberGenerator.GetBytes(32), other = RandomNumberGenerator.GetBytes(32);
 
         // Encryption

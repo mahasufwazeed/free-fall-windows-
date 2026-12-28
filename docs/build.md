@@ -47,6 +47,7 @@ Raptra.Tests e2e <Raptra.exe> <folder> real qwen3.5:4b
 Raptra.Tests e2e <Raptra.exe> <folder> reallong qwen3.5:4b
 Raptra.Tests e2e <Raptra.exe> <folder> android    the real Raptra for the Android app: the code is in <folder>/pair.png
 Raptra.Tests host [relays] [picture.jpg]            a PC without a Raptra, to try the Android app with
+Raptra.Tests far <word> <minutes>                    the same for a phone anywhere in the world: FarTest.kt with the word in RAPTRA_FAR
 Raptra.Tests relay <port>                           a small relay on this PC
 python -B tests/live_search.py <folder with the freefall package>
 python -B tests/long_tasks.py <folder with the freefall package>
