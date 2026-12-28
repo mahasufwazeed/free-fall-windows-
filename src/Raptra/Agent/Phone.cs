@@ -79,19 +79,9 @@ public sealed partial class AppState
         switch (m.Text("t"))
         {
             case "do":
-                var text = m.Text("text");
-                if (text.Length > 4000) text = text[..4000];
-                if (text.Trim().Length == 0) return;
-                Log.Write($"phone: asked for something ({text.Length} characters)"); // never the words
-                _phoneNote = null;
-                if (_views.TryGetValue(d.Id, out var view)) view.Awake();
-                if (_locked && !OnlyThePc(text)) { _phoneNote = "The PC is locked. Unlock it first: nobody can click on a locked screen, not even Raptra."; _tongue = Heard(m, text) ?? Tongue.Of(text, _tongue); break; }
-                if (Mode == Mode.Guide) { _phoneNote = "Raptra is a Coach on the PC: it only shows, and never clicks. Switch to Strike or Shadow there."; }
-                _phoneSpeaks = true;
-                _phoneTongue = Heard(m, text);
-                try { Submit(text, m.TryGetProperty("spoken", out var s) && s.ValueKind == JsonValueKind.True); }
-                finally { _phoneSpeaks = false; _phoneTongue = null; }
+                if (!OrderFromPhone(d, m.Text("text"), m.TryGetProperty("spoken", out var s) && s.ValueKind == JsonValueKind.True, Heard(m, m.Text("text")))) return;
                 break;
+            case "voice": VoiceFromPhone(d, m); break;
             case "answer" when Confirming is { } c && c.Id == m.Text("q"): AnswerConfirm(m.TryGetProperty("yes", out var y) && y.ValueKind == JsonValueKind.True, "you, on the phone"); break;
             case "stop": StopAll("you stopped it on the phone"); break;
             case "clear": if (!IsBusy) DismissAnswer(); _phoneNote = null; break;
@@ -111,6 +101,23 @@ public sealed partial class AppState
             case "leave": RemovePhone(d); return;
         }
         TellPhones(true);
+    }
+
+    /// What was typed, said or written down there. False: there was nothing in it.
+    bool OrderFromPhone(PhoneDevice d, string text, bool spoken, string? lang)
+    {
+        if (text.Length > 4000) text = text[..4000];
+        if (text.Trim().Length == 0) return false;
+        Log.Write($"phone: asked for something ({text.Length} characters)"); // never the words
+        _phoneNote = null;
+        if (_views.TryGetValue(d.Id, out var view)) view.Awake();
+        if (_locked && !OnlyThePc(text)) { _phoneNote = "The PC is locked. Unlock it first: nobody can click on a locked screen, not even Raptra."; _tongue = lang ?? Tongue.Of(text, _tongue); return true; }
+        if (Mode == Mode.Guide) { _phoneNote = "Raptra is a Coach on the PC: it only shows, and never clicks. Switch to Strike or Shadow there."; }
+        _phoneSpeaks = true;
+        _phoneTongue = lang;
+        try { Submit(text, spoken); }
+        finally { _phoneSpeaks = false; _phoneTongue = null; }
+        return true;
     }
 
     /// Volume, music, the battery: that works while the screen is locked, too.
@@ -199,7 +206,7 @@ public sealed partial class AppState
             // The language to speak in, and whether the line says more than the name of a state.
             ["lang"] = _tongue, ["news"] = Pill is not null, ["talk"] = LiveForPhone(), ["lock"] = LocksForPhone(),
             // What this version can do for the phone: a list of its apps, and text for the Live model. Another brain than Raptra's own cannot read text.
-            ["apps"] = true, ["writes"] = Missions,
+            ["apps"] = true, ["writes"] = Missions, ["hears"] = true,
         };
         if (Task is { } t)
         {

@@ -34,6 +34,8 @@ public static class SystemControl
 
     /// `RAPTRA_POWER=pretend`: tests never lock the PC or shut it down.
     static readonly bool Pretend = Environment.GetEnvironmentVariable("RAPTRA_POWER") == "pretend";
+    /// `RAPTRA_PC=pretend`: nor do tests in which somebody talks change anything of the PC they run on. What is misheard there would.
+    static readonly bool Still = Environment.GetEnvironmentVariable("RAPTRA_PC") == "pretend";
     static readonly string? ShotsTo = Environment.GetEnvironmentVariable("RAPTRA_SCREENSHOTS");
     static LineException No(string why) => new("open_failed: " + why);
 
@@ -148,6 +150,7 @@ public static class SystemControl
     /// Does it and says what is true now, in a few words. `front`: the window the user works in.
     public static string Run(Quick q, nint front)
     {
+        if (Still && q.What is not (Do.Battery or Do.Time or Do.Date or Do.Network or Do.Sum)) { Log.Write($"pretended: {q.What}"); return q.Said; }
         switch (q.What)
         {
             case Do.Volume: return SetVolume(q.N);

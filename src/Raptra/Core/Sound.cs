@@ -61,8 +61,36 @@ public static class Adpcm
     }
 }
 
+/// Eight bits a sample (G.711): the noise is always far below the voice.
+public static class Mulaw
+{
+    public static short[] Unpack(ReadOnlySpan<byte> b)
+    {
+        var o = new short[b.Length];
+        for (var i = 0; i < b.Length; i++)
+        {
+            var u = ~b[i];
+            var t = (((u & 15) << 3) + 132) << ((u & 112) >> 4);
+            o[i] = (short)((u & 128) != 0 ? 132 - t : t - 132);
+        }
+        return o;
+    }
+    public static byte[] Pack(ReadOnlySpan<short> pcm)
+    {
+        var o = new byte[pcm.Length];
+        for (var i = 0; i < pcm.Length; i++)
+        {
+            var (sign, x) = (pcm[i] < 0 ? 128 : 0, Math.Min(Math.Abs((int)pcm[i]), 32635) + 132);
+            var e = System.Numerics.BitOperations.Log2((uint)x) - 7;
+            o[i] = (byte)~(sign | e << 4 | x >> (e + 3) & 15);
+        }
+        return o;
+    }
+}
+
 /// `Quiet`: nobody talks. Said again once a second, so that the PC knows the phone is there. `Hush`: what was sent before is not to be heard any more.
-public enum SoundKind : byte { Sound, Quiet, Hush }
+/// `Fine`: like sound, in eight bits a sample. For an order that has to be written down: with four, the recogniser of Windows hears commands nobody gave.
+public enum SoundKind : byte { Sound, Quiet, Hush, Fine }
 
 /// One piece on its way: `round` says which conversation it belongs to, `n` counts from 1 in each direction.
 public readonly record struct SoundPiece(byte Round, SoundKind Kind, uint N, byte[] Body)
@@ -77,7 +105,7 @@ public readonly record struct SoundPiece(byte Round, SoundKind Kind, uint N, byt
         return b;
     }
     public static SoundPiece? Read(byte[] b) =>
-        b.Length < 7 || b[0] != Mark || b[2] > 2 ? null : new(b[1], (SoundKind)b[2], BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(3)), b[7..]);
+        b.Length < 7 || b[0] != Mark || b[2] > (byte)SoundKind.Fine ? null : new(b[1], (SoundKind)b[2], BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(3)), b[7..]);
 }
 
 /// Each piece goes over both relays, because the free ones lose some. Here they come out once and in their order; one that
@@ -104,6 +132,14 @@ public sealed class InOrder
             var first = _early.First().Key;
             (Lost, _next) = (Lost + (int)Math.Min(first - _next, 10_000), first);
         }
+    }
+    /// Nothing more comes: what still waits for a piece that is lost goes on without it.
+    public List<SoundPiece> Rest()
+    {
+        List<SoundPiece> o = [.. _early.Values];
+        if (o.Count > 0) (Lost, Came, _next) = (Lost + (int)(o[^1].N - _next + 1) - o.Count, Came + o.Count, o[^1].N + 1);
+        _early.Clear();
+        return o;
     }
 }
 

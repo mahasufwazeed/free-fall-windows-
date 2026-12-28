@@ -421,6 +421,7 @@ public sealed partial class AppState : Observable, ISessionHost
     public void TalkDown()
     {
         if (_locks.Input || Talking || LiveOn || LiveStarting) return;
+        _voiceFrom = null;
         GetReady();
         if (!S.Covers(Recipients)) { NeedsConsent = true; DeckWanted?.Invoke(); return; }
         Speech.Stop();
@@ -506,6 +507,7 @@ public sealed partial class AppState : Observable, ISessionHost
     void ISessionHost.Heard(string text) => On(() =>
     {
         Log.Write($"heard: {text.Length} characters"); // never the words
+        if (_voiceFrom is not null) { WrittenDown(text, true); return; }
         if (Confirming is not null) { OnlyAnswer(text); return; }
         if (text.Trim().Length == 0) { Say(Status.Error, "I could not hear that. Try again", 3.5); return; }
         Caption = $"“{text}”";
@@ -523,6 +525,7 @@ public sealed partial class AppState : Observable, ISessionHost
         {
             var (text, sure) = await Speech.Listen(pcm, S.Language);
             Log.Write($"heard: {text.Length} characters, {sure:P0} sure"); // never the words
+            if (_voiceFrom is not null) { WrittenDown(text, sure >= 0.45); return; }
             if (Confirming is not null) { OnlyAnswer(text); return; }
             if (text.Length == 0) { Say(Status.Error, "I could not hear that. Try again", 3.5); return; }
             if (sure < 0.45)
@@ -537,6 +540,7 @@ public sealed partial class AppState : Observable, ISessionHost
         }
         catch (Exception e) when (e is InvalidOperationException or TimeoutException or IOException or System.ComponentModel.Win32Exception)
         {
+            if (_voiceFrom is not null) WrittenDown("", true);
             Trouble = e.Message;
             Say(Status.Error, "I could not hear that", 4);
         }

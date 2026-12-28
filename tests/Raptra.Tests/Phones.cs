@@ -285,10 +285,14 @@ static class Phones
         void Lock(bool display, bool input, string? note = null) => Set(s => s["lock"] = new JsonObject { ["display"] = display, ["input"] = input, ["note"] = note });
         if (locks != "old") Lock(false, false);
         void HangUp(string? why) { voice?.Dispose(); voice = null; Talk(false, why); Log($"talk is over, {call.In.Lost} lost"); }
+        // A voice order. What is "heard" stands in the file host.heard, or it is "volume 40".
+        (InOrder In, List<short> Heard, long Round) letter = (new(), [], 0);
+        state["hears"] = Environment.GetEnvironmentVariable("HOST_OLD") is null;
         host.Heard += (d, p) =>
         {
             lock (answer)
             {
+                if (letter.Round > 0 && p.Round == (byte)letter.Round) { foreach (var q in letter.In.Take(p, Environment.TickCount64)) if (q.Kind is SoundKind.Fine) letter.Heard.AddRange(Mulaw.Unpack(q.Body)); return; }
                 if (voice is null || p.Round != (byte)call.Round) return;
                 foreach (var q in call.In.Take(p, Environment.TickCount64))
                 {
@@ -359,6 +363,23 @@ static class Phones
                     voice = new((byte)round, x => host.Sound(d, x));
                     _ = Task.Run(() => { Thread.Sleep(700); Talk(true); Log("talks"); });
                     break;
+                case "voice":
+                    if (m.GetProperty("on").GetBoolean()) { lock (answer) letter = (new(), [], m.GetProperty("round").GetInt64()); break; }
+                    if (m.TryGetProperty("drop", out var drop) && drop.GetBoolean()) { letter.Round = 0; break; }
+                    _ = Task.Run(() =>
+                    {
+                        for (var i = 0; i < 40 && letter.In.Came < m.GetProperty("n").GetInt32(); i++) Thread.Sleep(50);
+                        var all = letter.Heard.ToArray();
+                        Log($"an order of {all.Length / 16000.0:0.0} s, loudness {(all.Length == 0 ? 0 : Math.Sqrt(all.Average(x => (double)x * x))):0}");
+                        File.WriteAllBytes("order.pcm", System.Runtime.InteropServices.MemoryMarshal.AsBytes<short>(all).ToArray());
+                        letter.Round = 0;
+                        var words = File.Exists("host.heard") ? File.ReadAllText("host.heard").Trim() : "volume 40";
+                        if (all.Length < 4000) words = "";
+                        var sure = !words.StartsWith('?');
+                        host.Post(d, new() { ["t"] = "heard", ["text"] = words.TrimStart('?'), ["sure"] = sure });
+                        if (words.Length > 0 && sure) Play(words);
+                    });
+                    break;
                 case "agent": agents = string.Join(",", agents.Split(',').OrderBy(x => x != m.Text("name"))); Talk(voice is not null); break;
                 case "reply":
                     var clear = Raptra.Core.Quick.Parse(text, Raptra.Core.Around.Nothing with { Asking = true }) is [{ What: Raptra.Core.Do.Yes or Raptra.Core.Do.No }];
@@ -410,6 +431,20 @@ static class Phones
 
     public static void Run(Action<string, bool, object?> check)
     {
+        // An order spoken into the phone
+        {
+            var tone = Enumerable.Range(0, 16000).Select(i => (short)(7000 * Math.Sin(i / 5.0) + 900 * Math.Sin(i / 1.7))).ToArray();
+            var back = Mulaw.Unpack(Mulaw.Pack(tone));
+            check("eight bits: the noise is far below the voice", 10 * Math.Log10(tone.Sum(x => (double)x * x) / tone.Zip(back, (x, y) => (double)(x - y) * (x - y)).Sum()) > 34, null);
+            check("eight bits: the ends", Mulaw.Unpack(Mulaw.Pack([0, -1, short.MaxValue, short.MinValue])) is [0, 0, > 32000, < -32000], string.Join(",", Mulaw.Unpack(Mulaw.Pack([0, -1, short.MaxValue, short.MinValue]))));
+            var o = new InOrder();
+            var got = ((uint[])[1, 2, 4, 5, 7]).SelectMany(n => o.Take(new(1, SoundKind.Fine, n, []), 0)).Select(p => p.N).ToList();
+            got.AddRange(o.Rest().Select(p => p.N));
+            check("a lost piece does not keep the rest", string.Join(",", got) == "1,2,4,5,7" && o is { Lost: 2, Came: 5 } && o.Rest().Count == 0, $"{string.Join(",", got)}, {o.Lost} lost, {o.Came} came");
+            foreach (var (heard1, heard2, fits) in new[] { ("what time is it", "what time is it", true), ("open notepad", "Open note pad.", true), ("volume forty", "volume 40", true), ("do it now", "do it now", true), ("next tab", "next tap", true),
+                ("brightness fifty", "write a poem about the sea", false), ("what is the date", "what is fifteen times seven", false), ("do it now", "do not do that now please", false), ("close window", "", false), ("mute", "minute", true), ("delete", "the lead", false), ("shut down", "what is the shop down there called", false) })
+                check($"both ears: “{heard1}” and “{heard2}”", Agree.Fits(heard1, heard2) == fits, !fits);
+        }
         // A relay with addresses nobody listens at: the one that answers, soon
         {
             var home = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);

@@ -840,7 +840,7 @@ sealed class Ear : IDisposable
         if (_for == Hear.Held || _for == Hear.Only) { lock (_got) _got.Add(r); return; }
         if (r.Grammar.Name == Other) return;
         if (_for == Hear.Answers) { if (Caught != null) Caught(new Heard(r.Text, r.Confidence, Weakest(r))); return; }
-        var name = r.Words.FirstOrDefault(w => w.Text.StartsWith("free")) ;
+        var name = r.Words.FirstOrDefault(w => w.Text.StartsWith("rap"));
         if (Named != null && r.Audio != null && name != null && name.Confidence >= 0.9) Named(r.Audio.AudioPosition.TotalSeconds);
     }
 
@@ -848,8 +848,8 @@ sealed class Ear : IDisposable
     static List<RecognizedWordUnit> Said(RecognitionResult r)
     {
         var w = r.Words.ToList();
-        var name = w.FindIndex(x => x.Text.StartsWith("free"));
-        return name < 0 || name > 1 ? w : w.Skip(name + (name + 1 < w.Count && w[name].Text == "free" && w[name + 1].Text == "fall" ? 2 : 1)).ToList();
+        var name = w.FindIndex(x => x.Text.StartsWith("rap"));
+        return name < 0 || name > 1 ? w : w.Skip(name + (name + 1 < w.Count && w[name].Text == "rap" && w[name + 1].Text == "tra" ? 2 : 1)).ToList();
     }
     static double Weakest(RecognitionResult r) { var w = Said(r); return w.Count == 0 ? 0 : w.Min(x => (double)x.Confidence); }
     static double Sure(RecognitionResult r) { var w = Said(r); return w.Count == r.Words.Count || w.Count == 0 ? r.Confidence : Math.Min(r.Confidence, w.Average(x => (double)x.Confidence)); }
@@ -869,7 +869,7 @@ sealed class Ear : IDisposable
             // "Send" is heard as "sent", or as "enter" when "sent" is not in the list. Nobody presses a folder: "press" means
             // Send, which asks before it sends. "Click sent" is the folder when there is one on the screen.
             text = System.Text.RegularExpressions.Regex.Replace(text, _sent ? "\\b(press) sent\\b" : "\\b(press|click|click on) sent\\b", "$1 send", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            var pause = 0.5 * (_got.Count - 1) + (text.Contains("free") ? 0.7 : 0);
+            var pause = 0.5 * (_got.Count - 1) + (System.Text.RegularExpressions.Regex.IsMatch(text, "\\brap ?tra\\b") ? 0.7 : 0);
             if (_got.Sum(r => r.Audio == null ? 0 : r.Audio.Duration.TotalSeconds) < span * 0.85 - (pause > 0 ? 0.4 : 0) || span > 0.7 + 0.3 * Syllables(text) + pause) return new Heard("", 0);
             return new Heard(text, _got.Min(r => Sure(r)), _got.Min(r => Weakest(r)));
         }
