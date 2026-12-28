@@ -100,19 +100,25 @@ public sealed class InputPoster
 
     static unsafe void Type(string text, int pid, ulong flags)
     {
-        foreach (var r in text.Replace("\r\n", "\n").EnumerateRunes())
+        foreach (var s in TextElements(text))
         {
             // Return and Tab are keys: as letters they do nothing in many apps.
-            if (r.Value is '\n' or '\r' or '\t')
+            if (s is "\n" or "\r" or "\t")
             {
-                var code = (ushort)(r.Value == '\t' ? 0x30 : 0x24);
+                var code = (ushort)(s == "\t" ? 0x30 : 0x24);
                 Send(Lib.Key(code, 1, flags, pid, Arbiter.EventTag));
                 Send(Lib.Key(code, 0, flags, pid, Arbiter.EventTag));
                 continue;
             }
-            var s = r.ToString();
+            // Keep graphemes (for instance Tamil vowel signs) together in a single Unicode event.
             fixed (char* p = s) Send(Lib.Text(p, s.Length, pid, Arbiter.EventTag));
         }
+    }
+
+    static IEnumerable<string> TextElements(string text)
+    {
+        var it = System.Globalization.StringInfo.GetTextElementEnumerator(text.Replace("\r\n", "\n"));
+        while (it.MoveNext()) yield return it.GetTextElement();
     }
 
     int _buttons;
@@ -138,20 +144,17 @@ public sealed class InputPoster
             {
                 if (Cancelled()) throw new LineException("interrupted by the user");
                 if (e.Kind != EventKind.Unicode) { One(e, ref at, ref _flags, ref _buttons, ref _last, 0, 0); if (e.Kind != EventKind.Sleep) Held.Apply(e); if (e.Kind == EventKind.KeyUp) _letGo = Environment.TickCount64; continue; }
-                var runes = e.Text.Replace("\r\n", "\n").EnumerateRunes().ToList();
-                for (var i = 0; i < runes.Count; i++)
+                foreach (var element in TextElements(e.Text))
                 {
-                    if (i > 0)
-                    {
-                        Thread.Sleep(TypeGapMs);
-                        if (Cancelled() || Hooks.UserInput != seen) throw new LineException("interrupted: user input while typing");
-                        ModifierGuard();
-                        if (!keysMayGoTo(Keyboard())) throw new LineException("off_target_window: the target app is no longer in front");
-                        var front = Lib.Front();
-                        if (app is { } a && a != front) throw new LineException("off_target_window: another window came to the front while typing");
-                        app = front;
-                    }
-                    Type(runes[i].ToString(), 0, _flags);
+                    Thread.Sleep(TypeGapMs);
+                    // Check the first grapheme as well: a preceding click or shortcut can change focus.
+                    if (Cancelled() || Hooks.UserInput != seen) throw new LineException("interrupted: user input while typing");
+                    ModifierGuard();
+                    if (!keysMayGoTo(Keyboard())) throw new LineException("off_target_window: the target app is no longer in front");
+                    var front = Lib.Front();
+                    if (app is { } a && a != front) throw new LineException("off_target_window: another window came to the front while typing");
+                    app = front;
+                    Type(element, 0, _flags);
                 }
             }
         }

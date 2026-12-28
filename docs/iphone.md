@@ -39,3 +39,18 @@ What each of these does is the same as [on Android](phone.md).
 - **What you say** goes encrypted to your PC and is written down there, by the service you chose in Settings > Voice. If that is Google or OpenAI, it goes there from the PC.
 - **Everything else** goes encrypted through the same relays as [on Android](phone.md#how-they-find-each-other). They see that something is sent, how much, when and from which address, never what.
 - The secret of the link is kept by the browser in a form that not even this page can read out. **Cut the link** in its settings, or **Remove** in Settings > Phone on the PC, ends it.
+
+## Native iOS preview (personal installation)
+
+The native target in `ios/Raptra.xcodeproj` bundles the same companion interface and encrypted protocol, so it does not need the web page to be deployed to use it. It runs on iOS/iPadOS 16.4 or later.
+
+On a Mac with Xcode installed:
+
+1. Open `ios/Raptra.xcodeproj` in Xcode, select the **Raptra** target under **Signing & Capabilities**, and select your own development team. If needed change its bundle identifier to one available to your team.
+2. Connect and unlock your iPhone, trust the Mac, select the iPhone as the run destination, and press Run. Enable Developer Mode on the iPhone if prompted.
+3. In Raptra on Mac, open Settings > Phone > Connect a phone > iPhone. On the iPhone, open Raptra and choose **Scan the code** (or paste the code).
+4. Tap **Link**, compare the four digits on both screens, and approve on the Mac.
+
+The native app is still a preview. The unsigned device build from CI is **not** an installable signed IPA; signing with your Apple account is required on your own iPhone. Simulator builds cannot run on a physical device. Camera, real microphone/audio, background behavior, and the permissions on an actual Mac/iPhone must be checked on your devices. iOS does not allow this companion to freely control other iPhone apps or to listen continuously in the background.
+
+The camera scans only the pairing code, without sending any frame. The bundled web assets are served on a loopback-only interface; WebKit keeps the pairing keys on the device. The existing relay and approval safeguards remain unchanged.

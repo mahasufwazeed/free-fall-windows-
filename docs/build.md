@@ -81,3 +81,15 @@ node tools/pictures/make.mjs shots assets    # all pictures, or name the ones yo
 ```
 
 The desktop on the phone is drawn, too: `node tools/pictures/make.mjs shots shots desktop`, and then `Raptra.Tests host <relays> shots/desktop.png`. Put the screens of the phone into `shots` as `phone-home.png`, `phone-live.png`, `phone-ask.png` and `phone-lock.png`.
+
+## Native iOS companion
+
+Open `ios/Raptra.xcodeproj` in Xcode. The iOS target packages the same `web` files and encrypted phone protocol. It has a QR scanner, uses the existing pairing confirmation, and requests microphone access only for voice commands. See [installation and signing](iphone.md#native-ios-preview-personal-installation).
+
+```sh
+xcodebuild -project ios/Raptra.xcodeproj -scheme Raptra -destination 'generic/platform=iOS Simulator' build
+# On a booted simulator, with the Mac test host built as above:
+RAPTRA_TESTS="$PWD/out/tests/Raptra.Mac.Tests" IPHONE_ID="<simulator UDID>" node tools/ios_test.mjs
+```
+
+The native simulator test exercises the shared UI with the test host: invalid pairing, encrypted pairing, a risk question and refusal. The Safari simulator tests continue to exercise the web companion independently. On real iPhone hardware, select a signing team and run through Xcode rather than trying to install the unsigned CI app.
