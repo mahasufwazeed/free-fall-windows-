@@ -397,6 +397,21 @@ static class Phones
 
     public static void Run(Action<string, bool, object?> check)
     {
+        // A relay with addresses nobody listens at: the one that answers, soon
+        {
+            var home = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            home.Start();
+            var port = ((System.Net.IPEndPoint)home.LocalEndpoint).Port;
+            var nowhere = System.Net.IPAddress.Parse("192.0.2.1");
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            using (var got = Relay.Reach([System.Net.IPAddress.IPv6Loopback, nowhere, System.Net.IPAddress.Loopback], port, CancellationToken.None).GetAwaiter().GetResult())
+                check("a relay: the address that answers", got.Connected && Equals(((System.Net.IPEndPoint)got.RemoteEndPoint!).Address, System.Net.IPAddress.Loopback) && clock.ElapsedMilliseconds < 1500, clock.ElapsedMilliseconds);
+            home.Stop();
+            string Why(System.Net.IPAddress[] at, int ms) { using var end = new CancellationTokenSource(ms); try { Relay.Reach(at, port, end.Token).GetAwaiter().GetResult().Dispose(); return "connected"; } catch (Exception e) { return e.GetType().Name; } }
+            check("a relay: nobody listens", Why([System.Net.IPAddress.Loopback], 6000) == "SocketException", Why([System.Net.IPAddress.Loopback], 6000));
+            check("a relay: no answer in time", Why([nowhere], 500) is "TaskCanceledException" or "OperationCanceledException", Why([nowhere], 500));
+        }
+
         void Check(string name, bool ok, object? got = null) => check("phone: " + name, ok, got);
         byte[] secret = RandomNumberGenerator.GetBytes(32), other = RandomNumberGenerator.GetBytes(32);
 

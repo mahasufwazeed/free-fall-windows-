@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -89,13 +90,51 @@ public sealed class Relay : IDisposable
         }
     }
 
+    /// The first address that answers. A name can have addresses nobody listens at: one of the free relays has two of that
+    /// kind, and one after the other they cost seven seconds, every time.
+    public static async Task<Socket> Reach(IPAddress[] at, int port, CancellationToken end)
+    {
+        // The two kinds take turns, so that a network without one of them loses nothing.
+        var by = at.GroupBy(a => a.AddressFamily).SelectMany(g => g.Select((a, i) => (a, i))).OrderBy(x => x.i).Select(x => x.a).Take(8).ToList();
+        if (by.Count == 0) throw new SocketException((int)SocketError.HostNotFound);
+        using var enough = CancellationTokenSource.CreateLinkedTokenSource(end);
+        async Task<Socket> One(IPAddress a)
+        {
+            var s = new Socket(a.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            try { await s.ConnectAsync(a, port, enough.Token); return s; } catch { s.Dispose(); throw; }
+        }
+        var (tries, next, why) = (new List<Task<Socket>>(), 0, default(Exception));
+        try
+        {
+            while (true)
+            {
+                if (next < by.Count) tries.Add(One(by[next++]));
+                else if (tries.Count == 0) throw why!;
+                var soon = next < by.Count ? Task.Delay(250, end) : Task.Delay(Timeout.Infinite, end);
+                while (tries.Count > 0)
+                {
+                    var done = await Task.WhenAny([.. tries, soon]);
+                    if (done == soon) { await soon; break; }
+                    tries.Remove((Task<Socket>)done);
+                    if (done.IsCompletedSuccessfully) return ((Task<Socket>)done).Result;
+                    why = done.Exception?.InnerException ?? new OperationCanceledException(end);
+                    if (next < by.Count) break; // this one said no: the next at once
+                }
+            }
+        }
+        finally
+        {
+            enough.Cancel();
+            foreach (var t in tries) _ = t.ContinueWith(x => { if (x.IsCompletedSuccessfully) x.Result.Dispose(); else _ = x.Exception; }, TaskScheduler.Default);
+        }
+    }
+
     async Task Line(CancellationTokenSource line)
     {
-        using var tcp = new TcpClient { NoDelay = true };
         using var slow = CancellationTokenSource.CreateLinkedTokenSource(line.Token);
         slow.CancelAfter(TimeSpan.FromSeconds(30));
-        await tcp.ConnectAsync(Address.Host, Address.Port, slow.Token);
-        Stream s = tcp.GetStream();
+        var tcp = await Reach([.. await Dns.GetHostAddressesAsync(Address.Host, slow.Token)], Address.Port, slow.Token);
+        Stream s = new NetworkStream(tcp, true);
         if (Address.Tls) { var ssl = new SslStream(s); await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = Address.Host }, slow.Token); s = ssl; }
         await using var _ = s;
         var flags = (byte)(2 | (Address.User is null ? 0 : 0x80) | (Address.Password is null ? 0 : 0x40));
