@@ -28,3 +28,15 @@ The same deck, the same stances, the same questions before anything risky, and t
 - It cannot act in the password windows of macOS.
 - With an Indian, Chinese or Japanese input method in front, letters that Raptra types can go through that method. Switch to a Latin keyboard for long texts.
 - Needs macOS 14 or newer.
+
+## Personal development build
+
+From the Apple-platform preview branch, on a Mac with Xcode Command Line Tools, Python 3.11+ and the .NET 11 SDK:
+
+```sh
+sh tools/mac.sh out/mac
+sh tools/mac_app.sh out/mac
+open out/mac/Raptra.app
+```
+
+The same build produces a ZIP for the current CPU. The preview is ad-hoc signed, not notarized by Apple. Do not grant Accessibility or Screen Recording to a build you have not verified. On GitHub Actions, check the run conclusion and test logs before using the artifacts. The Mac build is separate from the existing Windows release; it does not publish or overwrite that release. Real hardware permissions, microphone and AI provider connectivity must be tested personally.

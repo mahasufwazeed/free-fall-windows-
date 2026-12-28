@@ -2,7 +2,8 @@
 name: Mac preview
 on:
   push:
-    branches: [next]
+    branches: [next, feat/apple-platforms]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -13,7 +14,7 @@ jobs:
         on: [macos-26, macos-15, macos-15-intel] # two with an Apple chip, one with Intel
     runs-on: ${{ matrix.on }}
     concurrency: # a newer push waits for the machine and does not take it away from a test that runs
-      group: mac-${{ matrix.on }}
+      group: mac-${{ github.ref_name }}-${{ matrix.on }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -50,10 +51,13 @@ jobs:
         if: always()
         run: perl -e 'alarm 420; exec @ARGV' out/tests/Raptra.Mac.Tests app out/mac/Raptra.app out/seen/app
       - name: The packed app # unpacked again, as a person would
+        id: packed
+        if: always()
         run: |
           mkdir out/again && ditto -x -k out/mac/Raptra-Mac-*.zip out/again && codesign --verify --strict --deep out/again/Raptra.app
           diff -r out/again/Raptra.app out/mac/Raptra.app; shasum -a 256 out/mac/Raptra-Mac-*.zip
       - uses: actions/upload-artifact@v4
+        if: always() && steps.packed.outcome == 'success'
         with:
           name: app-${{ matrix.on }}
           path: out/mac/Raptra-Mac-*.zip
@@ -73,7 +77,7 @@ jobs:
         include: [{ on: macos-26, ios: iOS-26 }, { on: macos-15, ios: iOS-18 }]
     runs-on: ${{ matrix.on }}
     concurrency:
-      group: iphone-${{ matrix.on }}-${{ matrix.ios }}
+      group: iphone-${{ github.ref_name }}-${{ matrix.on }}-${{ matrix.ios }}
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
@@ -95,4 +99,68 @@ jobs:
         with:
           name: seen-iphone-${{ matrix.on }}-${{ matrix.ios }}
           path: out/seen
+          if-no-files-found: ignore
+
+  web-protocol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test web/tests/parts.test.mjs
+      - run: for f in web/js/*.js tools/ios_test.mjs; do node --check "$f"; done
+  ios-native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ on: macos-26, ios: iOS-26 }, { on: macos-15, ios: iOS-18 }]
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare the test PC
+        run: |
+          sh tools/mac.sh out/mac
+          dotnet build tests/Raptra.Mac.Tests -c Debug -o out/tests --nologo -v q
+          cp out/mac/libraptra.dylib out/tests/
+      - name: Build unsigned iOS device app
+        id: device
+        run: |
+          xcodebuild -version
+          plutil -lint ios/Raptra/Info.plist ios/Raptra.xcodeproj/project.pbxproj
+          xcodebuild -project ios/Raptra.xcodeproj -scheme Raptra -configuration Release -destination 'generic/platform=iOS' -derivedDataPath out/ios-device CODE_SIGNING_ALLOWED=NO build
+          mkdir -p out/ios-artifacts
+          ditto -c -k --keepParent out/ios-device/Build/Products/Release-iphoneos/Raptra.app out/ios-artifacts/Raptra-iOS-unsigned-device.zip
+      - name: Boot iPhone
+        run: |
+          id=$(xcrun simctl list devices available -j | jq -er '[.devices|to_entries[]|select(.key|contains("${{ matrix.ios }}"))|.value[]|select(.name|startswith("iPhone"))][-1].udid')
+          echo "IPHONE_ID=$id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$id"
+          xcrun simctl bootstatus "$id" -b
+      - name: Native iOS pairing and safety test
+        env:
+          RAPTRA_TESTS: ${{ github.workspace }}/out/tests/Raptra.Mac.Tests
+        run: node tools/ios_test.mjs
+      - name: Package simulator app
+        if: always()
+        run: |
+          if test -d out/ios-native/Build/Products/Debug-iphonesimulator/Raptra.app; then
+            mkdir -p out/ios-artifacts
+            ditto -c -k --keepParent out/ios-native/Build/Products/Debug-iphonesimulator/Raptra.app out/ios-artifacts/Raptra-iOS-simulator.zip
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-native-${{ matrix.on }}-${{ matrix.ios }}
+          path: |
+            out/ios-artifacts/*.zip
+            out/ios-native-tests.xcresult
           if-no-files-found: ignore
