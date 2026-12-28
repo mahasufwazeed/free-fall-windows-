@@ -55,8 +55,20 @@ class PhoneTest: XCTestCase {
         field.tap()
         _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
         field.typeText(text)
-        let now = field.value as? String ?? ""
-        say("in the field “\(name)”: \(now.count) of \(text.count) characters")
+        // The page lives in a process of its own, and what it shows is known here a moment later. Nothing is typed a second time.
+        let typed = Date()
+        var now = "", seen: [String] = []
+        repeat {
+            now = field.value as? String ?? ""
+            if seen.last != "\(now.count)" { seen.append("\(now.count)") }
+            if now.lowercased() == text.lowercased() { break }
+            usleep(200_000)
+        } while Date().timeIntervalSince(typed) < 12
+        say(String(format: "in the field “%@”: %d of %d characters after %.1f s, seen on the way: %@", name, now.count, text.count, Date().timeIntervalSince(typed), seen.joined(separator: " ")))
+        if now.lowercased() != text.lowercased() {
+            shot("not-typed")
+            say("the keyboard is \(app.keyboards.firstMatch.exists ? "there" : "not there"), the field has \(field.value(forKey: "hasKeyboardFocus") as? Bool == true ? "the" : "no") focus")
+        }
         XCTAssertEqual(now.lowercased(), text.lowercased(), "the keyboard did not bring everything into “\(name)”")
     }
     /// The four digits are there for as long as the PC has not said yes, so they are read in one go.
@@ -85,8 +97,13 @@ final class CompanionTests: PhoneTest {
         app.launch()
         try need(button("Scan the code"), "the page inside the app", 60)
         shot("first")
-        try tap("Paste the code")
-        try write("not a pairing code", in: "Code")
+        // Several times from a fresh start: in one of three runs the field was still empty right after the typing.
+        for round in 1...5 {
+            try tap("Paste the code", 40)
+            say("round \(round)")
+            try write("not a pairing code", in: "Code")
+            if round < 5 { app.terminate(); app.launch() }
+        }
         try tap("Connect")
         try need(words("That is not the code"), "that this is no code")
         guard let code = env["RAPTRA_CODE"], !code.isEmpty else { throw XCTSkip("Start with tools/ios_test.mjs to test the real encrypted link.") }
