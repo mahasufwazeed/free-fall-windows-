@@ -9,6 +9,9 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
+/** For tests: a network that swallows what goes to a port. */
+internal var swallowed: ((Int) -> Boolean)? = null
+
 /**
  * The first address of a relay that answers. Java tries only one of them, and one of the free relays has two addresses
  * nobody listens at: on a network with IPv6 the phone never got to that relay, and lost sound had no second way.
@@ -18,6 +21,7 @@ fun reach(at: List<InetAddress>, port: Int, millis: Int, made: (Socket) -> Unit 
     // The two kinds take turns, so that a network without one of them loses nothing.
     val by = at.groupBy { it.javaClass }.values.flatMap { it.mapIndexed { i, a -> i to a } }.sortedBy { it.first }.map { it.second }.take(8)
     if (by.isEmpty()) throw UnknownHostException("no address")
+    if (swallowed?.invoke(port) == true) { Thread.sleep(millis.toLong()); throw IOException("no answer in time") }
     val came = LinkedBlockingQueue<Pair<Socket, IOException?>>()
     val open = mutableSetOf<Socket>()
     var next = 0

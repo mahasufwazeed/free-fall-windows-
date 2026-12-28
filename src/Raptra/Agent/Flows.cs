@@ -179,7 +179,7 @@ public sealed partial class AppState
     (Workflow Flow, DateTime At)? _soon;
     long _lookAt;
     bool _locked;
-    void WatchLock() => Moments.Watch(() => On(() => _locked = true), () => On(() => { _locked = false; SignedIn(); }), () => _phones?.Again());
+    void WatchLock() => Moments.Watch(() => On(() => _locked = true), () => On(() => { _locked = false; SignedIn(); }), () => _phones?.Again(true));
 
     void Timed()
     {

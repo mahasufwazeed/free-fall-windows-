@@ -57,6 +57,28 @@ test('relays: the doors for a web page', () => {
   assert.deepEqual(wire.relays('broker.emqx.io:8883').map(r => r.host), ['broker.emqx.io'])
   assert.equal(wire.relays('wss://me.example.com:9443/x')[0].doors[0], 'wss://me.example.com:9443/x')
   assert.ok(wire.relays('home.example.com:8883')[0].doors.every(d => d.startsWith('wss://home.example.com')))
+  assert.deepEqual(wire.spare('').map(r => [r.doors, r.user, r.password]), [[['wss://public.cloud.shiftr.io/mqtt'], 'public', 'public'], [['wss://demo.tbmq.io/mqtt'], 'demo', undefined]])
+  assert.deepEqual(wire.spare('home.example.com:8883'), [], 'never beside a relay of one’s own')
+})
+
+test('a network that lets only web pages through: they meet at the other relays', async () => {
+  const real = globalThis.WebSocket, asked = []
+  // Swallows what goes to other ports, as such networks do, and answers as a relay on 443.
+  globalThis.WebSocket = class {
+    constructor(url) { asked.push(url); if (new URL(url).port === '') setTimeout(() => this.onopen?.(), 5) }
+    send(p) { const k = p[0] >> 4; const a = k === 1 ? [0x20, 2, 0, 0] : k === 8 ? [0x90, 3, 0, 1, 0] : null; if (k === 3) this.constructor.said++; if (a) setTimeout(() => this.onmessage?.({ data: new Uint8Array(a).buffer }), 5) }
+    close() { }
+    static said = 0
+  }
+  const lines = [], link = new wire.Link({ secret: await wire.Secret.of(known), relays: '' }, 'a phone', { line: l => lines.push(l) })
+  try {
+    await new Promise(r => setTimeout(r, 3000))
+    assert.ok(asked.length && asked.every(u => new URL(u).port !== ''), 'at first only the usual ones')
+    await new Promise(r => setTimeout(r, 2500))
+    assert.deepEqual(link.relays.filter(r => r.up).map(r => r.host), ['public.cloud.shiftr.io', 'demo.tbmq.io'])
+    assert.ok(globalThis.WebSocket.said >= 2, 'and says hello there')
+    assert.ok(!lines.includes('nonet'))
+  } finally { await link.end(); await new Promise(r => setTimeout(r, 350)); globalThis.WebSocket = real }
 })
 
 test('the outbox: no faster than the relay takes it, sound first, only the newest state', () => {

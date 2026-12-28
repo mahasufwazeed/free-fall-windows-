@@ -48,8 +48,26 @@ public sealed partial class AppState
     }
     void WatchPhones()
     {
-        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += (_, _) => _phones?.Again();
+        // One new network says so several times, and each time the lines would begin anew.
+        var calm = new Timer(_ => { _phones?.Again(); LookAtNetwork(); });
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += (_, _) => calm.Change(600, Timeout.Infinite);
+        _ = System.Threading.Tasks.Task.Run(LookAtNetwork);
         UsePhones();
+    }
+
+    /// This PC is online through a phone, as it seems.
+    public bool OnHotspot { get; private set; }
+    void LookAtNetwork()
+    {
+        var now = Hotspot.Now();
+        On(() =>
+        {
+            if (now == OnHotspot) return;
+            OnHotspot = now;
+            if (S.Phones.Count > 0) Log.Write(now ? "phone: this PC seems to be online through a phone's hotspot, so it is offline when that phone leaves" : "phone: this PC is not on a phone's hotspot any more");
+            Changed(nameof(OnHotspot), nameof(Phones));
+            TellPhones(true);
+        });
     }
 
     public PhoneDevice? AllowPhone(bool yes)
@@ -201,7 +219,7 @@ public sealed partial class AppState
         var o = new JsonObject
         {
             ["t"] = "state", ["pc"] = Environment.MachineName, ["version"] = Log.AppVersion, ["mode"] = Mode.Title(), ["status"] = Status.ToString().ToLowerInvariant(), ["line"] = Pill ?? StatusText,
-            ["busy"] = IsBusy, ["locked"] = _locked, ["ready"] = Link == Link.Connected, ["note"] = (_phoneNote ?? needs) is { } note ? T(note) : null, ["sees"] = S.PhoneSees, ["live"] = true,
+            ["busy"] = IsBusy, ["locked"] = _locked, ["ready"] = Link == Link.Connected, ["note"] = (_phoneNote ?? needs) is { } note ? T(note) : null, ["sees"] = S.PhoneSees, ["live"] = true, ["hotspot"] = OnHotspot,
             // The language to speak in, and whether the line says more than the name of a state.
             ["lang"] = _tongue, ["news"] = Pill is not null, ["talk"] = LiveForPhone(), ["lock"] = LocksForPhone(),
             // What this version can do for the phone: a list of its apps, and text for the Live model. Another brain than Raptra's own cannot read text.

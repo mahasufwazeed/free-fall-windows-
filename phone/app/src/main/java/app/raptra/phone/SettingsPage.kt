@@ -70,7 +70,7 @@ internal fun Settings(app: App, speaks: List<String>, speak: (List<String>) -> U
     }
     Group("The link") {
         Text("Linked to ${app.pc?.name}", fontWeight = FontWeight.SemiBold)
-        Note("Encrypted from this phone to the PC. The relay in between (${RelayAddress.all(app.pc?.relays).joinToString { it.host }}) sees that something is sent, never what.")
+        Note("Encrypted from this phone to the PC. The relays in between (${(RelayAddress.all(app.pc?.relays) + RelayAddress.spare(app.pc?.relays)).joinToString { it.host }}) see that something is sent, never what.")
         Act(if (sure) "Really cut the link?" else "Cut the link", { if (!sure) sure = true else { app.leave(); close() } }, color = c.bad)
     }
     Group("About") {

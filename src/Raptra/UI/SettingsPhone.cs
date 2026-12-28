@@ -87,13 +87,14 @@ public sealed partial class SettingsWindow
         k.Children.Add(Ui.Text("To unlock: tap on the phone. Or here press Ctrl+Alt+Del, choose “Lock”, and sign in to Windows. Windows keeps this way open for you, whatever happens to Raptra or the phone. When the PC restarts, the locks are off.", "Note", new(2, 8, 0, 0)));
 
         var w = Section("The link");
+        if (_app.OnHotspot) Add(w, Row("This PC is on a phone's hotspot", "So it seems. When that phone leaves, this PC is offline, and nobody can reach it from afar. To use it on the way, leave it on a Wi-Fi that stays, or on a cable.", null));
         var lines = p.Lines;
         var state = lines.Count == 0 ? "Not in use." : string.Join("\n", lines.Select(r => $"{r.Name}: {(r.Up ? "connected" : r.Trouble ?? "connecting")}"));
-        Add(w, Row("Relay", $"The two meet at a relay on the internet, so it works in any network and no router has to be changed. Everything is encrypted on the phone and on this PC. The relay sees that something is sent, how much and from which address, never what.\n\n{state}", null));
+        Add(w, Row("Relay", $"The two meet at a relay on the internet, so it works in any network and no router has to be changed. Where a network lets only web pages through, it goes the same way as they do. Everything is encrypted on the phone and on this PC. The relay sees that something is sent, how much and from which address, never what.\n\n{state}", null));
         var own = Named(new TextBox { Text = S.PhoneRelay, MaxLength = 300 }, "Own relay");
         var use = Ui.Button("Use", () => { }, "ButtonBase", new(6, 0, 0, 0));
         DockPanel.SetDock(use, Dock.Right);
-        var note = Ui.Text((S.Phones.Count > 0 ? "Empty: two free public ones, without a guarantee. After a change the phones have to be connected again." : "Empty: two free public ones, without a guarantee. For your own MQTT relay: host:8883, or user:password@host:8883.") + (Iphones ? " An iPhone reaches it only over secure web sockets, on port 8084, 8884 or 443." : ""), "Note", new(0, 6, 0, 0));
+        var note = Ui.Text((S.Phones.Count > 0 ? "Empty: free public ones, without a guarantee. After a change the phones have to be connected again." : "Empty: free public ones, without a guarantee. For your own MQTT relay: host:8883, or user:password@host:8883.") + (Iphones ? " An iPhone reaches it only over secure web sockets, on port 8084, 8884 or 443." : ""), "Note", new(0, 6, 0, 0));
         use.Click += (_, _) =>
         {
             var text = own.Text.Trim();
@@ -124,7 +125,7 @@ public sealed partial class SettingsWindow
     }
     Action? _left;
     Func<bool>? _typing;
-    string PhoneShown() { var p = _app.Phones; return $"{p.Pairing} {p.AskingDigits} {string.Join(",", S.Phones.Select(d => d.Id + p.Connected(d)))} {string.Join(",", p.Lines)}"; }
+    string PhoneShown() { var p = _app.Phones; return $"{p.Pairing} {p.AskingDigits} {string.Join(",", S.Phones.Select(d => d.Id + p.Connected(d)))} {string.Join(",", p.Lines)} {_app.OnHotspot}"; }
 
     static ImageSource Picture(bool[,] q)
     {

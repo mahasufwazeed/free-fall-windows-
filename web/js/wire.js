@@ -117,6 +117,14 @@ export function readCode(s) {
 /** A page may only use web sockets. The two free relays have a door for them; of somebody's own the usual ones are tried. */
 const DOORS = { 'broker.emqx.io': ['wss://broker.emqx.io:8084/mqtt'], 'broker.hivemq.com': ['wss://broker.hivemq.com:8884/mqtt'] }
 const USUAL = 'broker.emqx.io:8883, broker.hivemq.com:8883'
+/**
+ * Many guest, company and mobile networks let nothing through but web pages, which is port 443. These two free relays can be
+ * reached there. The PC listens at them, too; the phone goes there only when it does not find the PC at the usual ones.
+ */
+const SPARE = 'wss://public:public@public.cloud.shiftr.io/mqtt, wss://demo@demo.tbmq.io/mqtt'
+/** Never beside a relay of the user's own. */
+export const spare = list => list?.trim() ? [] : relays(SPARE)
+export const everyRelay = list => [...relays(list), ...spare(list)]
 
 export function relays(list) {
   const out = []
@@ -173,6 +181,8 @@ function packet(kind, body) {
 export class Relay {
   static ALIVE = 40
   up = false
+  /** When it last brought something. */
+  brought = 0
   #over = false
   #tries = 0
   #door = 0
@@ -221,6 +231,7 @@ export class Relay {
       this.changed()
     } else if (kind >> 4 === 3) {
       const n = body[0] << 8 | body[1], skip = kind & 6 ? 2 : 0
+      this.brought = Date.now()
       if (body.length >= 2 + n + skip) this.got(body.slice(2 + n + skip))
     }
   }
@@ -278,15 +289,19 @@ export class Link {
   #greets = 0
   #order = Promise.resolve()
   #sending = Promise.resolve()
+  #spares = false
+  /** The phone came into another network, or back to this page. */
+  #moved = 0
 
   constructor(pc, phone, told) { Object.assign(this, { pc, phone, told, relays: [] }); this.ready = this.#begin() }
   async #begin() {
     this.to = await this.pc.secret.topic('pc')
-    const mine = await this.pc.secret.topic('phone')
+    this.mine = await this.pc.secret.topic('phone')
     if (this.#over) return
-    this.relays = relays(this.pc.relays).map(a => new Relay(a, mine, p => this.#got(p), () => { if (this.#up()) { this.#helloAt = 0; this.#pingAt = 0 } this.#look() }))
+    this.relays = relays(this.pc.relays).map(a => this.#relay(a))
     this.clock = setInterval(() => this.#look(), 500)
   }
+  #relay(a) { return new Relay(a, this.mine, p => this.#got(p), () => { if (this.#up()) { this.#helloAt = 0; this.#pingAt = 0 } this.#look() }) }
   #up() { return this.relays.some(r => r.up) }
 
   /** Something for the PC to do. Returns the id under which `arrived` or `lost` tells what became of it. `instead`: what was asked before of this kind no longer counts. */
@@ -299,9 +314,9 @@ export class Link {
   }
   /** This piece of the live view is on the screen. Sent once: the next one says it again. */
   seen(n, missing) { if (this.#session) this.#post({ t: 'seen', n, ...(missing ? { whole: true } : {}) }, missing ? null : 'seen') }
-  /** What the microphone hears. Over every relay: the PC takes each piece once. */
+  /** What the microphone hears. Over two relays: the PC takes each piece once. */
   sound(bytes) { if (this.#session) this.#out(bytes, true) }
-  again() { for (const r of this.relays) r.again() }
+  again() { this.#moved = Date.now(); for (const r of this.relays) r.again() }
   async end() {
     if (this.#over) return
     if (this.#session) this.#post({ t: 'bye' })
@@ -311,11 +326,13 @@ export class Link {
     setTimeout(() => this.relays.forEach(r => r.end()), 300)
   }
 
+  /** Sound: two ways are enough, those over which the PC answered last. */
+  #ways(sound) { return sound ? this.relays.filter(r => r.up).sort((a, b) => b.brought - a.brought).slice(0, 2) : this.relays }
   #post(o, key = null) { this.#out(cat([0], utf8(JSON.stringify(o))), false, key) }
   #out(plain, soon = false, key = null) {
     // Packed at once, and sent in this order.
     const packed = this.#session.pack(plain)
-    this.#sending = this.#sending.then(async () => { const p = await packed; for (const r of this.relays) r.send(this.to, p, soon, key) }).catch(() => { })
+    this.#sending = this.#sending.then(async () => { const p = await packed; for (const r of this.#ways(soon)) r.send(this.to, p, soon, key) }).catch(() => { })
   }
 
   async #hello() {
@@ -326,7 +343,12 @@ export class Link {
   }
   #look() {
     if (this.#over) return
-    const t = Date.now()
+    const t = Date.now(), since = Math.max(this.#began, this.#moved)
+    // Not found at the usual relays: this network or the PC's lets only web pages through. Then the two meet at the others.
+    if (this.mine && !this.#spares && (this.#heard < since ? t - since > 4000 : t - this.#heard > 15_000)) {
+      this.#spares = true
+      this.relays = [...this.relays, ...spare(this.pc.relays).map(a => this.#relay(a))]
+    }
     if (this.#up()) {
       if ((!this.#session || t - this.#heard > GONE) && t - this.#helloAt > 3500) { this.#helloAt = t; this.#hello() }
       if (this.#session) {
@@ -336,7 +358,7 @@ export class Link {
       }
     }
     for (const [k, w] of this.#waiting) if (t - w.since > 25_000) { this.#waiting.delete(k); this.told.lost?.(w.what) }
-    const line = this.#session && t - this.#heard < GONE && this.#up() ? 'here' : !this.#up() ? (t - this.#began > 6000 ? 'nonet' : 'looking') : t - Math.max(this.#heard, this.#began) > 9000 ? 'silent' : 'looking'
+    const line = this.#session && t - this.#heard < GONE && this.#up() ? 'here' : !this.#up() ? (t - since > 12_000 ? 'nonet' : 'looking') : t - Math.max(this.#heard, since) > 14_000 ? 'silent' : 'looking'
     if (line !== this.#line) { this.#line = line; this.told.line?.(line) }
   }
 

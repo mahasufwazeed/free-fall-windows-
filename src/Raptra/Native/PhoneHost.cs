@@ -100,20 +100,36 @@ public sealed class PhoneHost : IDisposable
 
     void Lined(string relays)
     {
-        var want = _peers.Count > 0 ? RelayAddress.All(relays) : [];
+        var want = _peers.Count > 0 ? RelayAddress.All(relays, true) : [];
         _relayText = relays;
         foreach (var r in _relays.Where(r => !want.Contains(r.Address)).ToList()) { r.Dispose(); _relays.Remove(r); }
         foreach (var a in want.Where(a => !_relays.Any(r => r.Address == a)))
         {
             var r = new Relay(a, PerSecond);
             r.Got += (topic, body) => Got(r, topic, body);
-            r.Changed += () => Changed?.Invoke();
+            r.Changed += () => { Reach(); Changed?.Invoke(); };
             _relays.Add(r);
         }
         foreach (var r in _relays) r.Listen(_peers.Select(p => p.In));
     }
-    /// The network changed or the PC woke up.
-    public void Again() { lock (_gate) foreach (var r in _relays) r.Again(); }
+    /// The network changed or the PC woke up. `dead`: no line can have outlived it.
+    public void Again(bool dead = false) { lock (_gate) foreach (var r in _relays) r.Again(dead); }
+
+    /// Is this PC in reach of any relay? Written down when it changes, because from afar both look the same: a PC without
+    /// internet, and a phone without.
+    long _gone = Environment.TickCount64;
+    bool _there;
+    void Reach()
+    {
+        lock (_gate)
+        {
+            var now = _relays.Any(r => r.Up);
+            if (now == _there || _relays.Count == 0) return;
+            _there = now;
+            if (now) Log.Write($"phone: this PC reaches {string.Join(" ", _relays.Where(r => r.Up).Select(r => r.Address.Host))}, after {(Environment.TickCount64 - _gone) / 1000} s without any relay");
+            else { _gone = Environment.TickCount64; Log.Write($"phone: this PC reaches no relay any more ({string.Join(", ", _relays.Select(r => r.Trouble).OfType<string>().Distinct())}), so no phone can find it"); }
+        }
+    }
 
     // Connecting a phone
 
@@ -197,6 +213,7 @@ public sealed class PhoneHost : IDisposable
                 // Only now it is certain that a phone with the secret is there, and not a copy of an old hello.
                 if (p == _pairing && Pairing != Pair.Showing) return; // the first one counts
                 (plain, p.Now, p.Name, news) = (first, fresh, name, true);
+                p.Reaches = "";
                 p.Fresh.Clear();
             }
             if (plain is { Length: > 1 } && plain[0] == SoundPiece.Mark && p.Device is { } talks && SoundPiece.Read(plain) is { } piece)
@@ -216,7 +233,7 @@ public sealed class PhoneHost : IDisposable
                 else
                 {
                     p.Device.Seen = DateTime.UtcNow;
-                    if (t == "ping" && Clean(said.RootElement.Text("over")) is { Length: > 0 } over && over != p.Reaches && over != "A phone")
+                    if (t == "ping" && Clean(said.RootElement.Text("over"), 200) is { Length: > 0 } over && over != p.Reaches && over != "A phone")
                     {
                         p.Reaches = over;
                         Log.Write($"phone: reaches {over} of {_relays.Count} relays");
@@ -256,9 +273,10 @@ public sealed class PhoneHost : IDisposable
         if (p.Hellos.Count > 200) p.Hellos.Dequeue();
         try { using var about = JsonDocument.Parse(a.About); p.Fresh.Add((a.Session, Clean(about.RootElement.Text("name")))); } catch (JsonException) { return; }
         if (p.Fresh.Count > 4) p.Fresh.RemoveAt(0);
-        Out(p, a.Packet);
+        // Over all of them: the phone may be in another network than last time, and reach others from there.
+        foreach (var r in _relays) r.Send(p.Out, a.Packet);
     }
-    static string Clean(string s) { s = new string([.. s.Where(c => !char.IsControl(c)).Take(40)]).Trim(); return s.Length == 0 ? "A phone" : s; }
+    static string Clean(string s, int most = 40) { s = new string([.. s.Where(c => !char.IsControl(c)).Take(most)]).Trim(); return s.Length == 0 ? "A phone" : s; }
 
     void AtTheDoor(Peer p)
     {
@@ -272,7 +290,14 @@ public sealed class PhoneHost : IDisposable
     }
     public static string Digits(PhoneSession s) => (BinaryPrimitives.ReadUInt32BigEndian(SHA256.HashData([.. "freefall digits"u8, .. s.Id])) % 10000).ToString("0000");
 
-    void Out(Peer p, byte[] packet, bool first = false, string? key = null) { foreach (var r in _relays) r.Send(p.Out, packet, first, key); }
+    void Out(Peer p, byte[] packet, bool first = false, string? key = null) { foreach (var r in Ways(p)) r.Send(p.Out, packet, first, key); }
+    /// The relays where this phone is, too, as it says itself, and the one it spoke over last. Not known, or none of them is up here: all.
+    List<Relay> Ways(Peer p)
+    {
+        var there = p.Reaches.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var both = _relays.Where(r => r.Up && (r == p.Via && there.Length > 0 || there.Contains(r.Address.Host, StringComparer.OrdinalIgnoreCase))).ToList();
+        return both.Count > 0 ? both : _relays;
+    }
     void Post(Peer p, JsonObject o, string? key = null) { if (p.Now is { } s) Out(p, s.Pack([0, .. Encoding.UTF8.GetBytes(o.ToJsonString())]), key: key); }
     void Tell(Peer p) { if (_state() is { Length: > 0 } s && p.Now is { } n) Out(p, n.Pack([0, .. Encoding.UTF8.GetBytes(s)]), key: "state"); }
 
@@ -285,8 +310,16 @@ public sealed class PhoneHost : IDisposable
     public void CountAnew(PhoneDevice of) { lock (_gate) _peers.FirstOrDefault(p => p.Device?.Id == of.Id)?.Came.Clear(); }
     public void Picture(PhoneDevice to, byte[] jpeg) { lock (_gate) if (_peers.FirstOrDefault(p => p.Device?.Id == to.Id) is { Now: { } n } p) Out(p, n.Pack([1, .. jpeg])); }
 
-    /// A piece of the Live model's voice. Over every relay: a gap can be heard, and the phone takes each piece once.
-    public void Sound(PhoneDevice to, byte[] piece) { lock (_gate) if (_peers.FirstOrDefault(p => p.Device?.Id == to.Id) is { Now: { } n } p) Out(p, n.Pack(piece), true); }
+    /// A piece of the Live model's voice. Over two relays: a gap can be heard, and the phone takes each piece once.
+    public void Sound(PhoneDevice to, byte[] piece)
+    {
+        lock (_gate)
+        {
+            if (_peers.FirstOrDefault(p => p.Device?.Id == to.Id) is not { Now: { } n } p) return;
+            var (packet, ways) = (n.Pack(piece), Ways(p));
+            foreach (var r in p.Reaches.Length == 0 ? ways : ways.OrderBy(r => r == p.Via ? 0 : 1).Take(2)) r.Send(p.Out, packet, true);
+        }
+    }
 
     /// A piece of the live picture. Over one relay only, the one that is quicker for this phone.
     public void Film(PhoneDevice to, byte[] piece)
@@ -297,7 +330,7 @@ public sealed class PhoneHost : IDisposable
             var packet = n.Pack(piece);
             // On two ways the pieces would overtake each other. Another way only with a whole picture.
             if (LiveView.Whole(piece) || p.FilmVia is null)
-                p.FilmVia = p.Via is { } best && best == p.Poor && Environment.TickCount64 - p.PoorAt < Poorly && _relays.Find(r => r != best && r.Up) is { } other ? other : p.Via;
+                p.FilmVia = p.Via is { } best && best == p.Poor && Environment.TickCount64 - p.PoorAt < Poorly && Ways(p).Find(r => r != best && r.Up) is { } other ? other : p.Via;
             if (p.FilmVia is { Up: true } r && _relays.Contains(r)) r.Send(p.Out, packet); else Out(p, packet);
         }
     }
@@ -313,6 +346,43 @@ public sealed class PhoneHost : IDisposable
     }
 
     public void Dispose() { lock (_gate) { foreach (var r in _relays) r.Dispose(); _relays.Clear(); _peers.Clear(); } }
+}
+
+/// Is this computer online through a phone? Then it is offline as soon as that phone leaves, and nobody finds it any more.
+/// It is a good guess, not a certainty: phones give their hotspot addresses that routers do not use.
+public static class Hotspot
+{
+    [System.Runtime.InteropServices.DllImport("iphlpapi.dll")] static extern int SendARP(uint to, uint from, byte[] mac, ref int size);
+
+    public static bool Now()
+    {
+        try
+        {
+            foreach (var n in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (n.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up || n.NetworkInterfaceType is not (System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211 or System.Net.NetworkInformation.NetworkInterfaceType.Ethernet)) continue;
+                var p = n.GetIPProperties();
+                if (p.GatewayAddresses.Select(g => g.Address).FirstOrDefault(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !a.Equals(System.Net.IPAddress.Any)) is not { } gate) continue;
+                byte[]? mac = null;
+                if (!Host.Mac && n.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211)
+                {
+                    var (m, size) = (new byte[6], 6);
+                    if (SendARP(BitConverter.ToUInt32(gate.GetAddressBytes()), 0, m, ref size) == 0 && size == 6) mac = m;
+                }
+                return Looks(gate, mac);
+            }
+        }
+        catch (Exception e) when (e is System.Net.NetworkInformation.NetworkInformationException or PlatformNotSupportedException or DllNotFoundException) { }
+        return false;
+    }
+    /// An iPhone always takes 172.20.10.1, an older Android phone 192.168.43.1. A newer one takes any address, but its Wi-Fi has a
+    /// hardware address it made up, and it seldom ends in 1 or 254 as a router's does.
+    public static bool Looks(System.Net.IPAddress gate, byte[]? mac)
+    {
+        var b = gate.GetAddressBytes();
+        if (b is [172, 20, 10, 1] or [192, 168, 43, 1]) return true;
+        return mac is { Length: 6 } && (mac[0] & 2) != 0 && b[3] is not (0 or 1 or 254);
+    }
 }
 
 static class PhoneJson
