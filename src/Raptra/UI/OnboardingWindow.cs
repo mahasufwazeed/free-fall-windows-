@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Shapes;
 using System.Windows.Media;
 using Raptra.Agent;
 using Raptra.Core;
@@ -45,9 +46,9 @@ public sealed class OnboardingWindow : Hull
         side.SetResourceReference(Border.BorderBrushProperty, "Edge");
         DockPanel.SetDock(side, Dock.Left);
         Body = new DockPanel { Children = { side, right } };
-        Theme.Changed += _face.InvalidateVisual;
+        Skin.Changed += _face.InvalidateVisual;
         app.PropertyChanged += Changed;
-        Closed += (_, _) => { app.PropertyChanged -= Changed; Theme.Changed -= _face.InvalidateVisual; };
+        Closed += (_, _) => { app.PropertyChanged -= Changed; Skin.Changed -= _face.InvalidateVisual; };
         Go(0);
     }
 
@@ -67,9 +68,9 @@ public sealed class OnboardingWindow : Hull
         for (var i = 0; i < Way.Length; i++)
         {
             var (here, past) = (i == _step, i < _step);
-            var node = new System.Windows.Shapes.Path { Data = Geometry.Parse("M8 0 L16 8 L8 16 L0 8 Z"), Width = 16, Height = 16, StrokeThickness = 2, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 2, 16, 0) };
-            node.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, here || past ? "Mark" : "Ink3");
-            if (here || past) node.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Mark");
+            var node = new Path { Data = Geometry.Parse("M8 0 L16 8 L8 16 L0 8 Z"), Width = 16, Height = 16, StrokeThickness = 2, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 2, 16, 0) };
+            node.SetResourceReference(Shape.StrokeProperty, here || past ? "Mark" : "Ink3");
+            if (here || past) node.SetResourceReference(Shape.FillProperty, "Mark");
             node.Opacity = here ? 1 : past ? 0.55 : 0.6;
             var name = Ui.Text(Way[i].Name, "Strong");
             name.FontSize = 15;
@@ -106,7 +107,7 @@ public sealed class OnboardingWindow : Hull
         if (_before is { } m) { S.Mode = m; _app.Save(session: true); }
     }
 
-    void Say(string title, string lead) { _title.Text = title; _lead.Text = lead; }
+    void Say(string title, string lead) { _title.Text = Host.Here(title); _lead.Text = Host.Here(lead); }
 
     void Agent()
     {
@@ -122,7 +123,7 @@ public sealed class OnboardingWindow : Hull
             var b = new RadioButton { GroupName = "agent", IsChecked = S.Provider == name, Style = Ui.Style("Choice"), Margin = new(0, 0, 0, 7) };
             AutomationProperties.SetName(b, $"{name}. {p.Blurb}");
             b.Content = new DockPanel { Children = { chip, Ui.Column(Ui.Text(name, "Strong"), Ui.Text(p.Blurb, "Note")) } };
-            b.Checked += (_, _) => { S.Use(name); S.Save(); slot.Content = Extra(p); };
+            Feel.Chosen(b, () => { S.Use(name); S.Save(); slot.Content = Extra(p); });
             _body.Children.Add(b);
         }
         slot.Content = Extra(Providers.Named(S.Provider));
@@ -155,13 +156,13 @@ public sealed class OnboardingWindow : Hull
         {
             var l = await look;
             slot.Content = null;
-            if (!l.Installed) { note.Text = "Needs Ollama, a free program that runs models on your own PC."; slot.Content = Ui.Button("Get Ollama", () => Opener.Shell("https://ollama.com/download/windows")); }
+            if (!l.Installed) { note.Text = Host.Here("Needs Ollama, a free program that runs models on your own PC."); slot.Content = Ui.Button("Get Ollama", () => Opener.Shell(LocalModels.Page)); }
             else if (!l.Running) { note.Text = "Ollama is installed but not running."; slot.Content = Ui.Button("Start Ollama", () => { slot.Content = null; note.Text = "Starting Ollama…"; _ = Fill(LocalModels.Start()); }); }
             else if (l.Models.Count == 0) note.Text = $"Ollama has no model that understands pictures yet. In a terminal, type: ollama pull {Providers.Named("Local").DefaultModel}";
             else
             {
                 if (l.Better(S.Models.GetValueOrDefault("Local") ?? Providers.Named("Local").DefaultModel) is { } b) { S.Models["Local"] = b; S.Save(); }
-                note.Text = $"Ready. Raptra will use {S.Models.GetValueOrDefault("Local") ?? Providers.Named("Local").DefaultModel}, which is already on this PC.";
+                note.Text = Host.Here($"Ready. Raptra will use {S.Models.GetValueOrDefault("Local") ?? Providers.Named("Local").DefaultModel}, which is already on this PC.");
             }
         }
     }
@@ -194,9 +195,23 @@ public sealed class OnboardingWindow : Hull
 
     void Act()
     {
-        Say("How far it reaches", "Windows asks for no permissions here, so Raptra sets limits of its own.");
-        _body.Children.Add(Point("\uE7B3", "See", "It takes screenshots only while it works for you."));
-        _body.Children.Add(Point("\uE720", "Hear", "The microphone is open only while you hold the talk keys, or while Live is on. Hands free is off until you turn it on."));
+        if (Feel.Rights.Length > 0)
+        {
+            Say("How far it reaches", "macOS keeps these closed until you open them. Each button leads to the right place.");
+            foreach (var x in Feel.Rights)
+            {
+                var ask = SettingsWindow.Allow(x);
+                (ask.VerticalAlignment, ask.Margin) = (VerticalAlignment.Center, new(16, 0, 0, 0));
+                DockPanel.SetDock(ask, Dock.Right);
+                _body.Children.Add(Ui.Card(new DockPanel { Children = { ask, Ui.Column(Ui.Text(x.Name, "Strong"), Ui.Text(x.Why, "Note")) } }, new(0, 0, 0, 8)));
+            }
+        }
+        else
+        {
+            Say("How far it reaches", "Windows asks for no permissions here, so Raptra sets limits of its own.");
+            _body.Children.Add(Point("\uE7B3", "See", "It takes screenshots only while it works for you."));
+            _body.Children.Add(Point("\uE720", "Hear", "The microphone is open only while you hold the talk keys, or while Live is on. Hands free is off until you turn it on."));
+        }
         _body.Children.Add(Point("\uE962", "Act", "In Shadow it works inside apps and leaves your mouse alone. It asks before sending, deleting or paying."));
         _body.Children.Add(Point("\uE71A", "Stop", "Press Esc twice, any time, in any app. Everything stops."));
         var allow = new CheckBox { IsChecked = S.DriveAllowed };
@@ -210,7 +225,7 @@ public sealed class OnboardingWindow : Hull
     {
         Say("Speak, and let go", "Hold these keys in any app, say what you want, let go.");
         var keys = Ui.Row();
-        foreach (var k in S.TalkKeys.Split('+')) { var cap = Ui.Keycap(k, new(0, 0, 10, 0)); (cap.Padding, cap.Corner, ((TextBlock)cap.Child).FontSize) = (new(20, 12, 20, 13), 10, 18); keys.Children.Add(cap); }
+        foreach (var k in Host.Keys(S.TalkKeys).Split('+')) { var cap = Ui.Keycap(k, new(0, 0, 10, 0)); (cap.Padding, cap.Corner, ((TextBlock)cap.Child).FontSize) = (new(20, 12, 20, 13), 10, 18); keys.Children.Add(cap); }
         _body.Children.Add(keys);
         if (Tray.Taken.Contains(S.TalkKeys)) _body.Children.Add(Ui.Text("Another program is using these keys. Pick others in Settings > Shortcuts.", "Note", new(0, 8, 0, 0)));
         var heard = Ui.Text("Try it now: hold the keys and say “scroll down”.");
@@ -231,6 +246,6 @@ public sealed class OnboardingWindow : Hull
         Live();
         _body.Children.Add(card);
         _body.Children.Add(Point("\uE8A5", "It sits by the clock", "Click the raptor next to the clock. If you do not see it, open the ˄ arrow there and drag it out."));
-        _body.Children.Add(Point("\uE765", $"Or press {S.OpenKeys}", "The deck opens in any app: type or say what you want."));
+        _body.Children.Add(Point("\uE765", $"Or press {Host.Keys(S.OpenKeys)}", "The deck opens in any app: type or say what you want."));
     }
 }

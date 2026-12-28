@@ -12,7 +12,7 @@ namespace Raptra.UI;
 
 /// Two wings of light along the lower edge, feather by feather, left and right of the raptor. They open with the voice, and
 /// a beat runs through them from the middle outwards.
-public sealed class Feathers : FrameworkElement
+public sealed class Feathers : Drawn
 {
     public double Phase, Level;
     public Assist State;
@@ -40,7 +40,7 @@ public sealed class Feathers : FrameworkElement
             var tall = h * 0.92 * beat * Math.Pow(1 - u, 0.62) * (0.9 + 0.1 * Math.Sin(i * 2.1)) + 3;
             double x = 44 + i * 19.5, lean = 9 + tall * 0.42, wide = 11 - 3.5 * u;
             Color C(double a) { var m = Math.Min(1, u * 1.15); return Color.FromArgb((byte)(255 * a * (1 - 0.72 * u)), (byte)(Light.R + (volt.R - Light.R) * m), (byte)(Light.G + (volt.G - Light.G) * m), (byte)(Light.B + (volt.B - Light.B) * m)); }
-            var fill = new LinearGradientBrush(C(0.18), C(0.95), new Point(0, 1), new Point(0, 0));
+            var fill = Feel.Blend(new(0, 1), new(0, 0), (C(0.18), 0), (C(0.95), 1));
             foreach (var side in (int[])[-1, 1])
             {
                 var g = new StreamGeometry();
@@ -115,7 +115,7 @@ public sealed class Wings : FloatingWindow
 
     void Place()
     {
-        if (Application.Current is App { Bare: true }) { MoveTo(-20000, 0); return; } // a picture for the tests, not for the screen
+        if (Feel.Bare) { MoveTo(-20000, 0); return; } // a picture for the tests, not for the screen
         var d = Displays.UnderPointer();
         MoveTo(d.Work.X + (d.Work.W - W * d.Scale) / 2, d.Work.Bottom - H * d.Scale);
     }

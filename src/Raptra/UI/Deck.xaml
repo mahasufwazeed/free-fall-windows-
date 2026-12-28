@@ -160,7 +160,7 @@
           <ui:Cut x:Name="MemoryCard" Style="{StaticResource Card}" Margin="0,0,0,10" Visibility="Collapsed">
             <StackPanel>
               <TextBlock Text="Shall Raptra remember?" Style="{StaticResource Strong}"/>
-              <TextBlock Style="{StaticResource Note}" Margin="0,4,0,10" Text="What you ask for, how it went and what you tell it. It is kept on this PC. The part that fits a request goes along with it to your model."/>
+              <TextBlock Style="{StaticResource Note}" Margin="0,4,0,10" Text="What you ask for, how it went and what you tell it. It is kept on this PC. The part that fits a request goes along with it to your model, the Live model too."/>
               <StackPanel Orientation="Horizontal"><Button Style="{StaticResource Primary}" Content="Turn memory on" Click="OnMemoryYes"/><Button Style="{StaticResource Ghost}" Content="Not now" Margin="8,0,0,0" Click="OnMemoryNo"/></StackPanel>
             </StackPanel>
           </ui:Cut>

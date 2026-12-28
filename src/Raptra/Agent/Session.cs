@@ -44,6 +44,8 @@ public interface ISessionHost
     void Aim(double x, double y);
     void Live(bool on, string? error);
     void Transcript(string role, string text, bool final);
+    /// The Live model asks for something only the app knows or does. Answered with `OwnAnswer`.
+    void Own(string id, string what, string name, string text);
     void LiveActivity(string who, bool active);
     void Voice(byte[] pcm);
     void Capture(string? problem);
@@ -139,12 +141,12 @@ public sealed class Session : IDisposable
         var here = Displays.UnderPointer().Id;
         var d = new JsonObject
         {
-            ["client"] = $"raptra-windows-app/{Log.AppVersion}",
+            ["client"] = $"raptra-{Host.Wire}-app/{Log.AppVersion}",
             ["displays"] = new JsonArray([.. Displays.All().OrderBy(x => x.Id != here).Select(DisplayJson)]),
             ["modes"] = Cfg.Mode == Mode.DryRun ? new JsonArray("dry-run") : new JsonArray("dry-run", Cfg.Mode.Wire()),
             ["mode"] = Cfg.Mode.Wire(),
-            ["input_backend"] = Cfg.Mode switch { Mode.Drive => "sendinput", Mode.Background => "postmessage", _ => "dry-run" },
-            ["capabilities"] = caps, ["platform"] = "windows", ["capture"] = Cfg.PrivateMode ? "app" : "screen",
+            ["input_backend"] = Cfg.Mode switch { Mode.Drive => Host.Mac ? "cgevent" : "sendinput", Mode.Background => Host.Mac ? "pid-events" : "postmessage", _ => "dry-run" },
+            ["capabilities"] = caps, ["platform"] = Host.Wire, ["capture"] = Cfg.PrivateMode ? "app" : "screen",
             ["confirmations"] = Cfg.Confirm, ["app_notes"] = Cfg.AppNotes,
         };
         if (target is not null) d["target_app"] = target;
@@ -177,7 +179,7 @@ public sealed class Session : IDisposable
         if (_id is null)
         {
             // Nothing else is listened to until the brain has proved it is the one this app started.
-            if (type == "error") { _created.TrySetException(new InvalidOperationException(Notice.ForWindows(d.Str("message")))); return; }
+            if (type == "error") { _created.TrySetException(new InvalidOperationException(Notice.Ours(d.Str("message")))); return; }
             if (type != "session.created") return;
             if (_expect is not null && !Owner.Matches(d.StrOrNull("owner_proof"), _expect))
             {
@@ -219,11 +221,11 @@ public sealed class Session : IDisposable
                 break;
             case "confirm.request":
             {
-                var (id, what, left) = (d.Str("confirm_id"), Notice.ForWindows(d.Str("summary")), d.Num("countdown_s") ?? 30);
+                var (id, what, left) = (d.Str("confirm_id"), Notice.Ours(d.Str("summary")), d.Num("countdown_s") ?? 30);
                 _ = Task.Run(() => _host.Confirm(id, _exec.Named(what), left));
                 break;
             }
-            case "say": _host.Say(Notice.ForWindows(d.Str("text"))); break;
+            case "say": _host.Say(Notice.Ours(d.Str("text"))); break;
             case "task.updated":
             {
                 var notes = d.Items("notes").Select(n => n.GetString()).Where(n => n is not null).ToList();
@@ -235,10 +237,10 @@ public sealed class Session : IDisposable
             case "mission.updated":
                 _host.Mission(new()
                 {
-                    Goal = d.Str("goal"), State = d.Str("state"), Summary = Notice.ForWindows(d.Str("summary")),
+                    Goal = d.Str("goal"), State = d.Str("state"), Summary = Notice.Ours(d.Str("summary")),
                     Steps = [.. d.Items("steps").Select(x => new PlanStep { Text = x.Str("text"), Say = x.Str("say"), Until = x.Str("until"), State = x.Str("state"), Result = x.Str("result") })],
                     Notes = [.. d.Items("notes").Select(x => x.GetString() ?? "")],
-                }, Notice.ForWindows(d.Str("note")));
+                }, Notice.Ours(d.Str("note")));
                 break;
             case "mission.look": _planning = true; Hot(10); break;
             case "speech.heard": _host.Heard(d.Str("text")); break;
@@ -246,6 +248,7 @@ public sealed class Session : IDisposable
             case "ax.query": { var q = (d.Str("query_id"), d.Str("reveal")); try { _queries.Add(q); } catch (InvalidOperationException) { } break; }
             case "live.state": LiveOn = d.Flag("on"); if (LiveOn) Hot(3600); else Volatile.Write(ref _hotUntil, 0); _host.Live(LiveOn, d.StrOrNull("error")); break;
             case "live.transcript": _host.Transcript(d.Str("role"), d.Str("text"), d.Flag("final")); break;
+            case "own.ask": _host.Own(d.Str("query_id"), d.Str("what"), d.Str("name"), d.Str("text")); break;
             case "live.activity": _host.LiveActivity(d.Str("who"), d.Flag("active")); break;
         }
     }
@@ -424,6 +427,7 @@ public sealed class Session : IDisposable
         else ReplyToBrain(confirmId, yes);
     }
     void ReplyToBrain(string confirmId, bool yes) => Send("confirm.reply", new() { ["confirm_id"] = confirmId, ["approved"] = yes });
+    public void OwnAnswer(string id, bool ok, string said) => Send("own.answer", new() { ["query_id"] = id, ["ok"] = ok, ["said"] = said });
     public void Remember(string text) => Send("memory.set", new() { ["text"] = text });
     /// The language the user wants to be answered in. Only for the brain this app started: another one does not know this.
     public void Speak(string tongue) => Send("tongue.set", new() { ["code"] = tongue, ["name"] = Tongue.Name(tongue) });
@@ -528,11 +532,7 @@ public sealed class Session : IDisposable
         if (_lastFrame is not { } f || f.Width < n || f.Height < n) return null;
         int px = (int)((x - f.Region.X) * f.Width / f.Region.W), py = (int)((y - f.Region.Y) * f.Height / f.Region.H);
         if (px < 0 || py < 0 || px >= f.Width || py >= f.Height) return null;
-        var o = new byte[n * n];
-        var all = new System.Windows.Media.Imaging.JpegBitmapDecoder(new System.IO.MemoryStream(f.Jpeg), System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames[0];
-        new System.Windows.Media.Imaging.FormatConvertedBitmap(all, System.Windows.Media.PixelFormats.Gray8, null, 0)
-            .CopyPixels(new System.Windows.Int32Rect(Math.Clamp(px - n / 2, 0, f.Width - n), Math.Clamp(py - n / 2, 0, f.Height - n), n, n), o, n, 0);
-        return o;
+        return Capturer.Grey(f.Jpeg, Math.Clamp(px - n / 2, 0, f.Width - n), Math.Clamp(py - n / 2, 0, f.Height - n), n);
     }
 
     void SendFrame(CapturedFrame f, Uia uia)
@@ -651,7 +651,7 @@ public sealed class Session : IDisposable
         Interlocked.Increment(ref _generation);
         try { _exec.Poster.Release(true); } catch (LineException) { }
         if (why.Contains("serves only the app that started it")) why = AnotherRaptra;
-        if (!_created.Task.IsCompleted) _created.TrySetException(new InvalidOperationException(why.Length > 0 ? Notice.ForWindows(why) : "The brain closed the connection."));
+        if (!_created.Task.IsCompleted) _created.TrySetException(new InvalidOperationException(why.Length > 0 ? Notice.Ours(why) : "The brain closed the connection."));
         else if (wasOpen) _host.Closed(why);
         _end.Cancel();
         _capture.Set();

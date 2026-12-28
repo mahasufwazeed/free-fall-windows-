@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using Raptra.Agent;
@@ -16,7 +17,7 @@ public sealed partial class SettingsWindow : Hull
     static readonly (string Name, string Icon, string What)[] Pages =
     [
         ("General", "\uE713", "How Raptra works and looks."), ("Voice", "\uE720", "What it hears, how it answers, and who writes it down."), ("Models", "\uE99A", "Who does the thinking, and the keys for it."),
-        ("Workflows", "\uE8FD", "Several steps under one name."), ("Memory", "\uE8F1", "What it keeps, on this PC only."), ("Phone", "\uE8EA", "This PC from anywhere."), ("Safety", "\uEA18", "When it asks, and what it never does."),
+        ("Workflows", "\uE8FD", "Several steps under one name."), ("Memory", "\uE8F1", "What it keeps, on this PC only."), ("Contacts", "\uE77B", "Who you write to and call."), ("Phone", "\uE8EA", "This PC from anywhere."), ("Safety", "\uEA18", "When it asks, and what it never does."),
         ("Shortcuts", "\uE765", "Keys that work in every app."), ("Privacy", "\uE72E", "What leaves this PC."), ("About", "\uE946", "Version, report and credits."),
     ];
     const double Aside = 176;
@@ -58,7 +59,7 @@ public sealed partial class SettingsWindow : Hull
         _scroll = new ScrollViewer { Content = _page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         Body = new DockPanel { Children = { side, _scroll } };
         Closed += (_, _) => _open = null;
-        Theme.Changed += () => { if (IsVisible) Fill(); };
+        Skin.Changed += () => { if (IsVisible) Fill(); };
         _nav.SelectedIndex = 0;
     }
 
@@ -76,6 +77,7 @@ public sealed partial class SettingsWindow : Hull
             case "Models": Models(); break;
             case "Workflows": Flows(); break;
             case "Memory": MemoryPage(); break;
+            case "Contacts": PeoplePage(); break;
             case "Phone": PhonePage(); break;
             case "Safety": Safety(); break;
             case "Shortcuts": Shortcuts(); break;
@@ -83,7 +85,7 @@ public sealed partial class SettingsWindow : Hull
             case "About": About(); break;
             default: General(); break;
         }
-        _scroll.ScrollToTop();
+        _scroll.ScrollToHome();
     }
 
     // Rows
@@ -123,7 +125,7 @@ public sealed partial class SettingsWindow : Hull
         {
             control.VerticalAlignment = VerticalAlignment.Center;
             control.Margin = new(20, 0, 0, 0);
-            if (AutomationProperties.GetName(control).Length == 0) AutomationProperties.SetName(control, title);
+            if (string.IsNullOrEmpty(AutomationProperties.GetName(control))) AutomationProperties.SetName(control, title);
             DockPanel.SetDock(control, Dock.Right);
             d.Children.Add(control);
         }
@@ -160,7 +162,8 @@ public sealed partial class SettingsWindow : Hull
     {
         var c = new ComboBox { Width = width };
         foreach (var (l, v) in items) c.Items.Add(new ComboBoxItem { Content = l, Tag = v, IsSelected = v == now });
-        c.SelectionChanged += (_, _) => { if (c.SelectedItem is ComboBoxItem { Tag: string v }) set(v); };
+        // Only what the user picks counts, not that the list shows what is set already.
+        c.SelectionChanged += (_, _) => { if (c.SelectedItem is ComboBoxItem { Tag: string v } && v != now) set(now = v); };
         return c;
     }
 
@@ -179,7 +182,7 @@ public sealed partial class SettingsWindow : Hull
         Add(b, Row("Stance", _app.ModeNote, Tray(Segments(((Mode[])[Mode.DryRun, Mode.Background, Mode.Drive, Mode.Guide]).Select(m => (m.Title(), S.Mode == m, (Action)(() => { _app.SetMode(m); Fill(); }))), 330))));
         Add(b, Row("Speed", "Careful sends sharper screenshots. Fast sends smaller ones and answers sooner.", Ui.Row(Ui.Text("Careful", "Tiny", new(0, 5, 8, 0)), Named(Slide(S.Speed, 0, 1, 0.5, v => { S.Speed = v; _app.Save(session: true); }), "Speed"), Ui.Text("Fast", "Tiny", new(8, 5, 0, 0)))));
         Toggle(b, "Start with Windows", "Waits quietly by the clock until you need it.", Startup.On, Startup.Set);
-        Add(b, Row("Theme", null, Tray(Segments(((string[])["System", "Light", "Dark"]).Select(t => (t, S.Theme == t, (Action)(() => { S.Theme = t; _app.Save(); Theme.Apply(t); }))), 220))));
+        Add(b, Row("Theme", null, Tray(Segments(((string[])["System", "Light", "Dark"]).Select(t => (t, S.Theme == t, (Action)(() => { S.Theme = t; _app.Save(); Skin.Apply(t); }))), 220))));
         Add(b, Row("Longest task", "A task with several parts is planned, done part by part, and checked. After this time it stops and waits for you.", Combo([("10 minutes", "10"), ("20 minutes", "20"), ("40 minutes", "40"), ("90 minutes", "90")], S.TaskMinutes.ToString(), x => { S.TaskMinutes = int.Parse(x); _app.Save(brain: true); }, 150)));
         var d = Section("Companion");
         Toggle(d, "Show the companion", "The raptor on your screen. The colour of its eyes says what Raptra does, its beak shows where.", S.ShowCompanion, v => { S.ShowCompanion = v; _app.Save(); });
@@ -188,16 +191,27 @@ public sealed partial class SettingsWindow : Hull
         var w = Section("Drawings");
         Toggle(w, "Let Raptra draw on my screen", "Boxes, arrows, numbered steps, notes and written answers. Esc clears them.", S.DrawingOn, v => { S.DrawingOn = v; _app.Save(session: true); });
         Toggle(w, "Let the model see its drawings", "On: the drawings are in the screenshots, so the model can check where it drew. Private mode never includes them.", S.DrawingsVisible, v => { S.DrawingsVisible = v; _app.Save(session: true); });
+        if (Feel.Rights.Length > 0) { var m = Section("What macOS allows"); foreach (var x in Feel.Rights) Add(m, Row(x.Name, x.Why, Allow(x))); }
         var o = Section("First start");
         Add(o, Row("The five steps again", "Your settings and what you agreed to stay as they are.", Ui.Button("Run it again", () => Onboard?.Invoke())));
     }
     static T Named<T>(T e, string name) where T : FrameworkElement { AutomationProperties.SetName(e, name); return e; }
 
+    /// Allowed, or the button that asks for it.
+    internal static FrameworkElement Allow(Right x)
+    {
+        var slot = new ContentControl { Focusable = false };
+        void Draw(bool on) { slot.Content = on ? Ui.Text("Allowed", "Note") : Named(Ui.Button("Allow…", () => { x.Ask(); Look(); }), $"Allow {x.Name}"); }
+        async void Look() { for (var i = 0; i < 120 && !x.Has(); i++) await System.Threading.Tasks.Task.Delay(1000); Draw(x.Has()); }
+        Draw(x.Has());
+        return slot;
+    }
+
     async void Voice()
     {
         var v = Section("Microphone");
-        Add(v, Row("Microphone", "Open only while you hold the talk keys, while Live is on, or while hands free is on.", Combo([("Windows default", ""), .. Microphone.Devices().Select(d => (d, d))], S.Microphone, x => { S.Microphone = x; _app.Save(); })));
-        Add(v, Row("Microphone access", "Desktop apps need it switched on in Windows.", Ui.Button("Open Windows settings", () => Opener.Shell("ms-settings:privacy-microphone"))));
+        Add(v, Row("Microphone", "Open only while you hold the talk keys, while Live is on, or while hands free is on.", Combo([(Host.Here("Windows default"), ""), .. Microphone.Devices().Select(d => (d, d))], S.Microphone, x => { S.Microphone = x; _app.Save(); })));
+        Add(v, Row("Microphone access", "Desktop apps need it switched on in Windows.", Ui.Button("Open Windows settings", () => Opener.Shell(Feel.MicrophoneSettings))));
         var c = Section("Commands");
         Toggle(c, "Do clear commands at once", "“Open Notepad”, “volume 40”, “click Save”: understood on this PC, without a model. In English, and in Tamil when you type it or let Google or OpenAI write down what you say.", S.FastCommands, on => { S.FastCommands = on; _app.Save(); Fill(); });
         if (S.FastCommands) Toggle(c, "Hey Raptra", "Say “Hey Raptra” and what you want, in one go or after the tone. The microphone stays open, and the name is listened for on this PC only. What you say after it counts as if you held the keys.", S.HandsFree, on => { S.HandsFree = on; _app.Save(); Fill(); });
@@ -216,13 +230,13 @@ public sealed partial class SettingsWindow : Hull
         }
         var t = Section("Everything else you say");
         Add(t, Row("Written down by", "Google and OpenAI understand every language: speak Tamil and the answer is Tamil, speak English and it is English. On this PC, Raptra writes down English itself, and Windows the other languages listed below. A command that is understood here stays on this PC. Google or OpenAI get the sound of everything else you say with the keys held, or after “Hey Raptra”, and only after you agree.",
-            Combo([("This PC", "windows"), ("Google", "google"), ("OpenAI", "cloud")], S.VoiceLocal ? "windows" : S.Speech, x => { S.Speech = x; _app.Save(brain: true); Fill(); })));
+            Combo([(Host.Here("This PC"), "windows"), ("Google", "google"), ("OpenAI", "cloud")], S.VoiceLocal ? "windows" : S.Speech, x => { S.Speech = x; _app.Save(brain: true); Fill(); })));
         if (S.SpeechKey is { } key && !KeyVault.Has(key)) Add(t, Row($"{(S.Speech == "google" ? "Google" : "OpenAI")} key missing", $"Add {key} in Models. Until then Windows writes it down.", Ui.Button("Go to Models", () => Go("Models"))));
         var lang = new ContentControl();
         Add(t, Row("Language", S.VoiceLocal ? "Only languages with offline speech installed in Windows are listed." : "The language you speak.", lang));
         var r = Section("Spoken replies");
         Toggle(r, "Speak replies", "Answers are always written on screen. This reads them out loud too, with a Windows voice of the answer's language. For Tamil, Hindi and others add one in Windows once: Speech > Manage voices > Add voices.", S.SpeakReplies, on => { S.SpeakReplies = on; _app.Save(); });
-        Add(r, Row("Voices in Windows", null, Ui.Button("Open Windows settings", () => Opener.Shell("ms-settings:speech"))));
+        Add(r, Row("Voices in Windows", null, Ui.Button("Open Windows settings", () => Opener.Shell(Feel.VoiceSettings))));
         var voice = new ContentControl();
         Add(r, Row("Voice", null, voice));
         Add(r, Row("Rate", null, Ui.Row(Ui.Button("Try it", () => _app.Speech.Say("This is how I sound.", S.Voice, S.VoiceRate), "Ghost"), Named(Slide(S.VoiceRate, 0, 1, 0.1, x => { S.VoiceRate = x; _app.Save(); }), "Rate"))));
@@ -235,9 +249,9 @@ public sealed partial class SettingsWindow : Hull
         Toggle(l, "I wear headphones", "On: you can interrupt while it speaks. Off: the microphone pauses then, so it does not hear itself.", S.Headphones, on => { S.Headphones = on; _app.Save(); });
         (string[] Voices, string[] Languages) info = ([], []);
         try { info = await _app.Speech.Info(); } catch (Exception e) when (e is TimeoutException or System.IO.IOException or InvalidOperationException or System.ComponentModel.Win32Exception) { Log.Write($"speech info: {e.Message}"); }
-        voice.Content = Combo([("Windows default", ""), .. info.Voices.Select(x => (x.Replace("Microsoft ", "").Replace(" Desktop", ""), x))], S.Voice, x => { S.Voice = x; _app.Save(); });
+        voice.Content = Combo([(Host.Here("Windows default"), ""), .. info.Voices.Select(x => (x.Replace("Microsoft ", "").Replace(" Desktop", ""), x))], S.Voice, x => { S.Voice = x; _app.Save(); });
         IEnumerable<(string, string)> langs = S.VoiceLocal ? info.Languages.Select(x => (LanguageName(x), x)) : ((string[])["en", "es", "fr", "de", "it", "pt", "nl", "pl", "tr", "ar", "hi", "ta", "ur", "bn", "zh", "ja", "ko", "ru", "uk", "id"]).Select(x => (LanguageName(x), x)).OrderBy(x => x.Item1);
-        lang.Content = Combo([(S.VoiceLocal ? "Same as Windows" : "Detect it", ""), .. langs], S.Language, x => { S.Language = x; _app.Save(brain: !S.VoiceLocal); });
+        lang.Content = Combo([(S.VoiceLocal ? Host.Here("Same as Windows") : "Detect it", ""), .. langs], S.Language, x => { S.Language = x; _app.Save(brain: !S.VoiceLocal); });
     }
     bool _said;
     public static readonly (string What, string Words)[] Sayings =
@@ -300,7 +314,7 @@ public sealed partial class SettingsWindow : Hull
         {
             var l = await look;
             slot.Content = null;
-            if (!l.Installed) { note.Text = "Ollama is not installed. It is a free program that runs models on your own PC."; slot.Content = Ui.Button("Get Ollama", () => Opener.Shell("https://ollama.com/download/windows")); }
+            if (!l.Installed) { note.Text = Host.Here("Ollama is not installed. It is a free program that runs models on your own PC."); slot.Content = Ui.Button("Get Ollama", () => Opener.Shell(LocalModels.Page)); }
             else if (!l.Running) { note.Text = "Ollama is installed but not running."; slot.Content = Ui.Button("Start it", () => { slot.Content = null; note.Text = "Starting Ollama…"; _ = Fill(LocalModels.Start()); }); }
             else if (l.Models.Count == 0) note.Text = $"Ollama has no model that understands pictures yet. Open a terminal and type: ollama pull {Providers.Named("Local").DefaultModel}";
             else
@@ -367,29 +381,21 @@ public sealed partial class SettingsWindow : Hull
 
     FrameworkElement KeyPick(string title, string now, bool clearable, Action<string> set)
     {
-        var b = Ui.Button(now.Length == 0 ? "Not set" : now, () => { });
+        var b = Ui.Button(now.Length == 0 ? "Not set" : Host.Keys(now), () => { });
         b.MinWidth = 150;
         var rec = false;
         b.Click += (_, _) => { rec = true; b.Content = "Press the keys…"; b.Focus(); };
-        b.LostKeyboardFocus += (_, _) => { if (rec) { rec = false; Fill(); } };
-        b.PreviewKeyDown += (_, e) =>
+        Feel.Keys(b, () => rec, keys =>
         {
-            if (!rec) return;
-            e.Handled = true;
-            var k = e.Key == Key.System ? e.SystemKey : e.Key;
-            if (k == Key.Escape) { rec = false; Fill(); return; }
-            if (k is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
-            var m = Keyboard.Modifiers;
-            var fkey = k is >= Key.F1 and <= Key.F24;
-            var name = k == Key.Space ? "Space" : k is >= Key.A and <= Key.Z || fkey ? k.ToString() : k is >= Key.D0 and <= Key.D9 ? k.ToString()[1..] : null;
-            var keys = string.Join("+", ((string?[])[m.HasFlag(ModifierKeys.Control) ? "Ctrl" : null, m.HasFlag(ModifierKeys.Alt) ? "Alt" : null, m.HasFlag(ModifierKeys.Shift) ? "Shift" : null, name]).Where(x => x is not null));
-            if (name is null || (!fkey && (m & (ModifierKeys.Control | ModifierKeys.Alt)) == 0)) { b.Content = "Add Ctrl or Alt…"; return; }
+            if (keys == "") return;
+            if (keys == "Esc") { rec = false; Fill(); return; }
+            if (keys is null) { b.Content = Host.Here("Add Ctrl or Alt…"); return; }
             if (keys != now && ((string[])[S.TalkKeys, S.OpenKeys, S.StopKeys]).Contains(keys)) { b.Content = "Already in use…"; return; }
             rec = false;
             set(keys);
             _app.Save();
             Fill();
-        };
+        });
         var row = Ui.Row(b);
         if (clearable && now.Length > 0) row.Children.Add(Ui.Button("\uE711", () => { set(""); _app.Save(); Fill(); }, "IconButton"));
         return Row(title, UI.Tray.Taken.Contains(now) ? "Another program is using these keys. Pick others." : null, Named(row, title));
@@ -464,7 +470,7 @@ public sealed partial class SettingsWindow : Hull
             }
             catch (JsonException) { }
         }
-        static string Reason(string o) { try { using var d = JsonDocument.Parse(o); return Notice.ForWindows(d.RootElement.Str("error", "The note was not saved.")); } catch (JsonException) { return "The note was not saved."; } }
+        static string Reason(string o) { try { using var d = JsonDocument.Parse(o); return Notice.Ours(d.RootElement.Str("error", "The note was not saved.")); } catch (JsonException) { return "The note was not saved."; } }
         static async System.Threading.Tasks.Task<(int, string)> Brain(params string[] a)
         {
             try { return await BrainProcess.Run(a); }
@@ -489,11 +495,11 @@ public sealed partial class SettingsWindow : Hull
         Button copy = null!;
         copy = Ui.Button("Copy a report", () => Deck.Copied(copy, _app.Report()));
         Add(a, Row("Something wrong?", "Copies versions, your choices and the log. Keys and typed text are removed.", copy));
-        Add(a, Row("Log and data", Paths.Data, Ui.Button("Open the folder", () => System.Diagnostics.Process.Start("explorer.exe", $"\"{Paths.Data}\""))));
+        Add(a, Row("Log and data", Paths.Data, Ui.Button("Open the folder", () => Opener.Shell(Paths.Data))));
         var c = Section("Credits");
         Add(c, Row("Open source inside", "The brain that plans the steps is Freefall, an open-source project under the MIT License, copyright the Freefall contributors. Raptra is not made or endorsed by them.", Ui.Button("Project page", () => Opener.Shell("https://github.com/walidboulanouar/freefall"))));
     }
 }
 
 /// Equal columns, usable from code with a plain name.
-public sealed class UniformGrid2 : System.Windows.Controls.Primitives.UniformGrid;
+public sealed class UniformGrid2 : UniformGrid;

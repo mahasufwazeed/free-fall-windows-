@@ -75,6 +75,7 @@ That window is the **deck**. It opens with a click on the raptor by the clock, o
 | "Open YouTube", "click Save", "volume 40", "next tab" | Done at once, on your PC, without a model |
 | "Find the three cheapest flights to Berlin and put them in a table" | It makes a plan, does it part by part, and finds another way when something fails |
 | "Remember that I use Edge" | It keeps that on your PC and thinks of it the next time |
+| "Message Anna on WhatsApp: I am on my way" | It finds Anna in your contacts, writes the message, and asks before it is sent |
 | "Save this as a workflow called invoices" | From now on "run invoices" is enough, or it runs by itself every weekday at 8:30 |
 | "Set a timer for ten minutes", "what is 15 percent of 240?" | Answered without a model and without the internet |
 | "சென்னைக்கு அடுத்த ரயில் எப்போது?" | You ask in Tamil, it answers in Tamil. Hindi, Telugu, Malayalam, Kannada and others work, too |
@@ -153,7 +154,7 @@ Talking live needs a Gemini or OpenAI key.
 | **To GitHub** | Only when you press "Look for a new version", and only the name of the program |
 | **Never** | Password fields and password managers: they are black in every picture. The sound while Raptra waits for its name |
 
-Settings, history, memory, workflows and the log stay in `%APPDATA%\Raptra`, where you can read and delete them. *One app (Private)* in Settings > Privacy shares the windows of a single app and nothing else.
+Settings, history, memory, contacts, workflows and the log stay in `%APPDATA%\Raptra`, where you can read and delete them. *One app (Private)* in Settings > Privacy shares the windows of a single app and nothing else.
 
 ## Where it ends
 
@@ -166,7 +167,7 @@ Settings, history, memory, workflows and the log stay in `%APPDATA%\Raptra`, whe
 
 | Page | What is in it |
 | --- | --- |
-| [Orders](docs/orders.md) | What you can say, long tasks, memory, workflows, languages, stances, live |
+| [Orders](docs/orders.md) | What you can say, long tasks, memory, contacts, workflows, languages, stances, live |
 | [Hey Raptra](docs/hey-raptra.md) | Everything without a key, on the PC and on the phone |
 | [Raptra for Android](docs/phone.md) | Connecting, the live view, shortcuts, the seal, what the relay sees |
 | [Build it yourself](docs/build.md) | Both apps, the tests, the logo and the pictures of this page |

@@ -46,6 +46,7 @@ class LinkTest {
         assertEquals(RelayAddress("relay.example.com", 8883, true, "me", "p@ss"), RelayAddress.all(p.relays).single())
         assertNull(readCode("https://example.com"))
         assertEquals("a PC from before the new name", "PC", readCode("freefall://pair?s=$s&n=PC")!!.name)
+        assertEquals("the one for an iPhone", "PC", readCode("https://example.com/raptra/#s=$s&n=PC")!!.name)
         assertNull(readCode("raptra://pair?s=abc&n=x"))
     }
 

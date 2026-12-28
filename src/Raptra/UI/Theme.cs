@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 namespace Raptra.UI;
 
-public static class Theme
+public static class Skin
 {
     public static bool Dark { get; private set; }
     public static event Action? Changed;
@@ -21,25 +21,7 @@ public static class Theme
     {
         Dark = choice switch { "Dark" => true, "Light" => false, _ => WindowsIsDark("AppsUseLightTheme") };
         var r = Application.Current.Resources;
-        void B(string name, string light, string dark) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(Dark ? dark : light)); b.Freeze(); r[name] = b; }
-        B("Ink", "#0A0C0F", "#F2F5EC");
-        B("Ink2", "#474E48", "#A7AEA4");
-        B("Ink3", "#5F675E", "#7F877E");
-        B("Surface", "#F3F5EE", "#0E1114");
-        B("Sunken", "#E8EBE1", "#15191D");
-        B("Raised", "#FDFEFA", "#1D2227");
-        B("Chosen", "#FDFEFA", "#20270F");
-        B("Edge", "#260A0C0F", "#26F2F5EC");
-        B("Accent", "#12161A", "#C8FF2E"); // what is filled: buttons, switches
-        B("OnAccent", "#C8FF2E", "#0A0C0F");
-        B("Mark", "#6A9700", "#C8FF2E"); // thin lines and bars
-        B("AccentText", "#4D6B00", "#C8FF2E");
-        B("Pulse", "#6A9700", "#C8FF2E");
-        B("Cool", "#0B6FA8", "#4FD8FF");
-        B("Muse", "#6A3FE0", "#A98BFF");
-        B("Wait", "#8A5A00", "#FFC233");
-        B("Good", "#0B7A4E", "#3EF0A0");
-        B("Bad", "#C4263A", "#FF6B78");
+        foreach (var (name, light, dark) in Palette.All) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(Dark ? dark : light)); b.Freeze(); r[name] = b; }
         Changed?.Invoke();
         foreach (Window w in Application.Current.Windows) Dress(w);
     }
@@ -78,14 +60,4 @@ public sealed class Show : IValueConverter
         return on != (p as string == "not") ? Visibility.Visible : Visibility.Collapsed;
     }
     public object ConvertBack(object v, Type t, object p, CultureInfo c) => throw new NotSupportedException();
-}
-
-public static class StatusLook
-{
-    /// The colour of the raptor's eyes, for thin lines and small signs.
-    public static string BrushOf(Status s, Link link) => s switch
-    {
-        Status.Waiting or Status.Paused => "Wait", Status.Error => "Bad", Status.Done => "Good", Status.Listening => "Cool", Status.Thinking => "Muse", Status.Working => "Pulse",
-        _ => link switch { Link.Connected => "Good", Link.Connecting => "Wait", Link.Problem => "Bad", _ => "Ink3" },
-    };
 }

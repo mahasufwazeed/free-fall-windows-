@@ -101,7 +101,7 @@ public sealed partial class AppState
         (r.AtModel, r.Id, r.Part) = (true, null, new(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously));
         ShowPlan([.. r.Did.Select(x => (x, "done")), .. part.Steps.Select((x, i) => (x.Shown, x.State == "done" ? "done" : i == part.Steps.FindIndex(y => y.State != "done") ? "active" : "waiting")), .. r.Rest.Select(x => (x, "waiting"))]);
         Say(Status.Thinking, null);
-        s.Remember(S.MemoryOn ? Memory.Context(part.Goal, MemoryRoom) : "");
+        s.Remember(Known(part.Goal));
         if (Missions) s.Speak(_tongue);
         if (Missions) s.Resume(part, answer); else s.Ask(answer is null ? part.Goal : $"{part.Goal}\nYou asked: {part.Summary}\nMy answer: {answer}");
         var (ok, why) = await r.Part.Task;
@@ -179,11 +179,7 @@ public sealed partial class AppState
     (Workflow Flow, DateTime At)? _soon;
     long _lookAt;
     bool _locked;
-    void WatchLock() => Microsoft.Win32.SystemEvents.SessionSwitch += (_, e) => On(() =>
-    {
-        if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock) _locked = true;
-        if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock) { _locked = false; SignedIn(); }
-    });
+    void WatchLock() => Moments.Watch(() => On(() => _locked = true), () => On(() => { _locked = false; SignedIn(); }), () => _phones?.Again());
 
     void Timed()
     {

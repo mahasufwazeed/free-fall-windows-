@@ -50,6 +50,8 @@ public static class Keys
     public static bool IsSessionChord(IEnumerable<string> keys)
     {
         var pressed = keys.Select(k => TryVk(k, out var vk) ? vk switch { 0xA1 => (ushort)0xA0, 0xA3 => (ushort)0xA2, 0xA5 => (ushort)0xA4, 0x5C => (ushort)0x5B, _ => vk } : (ushort)0).ToHashSet();
+        // On a Mac: Control+Command+Q locks, Shift+Command+Q signs out. Command+Q alone only closes the app.
+        if (Host.Mac && pressed.IsSupersetOf([(ushort)0x5B, (ushort)'Q'])) return pressed.Contains(0xA2) || pressed.Contains(0xA0);
         return pressed.IsSupersetOf([(ushort)0x5B, (ushort)'L']) || pressed.IsSupersetOf([(ushort)0xA2, (ushort)0xA4, (ushort)0x2E]);
     }
 }

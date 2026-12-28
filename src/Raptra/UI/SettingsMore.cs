@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Raptra.Agent;
 using Raptra.Core;
@@ -14,6 +15,7 @@ public sealed partial class SettingsWindow
     public static readonly (string What, string Words)[] OwnSayings =
     [
         ("Memory", "“remember that I use Edge”, “what do you remember?”, “forget about the old address”, “what did I do yesterday?”"),
+        ("Contacts", "“message Anna on WhatsApp: I am on my way”, “call Ravi”, “what is Anna's number?”, “Priya's number is 98765 43210”"),
         ("Workflows", "“run good morning”, “save this as a workflow called invoices”, “run good morning every weekday at 8:30”"),
         ("Long tasks", "“continue the task” goes on where it stopped."),
         ("Tamil", "“நோட்பேட் ஓபன் பண்ணு”, “வால்யூம் 40 வை”, “யூடியூப்ல இளையராஜா பாட்டு தேடு”, “கீழே போ”, “இப்பவே பண்ணு”, “volume kammi pannu”"),
@@ -24,12 +26,28 @@ public sealed partial class SettingsWindow
     void MemoryPage()
     {
         var m = Section("Memory");
-        Toggle(m, "Remember", "What you ask for, how it went and what you tell Raptra. It is kept on this PC. Only what fits a request goes along with it to your model.", S.MemoryOn, x => { S.MemoryOn = x; _app.Save(); _app.MemorySwitched(); Fill(); });
+        Toggle(m, "Remember", "What you ask for, how it went, what you talk about in Live and what you tell Raptra. It is kept on this PC. Only what fits a request goes along with it to your model, the Live model too.", S.MemoryOn, x => { S.MemoryOn = x; _app.Save(); _app.MemorySwitched(); Fill(); });
         var n = _app.Memory.Count;
         if (!S.MemoryOn && n == 0) return;
         var (damaged, restored) = _app.Memory.Repaired;
         Add(m, Row(n == 1 ? "1 thing kept" : $"{n:N0} things kept", (S.MemoryOn ? "Each one is on the disk the moment it happens, with a checksum, and there is a copy from every day." : "Nothing new is kept, and nothing goes along with requests. What is here stays until you delete it.")
             + (damaged > 0 ? $" At the last start {(damaged == 1 ? "1 line was" : $"{damaged} lines were")} damaged; {restored} came back from the copy." : ""), null));
+
+        // Words heard wrong and tasks that never began teach nothing, and only get in the way.
+        var thin = _app.Memory.Thinned;
+        if (thin.Count > 0)
+        {
+            Button tidy = null!;
+            var shown = false;
+            tidy = Ui.Button("Tidy up", () =>
+            {
+                if (shown) { _app.Forget(thin.Select(x => x.Id)); Fill(); return; }
+                shown = true;
+                tidy.Content = thin.Count == 1 ? "Delete this one" : $"Delete these {thin.Count}";
+                m.Children.Add(Ui.Text(string.Join(" · ", thin.Take(40).Select(x => x.Text.Length > 40 ? x.Text[..40] + "…" : x.Text)) + (thin.Count > 40 ? " …" : ""), "Note", new(0, 8, 0, 0)));
+            });
+            Add(m, Row(thin.Count == 1 ? "1 thing says nothing" : $"{thin.Count} things say nothing", "Single words and tasks that were stopped at once. They no longer go along with requests. You see them before they are deleted.", tidy));
+        }
 
         var f = Section("What you told Raptra");
         var fact = Named(new TextBox { MaxLength = Memory.MaxText }, "Something to remember");
@@ -44,7 +62,7 @@ public sealed partial class SettingsWindow
             Fill();
         }
         add.Click += (_, _) => Tell();
-        fact.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Tell(); };
+        fact.KeyDown += (_, e) => { if (e.Key == Key.Enter) Tell(); };
         if (S.MemoryOn) f.Children.Add(Ui.Column(new DockPanel { Children = { add, fact } }, note));
         var facts = _app.Memory.Facts;
         foreach (var x in facts.Take(100)) Add(f, Kept(x, f));
@@ -74,7 +92,7 @@ public sealed partial class SettingsWindow
         Button all = null!;
         var sure = false;
         all = Ui.Button("Forget everything", () => { if (!sure) { sure = true; all.Content = "Really forget everything?"; return; } _app.ForgetAll(); Fill(); });
-        Add(d, Row("Delete all of it", "From this PC, the copies too. This cannot be undone.", all));
+        Add(d, Row("Delete all of it", "From this PC, the copies and what was said in Live, too. This cannot be undone.", all));
     }
 
     DockPanel Kept(Note n, StackPanel from)
@@ -90,7 +108,28 @@ public sealed partial class SettingsWindow
         }, "IconButton");
         (x.ToolTip, x.FontSize, x.Width, x.Height, x.MinHeight) = ("Forget this", 11, 28, 28, 28);
         AutomationProperties.SetName(x, $"Forget: {n.Text}");
-        var sub = n.Fact ? Ui.Ago(n.At) : $"{(n.Worked ? "Worked" : "Did not work")} · {Ui.Ago(n.At)}{(n.Times > 1 ? $" · {n.Times} times" : "")}{(n.Result is { } r ? $"\n{(r.Length > 200 ? r[..200] + "…" : r)}" : "")}";
+        if (n.Fact)
+        {
+            // What the user told Raptra can be corrected on the spot.
+            var pen = Ui.Button("\uE70F", () =>
+            {
+                var i = from.Children.IndexOf(row);
+                var box = Named(new TextBox { Text = n.Text, MaxLength = Memory.MaxText }, $"Change: {n.Text}");
+                var wrong = Ui.Text("", "Note", new(0, 4, 0, 0));
+                void Keep() { if (box.Text.Trim().Length == 0) return; if (!_app.Memory.Change(n.Id, box.Text)) { wrong.Text = "Passwords, codes and keys are not kept."; return; } _app.MemorySwitched(); Fill(); }
+                var save = Ui.Button("Save", Keep, "Primary", new(6, 0, 0, 0));
+                DockPanel.SetDock(save, Dock.Right);
+                box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Keep(); else if (e.Key == Key.Escape) { e.Handled = true; Fill(); } };
+                from.Children.RemoveAt(i);
+                from.Children.Insert(i, Ui.Column(new DockPanel { Children = { save, box } }, wrong));
+                box.Focus();
+                box.SelectAll();
+            }, "IconButton");
+            (pen.ToolTip, pen.FontSize, pen.Width, pen.Height, pen.MinHeight) = ("Change this", 11, 28, 28, 28);
+            AutomationProperties.SetName(pen, $"Change: {n.Text}");
+            return Row(n.Text, Ui.Ago(n.At), Ui.Row(pen, x)) is var line ? row = line : row;
+        }
+        var sub = n.Fact ? Ui.Ago(n.At) : $"{(n.Kind == "talk" ? "Said in Live" : n.Worked ? n.Live ? "Worked, in Live" : "Worked" : "Did not work")} · {Ui.Ago(n.At)}{(n.Times > 1 ? $" · {n.Times} times" : "")}{(n.Result is { } r ? $"\n{(r.Length > 200 ? r[..200] + "…" : r)}" : "")}";
         row = Row(n.Text, sub, x);
         AutomationProperties.SetName(x, $"Forget: {n.Text}");
         return row;
@@ -152,8 +191,8 @@ public sealed partial class SettingsWindow
             var lines = Workflow.Lines(steps.Text);
             if (lines.Count == 0) { who.Text = "For example: open Gmail. Then on the next line: tell me who wrote to me today."; return; }
             var model = await System.Threading.Tasks.Task.Run(() => lines.Where(_app.NeedsModel).ToList());
-            who.Text = model.Count == 0 ? "All of it is done at once on this PC, without a model."
-                : $"{(model.Count == lines.Count ? "The model does all of it" : $"The model does {string.Join(", ", model.Select(l => $"“{(l.Length > 40 ? l[..40] + "…" : l)}”"))}. The rest is done at once on this PC")}.";
+            who.Text = Host.Here(model.Count == 0 ? "All of it is done at once on this PC, without a model."
+                : $"{(model.Count == lines.Count ? "The model does all of it" : $"The model does {string.Join(", ", model.Select(l => $"“{(l.Length > 40 ? l[..40] + "…" : l)}”"))}. The rest is done at once on this PC")}.");
         }
         later.Tick += (_, _) => Look();
         steps.TextChanged += (_, _) => { w.Steps = Workflow.Lines(steps.Text); later.Stop(); later.Start(); };

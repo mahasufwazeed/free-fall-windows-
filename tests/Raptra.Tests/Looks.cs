@@ -66,7 +66,7 @@ static class Looks
         var glow = new Wings(app);
         foreach (var look in (string[])["Light", "Dark"])
         {
-            Theme.Apply(look);
+            Skin.Apply(look);
             void Shoot(Window w, string name, int wait = 250)
             {
                 (w.WindowStartupLocation, w.Left, w.Top, w.ShowActivated, w.ShowInTaskbar) = (WindowStartupLocation.Manual, -20000, 0, false, false);
@@ -102,7 +102,7 @@ static class Looks
             Now(Assist.Off, "", ""); Settle(600);
 
             var set = new SettingsWindow(app);
-            foreach (var page in (string[])["General", "Voice", "Models", "Workflows", "Memory", "Phone", "Safety", "Shortcuts", "Privacy", "About"]) { set.Go(page); Shoot(set, "settings-" + page, page is "Models" ? 1800 : page is "Voice" or "Privacy" ? 900 : 150); }
+            foreach (var page in (string[])["General", "Voice", "Models", "Workflows", "Memory", "Contacts", "Phone", "Safety", "Shortcuts", "Privacy", "About"]) { set.Go(page); Shoot(set, "settings-" + page, page is "Models" ? 1800 : page is "Voice" or "Privacy" ? 900 : 150); }
             // The page About, from the question to the finished download
             var installed = Path.Combine(AppContext.BaseDirectory, "raptra-files.txt");
             File.WriteAllText(installed, "");
@@ -121,6 +121,14 @@ static class Looks
             app.Phones.StartPairing("tcp://127.0.0.1:1");
             Settle(900);
             Shoot(set, "settings-Phone-code");
+            if (All(set).OfType<System.Windows.Controls.RadioButton>().Any(b => b.Content as string == "iPhone")) throw new InvalidOperationException("the iPhone is offered although its page is not online");
+            SettingsWindow.Iphones = true;
+            set.Go("General"); set.Go("Phone");
+            Settle(400);
+            All(set).OfType<System.Windows.Controls.RadioButton>().First(b => b.Content as string == "iPhone").RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Settle(400);
+            Shoot(set, "settings-Phone-iphone");
+            SettingsWindow.Iphones = false;
             app.Phones.StopPairing();
             // The list of what you can say, opened
             set.Go("Voice");

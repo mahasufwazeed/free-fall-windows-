@@ -41,8 +41,14 @@ static class Shortcuts
             var icons = AppIcons.Of([.. some.Select(a => a.Path)], edge);
             var good = icons.Where(i => i is { Length: > 100 } && i[0] == 0x89 && i[1] == 'P').ToList();
             check($"Windows has a picture of nearly every app ({edge})", icons.Length == some.Count && good.Count >= some.Count - 2, good.Count);
+#if MAC
+            using var bmp = SkiaSharp.SKBitmap.Decode(good[0]!);
+            var (PixelWidth, PixelHeight) = (bmp.Width, bmp.Height);
+#else
             var bmp = new System.Windows.Media.Imaging.PngBitmapDecoder(new MemoryStream(good[0]!), System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames[0];
-            check($"in the size that was asked for ({edge})", bmp.PixelWidth == edge && bmp.PixelHeight == edge, $"{bmp.PixelWidth} x {bmp.PixelHeight}");
+            var (PixelWidth, PixelHeight) = (bmp.PixelWidth, bmp.PixelHeight);
+#endif
+            check($"in the size that was asked for ({edge})", PixelWidth == edge && PixelHeight == edge, $"{PixelWidth} x {PixelHeight}");
             check($"a dozen fits into one message ({edge})", good.Average(g => g!.Length) * 12 * 4 / 3 < 220_000, good.Average(g => g!.Length));
         }
         check("an app that is not there has none", AppIcons.Of(["no such app"], 48) is [null], null);

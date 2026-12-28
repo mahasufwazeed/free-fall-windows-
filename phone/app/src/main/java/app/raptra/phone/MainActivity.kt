@@ -424,7 +424,7 @@ internal fun LockCard(app: App) {
         Spacer(Modifier.height(10.dp))
         Choice("Keyboard and mouse", "They do nothing at the PC. This phone works on.", shown.input) { app.lock(shown.copy(input = it)) }
         Spacer(Modifier.height(12.dp))
-        Note("Without the phone, a sign-in to Windows at the PC ends both.")
+        Note("Without the phone, signing in again at the PC ends both.")
     }
 }
 

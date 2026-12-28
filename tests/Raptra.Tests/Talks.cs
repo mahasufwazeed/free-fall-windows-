@@ -77,6 +77,7 @@ static class Talks
         Environment.SetEnvironmentVariable("RAPTRA_MICROPHONE", _clip);
         Environment.SetEnvironmentVariable("RAPTRA_SILENT", "1");
         Environment.SetEnvironmentVariable("RAPTRA_POWER", "pretend");
+        Environment.SetEnvironmentVariable("RAPTRA_PC", "pretend");
         Environment.SetEnvironmentVariable("FREEFALL_OLLAMA_BASE_URL", "http://localhost:9/v1"); // nobody's model is asked
         var t = new Thread(() => { try { Go(only); } catch (Exception e) { Check("no crash", false, e.ToString()); } finally { _app?.Speech.Dispose(); } });
         t.SetApartmentState(ApartmentState.STA);
@@ -91,7 +92,7 @@ static class Talks
     {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         Record("Hey Raptra, what is fifteen times seven?", "Hey Raptra", "what time is it?", "Hey Raptra, set a timer for ten minutes", "and what is twelve times nine?", "thank you", "stop", "Hey Raptra, remind me to call Anna", "in twenty minutes", "never mind",
-            "how much time is left?", "Hey Raptra, cancel all timers", "Hey Raptra, never mind", "The raptor dived out of the sky and caught a rabbit.", "snooze", "Hey Raptra, write a poem about the sea");
+            "how much time is left?", "Hey Raptra, cancel all timers", "Hey Raptra, never mind", "The raptor dived out of the sky and caught a rabbit.", "snooze", "Hey Raptra, write a poem about the sea", "what is fifteen times seven?", "write a poem about the sea");
         new Settings { Onboarded = true, Provider = only == "an answer" ? "Local" : "Gemini", Accepted = [], HandsFree = true, FastCommands = true }.Save();
         _app = new AppState();
         _app.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(AppState.Assist)) Seen.Add(_app.Assist.ToString()); else if (e.PropertyName == nameof(AppState.AnswerNow) && _app.AnswerNow.Length > 0) Seen.Add($"“{_app.AnswerNow}”"); };
@@ -192,7 +193,7 @@ static class Talks
         Part("a question for the model", () =>
         {
             Say("Hey Raptra, write a poem about the sea");
-            Check("needs the user's consent first, and says so", Until(() => _app.NeedsConsent && _app.AnswerNow.Contains("panel"), 6), Now);
+            Check("needs the user's consent first, and says so", Until(() => _app.NeedsConsent && _app.AnswerNow.Contains("look at the deck"), 6), Now);
             Check("the words are right", _app.HeardNow.Contains("poem about the sea", StringComparison.OrdinalIgnoreCase), Now);
         });
         Part("an answer of the model", () =>
@@ -236,7 +237,57 @@ static class Talks
             _app.ShowAnswer(string.Concat(Enumerable.Repeat("The sea is wide and the wind is cold. ", 40)));
             Check("a long answer is read only in part", Until(() => _app.Speech.LastSaid is { Length: > 300 and < 700 } l && l.EndsWith("The rest is on the screen."), 3), $"{_app.Speech.LastSaid?.Length}: {_app.Speech.LastSaid}");
         });
+        Part("a voice order from a phone", () => FromAPhone());
         var log = File.ReadAllText(Path.Combine(Environment.GetEnvironmentVariable("RAPTRA_DATA")!, "raptra.log"));
         Check("the log has none of the words", !log.Contains("Anna", StringComparison.OrdinalIgnoreCase) && !log.Contains("poem") && !System.Text.RegularExpressions.Regex.IsMatch(log, @"\btea\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase), log[^Math.Min(900, log.Length)..]);
     }
+
+    /// A phone that cannot write down what it hears: its sound comes through a relay, and the words are found here.
+    static void FromAPhone()
+    {
+        using var relay = new FakeRelay();
+        _app.S.PhoneRelay = relay.Address;
+        _app.S.Accepted = [.. _app.AskedRecipients];
+        typeof(AppState).GetProperty(nameof(AppState.Link))!.SetValue(_app, Link.Connecting); // so no brain is started
+        var code = _app.Phones.StartPairing(relay.Address);
+        using var first = new CodePhone(relay.Address, PairCode.Bytes(System.Text.RegularExpressions.Regex.Match(code, "s=([^&]+)").Groups[1].Value)!, "Test iPhone");
+        Check("the phone finds the PC", first.Join() && Until(() => _app.Phones.Pairing == Native.PhoneHost.Pair.Asking, 5));
+        var device = _app.AllowPhone(true);
+        Until(() => first.Last("paired") is not null, 5);
+        using var phone = new CodePhone(relay.Address, PairCode.Bytes(Text(first.Last("paired"), "secret"))!, "Test iPhone");
+        Check("and is let in", phone.Join() && Until(() => phone.Last("state") is { } s && s.GetProperty("hears").GetBoolean(), 5));
+        var round = 100L;
+        void Speak(string phrase, int leave = 0, bool drop = false)
+        {
+            var (pcm, n) = (System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(Voices[phrase]).ToArray(), 0u);
+            var thin = Enumerable.Range(0, pcm.Length * 2 / 3 - 1).Select(i => (short)((pcm[i * 3 / 2] + pcm[(i * 3 + 1) / 2]) / 2)).ToArray(); // 24 000 a second to 16 000
+            lock (phone.Got) phone.Got.RemoveAll(g => g.GetProperty("t").GetString() == "heard");
+            phone.Say(new() { ["t"] = "voice", ["id"] = Guid.NewGuid().ToString("N"), ["on"] = true, ["round"] = ++round });
+            Wait(100);
+            for (var at = 0; at + 3200 <= thin.Length; at += 3200) { n++; if (n != leave) phone.Sound(new((byte)round, SoundKind.Fine, n, Mulaw.Pack(thin.AsSpan(at, 3200)))); }
+            phone.Say(new() { ["t"] = "voice", ["id"] = Guid.NewGuid().ToString("N"), ["on"] = false, ["round"] = round, ["n"] = n, ["drop"] = drop });
+        }
+        string Heard() => Text(phone.Last("heard"), "text");
+        string State(string what) => Text(phone.Last("state"), what);
+        var w = Stopwatch.StartNew();
+        Speak("what is fifteen times seven?");
+        Check("a sum: the words and the answer", Until(() => phone.Last("heard") is not null && State("answer").Contains("105"), 15), $"{Heard()} / {State("answer")} / {State("note")}");
+        Console.WriteLine($"         “{Heard()}” after {w.ElapsedMilliseconds} ms");
+        Speak("what time is it?");
+        Check("a command", Until(() => phone.Last("heard") is not null && State("answer").Contains("It is"), 15), $"{Heard()} / {State("answer")}");
+        Speak("what time is it?", leave: 2);
+        Check("a piece that is lost holds nothing up", Until(() => phone.Last("heard") is not null, 15), State("note"));
+        Speak("write a poem about the sea");
+        Check("a sentence for the model is written down", Until(() => phone.Last("heard") is not null, 15) && Heard().Contains("poem", StringComparison.OrdinalIgnoreCase), $"{Heard()} / {State("note")}");
+        Check("and it is asked", Until(() => _app.IsBusy || _app.Task is not null || _app.Trouble is not null, 5), Now);
+        Speak("what time is it?", drop: true);
+        Wait(2500);
+        Check("“never mind” on the phone: nothing is heard", phone.Last("heard") is null, Heard());
+        _app.S.Accepted = [];
+        Speak("write a poem about the sea");
+        Check("without the consent nothing is written down", Until(() => State("note").Contains("on the PC whether"), 8) && phone.Last("heard") is null, State("note"));
+        if (device is not null) _app.RemovePhone(device);
+        Until(() => phone.Last("gone") is not null, 3);
+    }
+    static string Text(System.Text.Json.JsonElement? e, string name) => e is { } x && x.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString()! : "";
 }

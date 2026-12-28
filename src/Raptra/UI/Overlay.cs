@@ -1,11 +1,7 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
-using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Raptra.Agent;
@@ -13,42 +9,6 @@ using Raptra.Core;
 using Raptra.Native;
 
 namespace Raptra.UI;
-
-/// Windows that float over everything without taking clicks or the keyboard.
-public abstract class FloatingWindow : Window
-{
-    protected nint Handle { get; private set; }
-    readonly bool _clickThrough;
-    [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
-    /// A game, a film or a presentation is running full screen.
-    public static bool FullScreenApp => SHQueryUserNotificationState(out var s) == 0 && s is 2 or 3 or 4;
-
-    protected FloatingWindow(bool clickThrough)
-    {
-        _clickThrough = clickThrough;
-        WindowStyle = WindowStyle.None;
-        AllowsTransparency = true;
-        Background = Brushes.Transparent;
-        ShowInTaskbar = ShowActivated = false;
-        Topmost = true;
-        ResizeMode = ResizeMode.NoResize;
-        Focusable = false;
-        FontFamily = (FontFamily)Application.Current.Resources["Ui"];
-        UseLayoutRounding = true;
-        SourceInitialized += (_, _) =>
-        {
-            Handle = new WindowInteropHelper(this).Handle;
-            Win32.SetWindowLongPtrW(Handle, -20, Win32.GetWindowLongPtrW(Handle, -20) | 0x80 | 0x08000000 | (clickThrough ? 0x20 : 0));
-            SeenByModel(_seen);
-        };
-    }
-
-    bool _seen;
-    /// Off: left out of every screenshot and recording, Raptra's own included.
-    public void SeenByModel(bool on) { _seen = on; if (Handle != 0) Win32.SetWindowDisplayAffinity(Handle, on ? 0u : 0x11u); }
-    protected void MoveTo(double x, double y) => Win32.SetWindowPos(Handle, -1, (int)Math.Round(x), (int)Math.Round(y), 0, 0, 0x0001 | 0x0010 | 0x0200);
-    protected double Scale => Handle == 0 ? 1 : Win32.GetDpiForWindow(Handle) / 96.0;
-}
 
 /// The companion: the raptor hovers by the pointer, dives at what it acts on, and a tag beside it says what it does.
 /// The tip of its beak is the point it means.
@@ -115,7 +75,7 @@ public sealed class Companion : FloatingWindow
     {
         _bird.State = s;
         _bird.InvalidateVisual();
-        _bar.Fill = _tag.Spark = new SolidColorBrush(Theme.Dark ? RaptorMark.Eye(s) : Theme.Color(StatusLook.BrushOf(s, _app.Link)));
+        _bar.Fill = _tag.Spark = new SolidColorBrush(Skin.Dark ? RaptorMark.Eye(s) : Skin.Color(StatusLook.BrushOf(s, _app.Link)));
         _text.Text = says;
     }
 
@@ -243,15 +203,14 @@ public sealed class Gate : FloatingWindow
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new(16, 0, 0, 0), Children = { _what, _sub } };
         Cut Plate() { var c = new Cut { Corner = 22 }; c.SetResourceReference(Cut.BackgroundProperty, "Surface"); return c; }
         var (shadow, plate) = (Plate(), Plate());
-        shadow.Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 0, Opacity = 0.5 };
+        shadow.Effect = Feel.Shadow(22, 0.5);
         plate.Line = 1.5;
         plate.SetResourceReference(Cut.BorderBrushProperty, "Wait");
         plate.SetResourceReference(Cut.SparkProperty, "Wait");
         var box = new Grid { Margin = new(22), Children = { shadow, plate, new DockPanel { Margin = new(16, 14, 22, 18), Children = { side, buttons, words } }, _left } };
         Content = box;
         // Moving onto it pauses the countdown. A pointer that was already resting there does not.
-        box.MouseMove += (_, _) => { Win32.GetCursorPos(out var p); if (_app.ConfirmHeld || Math.Abs(p.X - _rest.X) + Math.Abs(p.Y - _rest.Y) < 4) return; _app.ConfirmHeld = true; Words(); };
-        box.MouseLeave += (_, _) => { _app.ConfirmHeld = false; Words(); };
+        Feel.Hover(box, () => { Win32.GetCursorPos(out var p); if (_app.ConfirmHeld || Math.Abs(p.X - _rest.X) + Math.Abs(p.Y - _rest.Y) < 4) return; _app.ConfirmHeld = true; Words(); }, () => { _app.ConfirmHeld = false; Words(); });
         SizeChanged += (_, _) => Place();
         app.ConfirmChanged += Refresh;
         app.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(AppState.ConfirmLeft)) Words(); if (e.PropertyName == nameof(AppState.Locks)) Refresh(); };
@@ -261,7 +220,7 @@ public sealed class Gate : FloatingWindow
     void Guard(Button b, bool yes) => b.Click += (_, _) =>
     {
         // Only the user's own click counts: never the agent's, and never one already on its way when this appeared.
-        if (Win32.GetMessageExtraInfo() == Arbiter.EventTag || (yes && (DateTime.UtcNow - _shown).TotalSeconds < 0.5)) return;
+        if (Feel.Ours || (yes && (DateTime.UtcNow - _shown).TotalSeconds < 0.5)) return;
         _app.AnswerConfirm(yes);
     };
 
@@ -316,14 +275,14 @@ public sealed class Overlay : IOverlay
         Confirm = new(app);
         Wings = new(app);
         app.SettingsChanged += Affinity;
-        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => _ui.BeginInvoke(Again);
+        Feel.DisplaysChanged(() => _ui.BeginInvoke(Again));
         app.EscPressed += () => { if (_boards.Values.Any(b => b.Count > 0)) ClearDrawings(true); };
         Affinity();
     }
 
     void Affinity()
     {
-        Theme.SeenByModel(_app.S.ModelSeesRaptra);
+        Skin.SeenByModel(_app.S.ModelSeesRaptra);
         Companion.SeenByModel(_app.S.ModelSeesRaptra);
         Confirm.SeenByModel(_app.S.ModelSeesRaptra);
         Wings.SeenByModel(_app.S.ModelSeesRaptra);
@@ -341,8 +300,8 @@ public sealed class Overlay : IOverlay
     {
         // An open list belongs to the window it dropped down from.
         var owner = Win32.GetAncestor(window, 3);
-        var all = Application.Current.Windows.Cast<Window>().Where(w => w is not FloatingWindow && w.IsVisible).ToList();
-        Window? By(nint h) => all.FirstOrDefault(w => new WindowInteropHelper(w).Handle == h);
+        var all = Feel.Windows.Where(w => w is not FloatingWindow && w.IsVisible).ToList();
+        Window? By(nint h) => all.FirstOrDefault(w => Feel.Number(w) == h);
         if ((By(window) ?? By(owner)) is not { } w) return false;
         w.Hide();
         // The deck opens with its shortcut again; anything else comes back by itself.
@@ -429,13 +388,5 @@ public sealed class Overlay : IOverlay
         if (any && byUser) _app.Drawings("cleared");
     });
 
-    public void Copied(byte[] png) => _ui.Invoke(() =>
-    {
-        var img = new BitmapImage();
-        img.BeginInit();
-        img.StreamSource = new System.IO.MemoryStream(png);
-        img.CacheOption = BitmapCacheOption.OnLoad;
-        img.EndInit();
-        try { Clipboard.SetImage(img); } catch (COMException) { throw new LineException("another app is using the clipboard"); }
-    });
+    public void Copied(byte[] png) => _ui.Invoke(() => Feel.Copy(png));
 }

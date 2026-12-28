@@ -48,7 +48,6 @@ public sealed partial class AppState
     }
     void WatchPhones()
     {
-        Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) => { if (e.Mode == Microsoft.Win32.PowerModes.Resume) _phones?.Again(); };
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += (_, _) => _phones?.Again();
         UsePhones();
     }
@@ -79,19 +78,9 @@ public sealed partial class AppState
         switch (m.Text("t"))
         {
             case "do":
-                var text = m.Text("text");
-                if (text.Length > 4000) text = text[..4000];
-                if (text.Trim().Length == 0) return;
-                Log.Write($"phone: asked for something ({text.Length} characters)"); // never the words
-                _phoneNote = null;
-                if (_views.TryGetValue(d.Id, out var view)) view.Awake();
-                if (_locked && !OnlyThePc(text)) { _phoneNote = "The PC is locked. Unlock it first: nobody can click on a locked screen, not even Raptra."; _tongue = Heard(m, text) ?? Tongue.Of(text, _tongue); break; }
-                if (Mode == Mode.Guide) { _phoneNote = "Raptra is a Coach on the PC: it only shows, and never clicks. Switch to Strike or Shadow there."; }
-                _phoneSpeaks = true;
-                _phoneTongue = Heard(m, text);
-                try { Submit(text, m.TryGetProperty("spoken", out var s) && s.ValueKind == JsonValueKind.True); }
-                finally { _phoneSpeaks = false; _phoneTongue = null; }
+                if (!OrderFromPhone(d, m.Text("text"), m.TryGetProperty("spoken", out var s) && s.ValueKind == JsonValueKind.True, Heard(m, m.Text("text")))) return;
                 break;
+            case "voice": VoiceFromPhone(d, m); break;
             case "answer" when Confirming is { } c && c.Id == m.Text("q"): AnswerConfirm(m.TryGetProperty("yes", out var y) && y.ValueKind == JsonValueKind.True, "you, on the phone"); break;
             case "stop": StopAll("you stopped it on the phone"); break;
             case "clear": if (!IsBusy) DismissAnswer(); _phoneNote = null; break;
@@ -111,6 +100,23 @@ public sealed partial class AppState
             case "leave": RemovePhone(d); return;
         }
         TellPhones(true);
+    }
+
+    /// What was typed, said or written down there. False: there was nothing in it.
+    bool OrderFromPhone(PhoneDevice d, string text, bool spoken, string? lang)
+    {
+        if (text.Length > 4000) text = text[..4000];
+        if (text.Trim().Length == 0) return false;
+        Log.Write($"phone: asked for something ({text.Length} characters)"); // never the words
+        _phoneNote = null;
+        if (_views.TryGetValue(d.Id, out var view)) view.Awake();
+        if (_locked && !OnlyThePc(text)) { _phoneNote = "The PC is locked. Unlock it first: nobody can click on a locked screen, not even Raptra."; _tongue = lang ?? Tongue.Of(text, _tongue); return true; }
+        if (Mode == Mode.Guide) { _phoneNote = "Raptra is a Coach on the PC: it only shows, and never clicks. Switch to Strike or Shadow there."; }
+        _phoneSpeaks = true;
+        _phoneTongue = lang;
+        try { Submit(text, spoken); }
+        finally { _phoneSpeaks = false; _phoneTongue = null; }
+        return true;
     }
 
     /// Volume, music, the battery: that works while the screen is locked, too.
@@ -174,7 +180,7 @@ public sealed partial class AppState
     }
 
     /// How long a question waits. Over the phone it has to travel, and the user has to look.
-    double Patience(double seconds) => Math.Clamp(Math.Min(seconds, (_viaPhone || _call is not null || _locks.Any) && _phones?.AnyHere == true ? 60 : S.Countdown), 1, 60);
+    double Patience(double seconds) => Math.Clamp(Math.Min(seconds, (_viaPhone || _call is not null || _locks.Any) && _phones?.AnyHere == true ? 60 : LiveOn ? Math.Max(S.Countdown, 20) : S.Countdown), 1, 60); // talking about it takes longer than a click
 
     static string Cut(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";
     static JsonArray Rows(IEnumerable<StepView> steps) => new([.. steps.Select(s => (JsonNode)new JsonObject { ["text"] = Cut(s.Text, 200), ["state"] = s.State, ["time"] = Cut(s.Time, 80) })]);
@@ -199,7 +205,7 @@ public sealed partial class AppState
             // The language to speak in, and whether the line says more than the name of a state.
             ["lang"] = _tongue, ["news"] = Pill is not null, ["talk"] = LiveForPhone(), ["lock"] = LocksForPhone(),
             // What this version can do for the phone: a list of its apps, and text for the Live model. Another brain than Raptra's own cannot read text.
-            ["apps"] = true, ["writes"] = Missions,
+            ["apps"] = true, ["writes"] = Missions, ["hears"] = true,
         };
         if (Task is { } t)
         {
@@ -222,7 +228,6 @@ public sealed partial class AppState
         p.Tell();
     }
 
-    [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
     bool _awake;
     /// A PC that sleeps hears nothing. Runs on the UI thread: Windows ties the wish to the thread that has it.
     void KeepAwake()
@@ -230,7 +235,7 @@ public sealed partial class AppState
         var on = S.PhoneOn && S.Phones.Count > 0 && (S.PhoneAwake || _call is not null || _locks.Any);
         if (on == _awake) return;
         _awake = on;
-        SetThreadExecutionState(0x80000000 | (on ? 0x1u | 0x2u : 0)); // the system and the display: a dark display often locks the PC
+        Moments.Awake(on);
         Log.Write($"phone: the PC {(on ? "stays awake" : "may sleep again")}");
     }
 }

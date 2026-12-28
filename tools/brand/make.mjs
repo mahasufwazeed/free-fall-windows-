@@ -1,4 +1,4 @@
-// Draws the icons and the logo of both apps. Usage: node tools/brand/make.mjs [folder for the page's pictures]
+// Draws the icons and the logo of all the apps. Usage: node tools/brand/make.mjs [folder for the page's pictures]
 // Needs Chrome (or CHROME=<path>).
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -31,12 +31,22 @@ function ico(images) {
     images.forEach(([s, b], i) => { const o = 6 + 16 * i; head[o] = head[o + 1] = s & 255; head.writeUInt16LE(1, o + 4); head.writeUInt16LE(32, o + 6); head.writeUInt32LE(b.length, o + 8); head.writeUInt32LE(at, o + 12); at += b.length; });
     return Buffer.concat([head, ...images.map(i => i[1])]);
 }
+/// The same for a Mac: a list of pictures, each with four letters that say how large it is.
+function icns(images) {
+    const kinds = { 32: ["ic11"], 64: ["ic12"], 128: ["ic07"], 256: ["ic08", "ic13"], 512: ["ic09", "ic14"], 1024: ["ic10"] };
+    const parts = images.flatMap(([s, b]) => kinds[s].map(k => { const head = Buffer.alloc(8); head.write(k, 0, "latin1"); head.writeUInt32BE(b.length + 8, 4); return Buffer.concat([head, b]); }));
+    const all = Buffer.concat(parts), head = Buffer.alloc(8); head.write("icns", 0, "latin1"); head.writeUInt32BE(all.length + 8, 4);
+    return Buffer.concat([head, all]);
+}
 const vector = (paths, size, view) => `<?xml version="1.0" encoding="utf-8"?>\n<!-- Drawn by tools/brand/make.mjs -->\n<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="${size}dp" android:height="${size}dp" android:viewportWidth="${view}" android:viewportHeight="${view}">\n${paths}\n</vector>\n`;
 const shape = (d, c = "#FFFFFFFF") => `        <path android:fillColor="${c}" android:pathData="${d}" />`;
 try {
     const images = []; for (const s of [16, 20, 24, 32, 40, 48, 64, 128, 256]) images.push([s, await png(s, s, plate(s))]);
     writeFileSync(join(root, "src/Raptra/Assets/raptra.ico"), ico(images));
     writeFileSync(join(root, "src/Raptra/Assets/logo.png"), images.at(-1)[1]);
+    // On a Mac an icon keeps some air around it.
+    const mac = []; for (const s of [32, 64, 128, 256, 512, 1024]) mac.push([s, await png(s, s, svg(s, s, `<svg x="${s * .09}" y="${s * .09}" width="${s * .82}" height="${s * .82}" viewBox="0 0 ${s} ${s}">${plate(s)}</svg>`))]);
+    writeFileSync(join(root, "src/Raptra.Mac/raptra.icns"), icns(mac));
     const res = join(root, "phone/app/src/main/res");
     writeFileSync(join(res, "drawable-nodpi/icon_back.png"), await png(432, 432, svg(432, 432, `<rect width="432" height="432" fill="url(#air)"/>`)));
     writeFileSync(join(res, "drawable-nodpi/icon_front.png"), await png(432, 432, svg(432, 432, mark(216, 222, 236, { shade: SHADE, glow: 1 }))));
@@ -44,6 +54,9 @@ try {
     const alone = [MARK.wing, MARK.cheeks].map(d => shape(d)).join("\n");
     writeFileSync(join(res, "drawable/icon_mono.xml"), vector(`    <group android:scaleX="0.546" android:scaleY="0.546" android:translateX="26.7" android:translateY="24.7">\n${alone}\n    </group>`, 108, 108));
     writeFileSync(join(res, "drawable/bird.xml"), vector(`    <group android:translateY="-6">\n${alone}\n    </group>`, 24, 100));
+    // The iPhone cuts the corners itself, so its icon fills the square.
+    for (const e of [180, 512]) writeFileSync(join(root, `web/icons/${e}.png`), await png(e, e, svg(e, e, `<rect width="${e}" height="${e}" fill="url(#steel)"/>${mark(e / 2, e * .53, e * .68, { shade: SHADE, glow: e / 256 })}`)));
+    writeFileSync(join(root, "web/icons/64.png"), await png(64, 64, plate(64)));
     const to = process.argv[2];
     if (to) {
         const w = 1280, h = 420, ww = 110 * WORD.w / 100;

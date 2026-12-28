@@ -71,6 +71,10 @@ public sealed class Settings
     public bool MemoryOn { get; set; }
     /// The deck offers the memory once to those who had Raptra before it was any good.
     public bool MemoryOffered { get; set; }
+    /// The number, the address and the note of somebody go to the model when a request names them.
+    public bool PeopleOn { get; set; } = true;
+    /// For numbers without a country. Empty: that of the region Windows is set to.
+    public string CountryCode { get; set; } = "";
     /// How long one task may go on by itself before it stops and waits.
     public int TaskMinutes { get; set; } = 20;
     public List<string>? Accepted { get; set; }
@@ -172,6 +176,8 @@ public sealed class TaskRecord
     /// A Live conversation: it has steps, but nothing that could be run again.
     public bool Live { get; set; }
     public List<StepRecord> Steps { get; set; } = [];
+    /// What was said in a Live conversation, while the memory was on.
+    public List<Turn>? Talk { get; set; }
     /// The steps of the plan that worked, when it had one.
     public List<string>? Plan { get; set; }
     /// The words of a direct command, to make a workflow of it. They can hold typed text, so they are not written down.
@@ -199,6 +205,12 @@ public sealed class History
         Save();
     }
     public void Clear() { Tasks.Clear(); Save(); }
+    /// What was said in Live conversations belongs to the memory, and so does a title made of it. That there was one stays.
+    public void ForgetTalks()
+    {
+        foreach (var t in Tasks.Where(t => t.Talk is not null)) (t.Talk, t.Title) = (null, t.Title.StartsWith("Live on the phone") ? "Live conversation, on the phone" : "Live conversation");
+        Save();
+    }
     public void Save()
     {
         try { Paths.WriteAtomic(FilePath, JsonSerializer.Serialize(Tasks)); }

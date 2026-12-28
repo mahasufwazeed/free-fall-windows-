@@ -140,6 +140,7 @@ public sealed partial class AppState
     /// Sound from the phone. Comes from the relays' own threads, from two of them at the same time.
     void PhoneSound(PhoneDevice d, SoundPiece p)
     {
+        if (_letter is { } l && l.Phone.Id == d.Id && p.Round == (byte)l.Round) { l.Add(p); return; }
         if (_call is not { } c || c.Phone.Id != d.Id || p.Round != (byte)c.Round) return;
         lock (c.Gate)
         {

@@ -185,6 +185,15 @@ public sealed class Capturer(Func<double> clock)
         return file;
     }
 
+    /// `size` by `size` grey points of a JPEG.
+    public static byte[]? Grey(byte[] jpeg, int x, int y, int size)
+    {
+        var o = new byte[size * size];
+        var all = new JpegBitmapDecoder(new MemoryStream(jpeg), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+        new FormatConvertedBitmap(all, PixelFormats.Gray8, null, 0).CopyPixels(new System.Windows.Int32Rect(x, y, size, size), o, size, 0);
+        return o;
+    }
+
     static PixelCanvas Grab(RectD r)
     {
         var c = new PixelCanvas((int)r.W, (int)r.H);

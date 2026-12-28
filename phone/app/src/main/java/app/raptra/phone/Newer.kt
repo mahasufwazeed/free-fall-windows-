@@ -15,10 +15,10 @@ import kotlin.concurrent.thread
 
 /** Looks for a newer version, and only when the user asks for it. The file itself is downloaded by the browser. */
 object Newer {
-    private const val PROJECT = "https://github.com/mahasufwazeed/free-fall-windows-"
-    /** Should the project move to its new name, GitHub sends on whoever asks at the old address. */
-    private const val NEXT = "https://github.com/mahasufwazeed/raptra"
-    private const val LATEST = "https://api.github.com/repos/mahasufwazeed/free-fall-windows-/releases/latest"
+    private const val PROJECT = "https://github.com/mahasufwazeed/raptra"
+    /** The address from before Raptra had its name. GitHub sends on whoever asks there, and may still answer with it. */
+    private const val BEFORE = "https://github.com/mahasufwazeed/free-fall-windows-"
+    private const val LATEST = "https://api.github.com/repos/mahasufwazeed/raptra/releases/latest"
     private const val FILE = "Raptra-Android.apk"
 
     class Release(val version: String, val file: String, val megabytes: Long)
@@ -42,7 +42,7 @@ object Newer {
     fun read(json: String): Release? {
         val all = try { Json.parseToJsonElement(json) as? JsonObject } catch (_: IllegalArgumentException) { null } ?: return null
         val version = Regex("""Android (\d+(?:\.\d+)+)""").find(all.text("name"))?.groupValues?.get(1) ?: return null
-        val file = (all["assets"] as? JsonArray)?.filterIsInstance<JsonObject>()?.firstOrNull { it.text("name") == FILE && it.text("browser_download_url").let { u -> u.startsWith("$PROJECT/releases/download/") || u.startsWith("$NEXT/releases/download/") } } ?: return null
+        val file = (all["assets"] as? JsonArray)?.filterIsInstance<JsonObject>()?.firstOrNull { it.text("name") == FILE && it.text("browser_download_url").let { u -> u.startsWith("$PROJECT/releases/download/") || u.startsWith("$BEFORE/releases/download/") } } ?: return null
         return Release(version, file.text("browser_download_url"), (file.text("size").toLongOrNull() ?: 0) / 1_048_576)
     }
 

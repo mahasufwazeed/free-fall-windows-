@@ -140,9 +140,12 @@ static class Updating
         check("updates: the real address asks only this project", new Updates("0.13.0").Read("""{"tag_name":"v9.0.0","assets":[{"name":"RaptraSetup.exe","size":1,"browser_download_url":"https://github.com/someone/else/releases/download/v9/RaptraSetup.exe"}]}""") is null, null);
         check("updates: the setup hears where", Updates.Arguments(@"C:\Users\A B\Programs\Raptra\") == @"/UPDATE /D=C:\Users\A B\Programs\Raptra", null);
         check("updates: also from the address the project may move to", new Updates("0.13.0").Read("""{"tag_name":"v9.0.0","assets":[{"name":"RaptraSetup.exe","size":1,"browser_download_url":"https://github.com/mahasufwazeed/raptra/releases/download/v9.0.0/RaptraSetup.exe"}]}""") is { Version: "9.0.0" }, null);
+#if !MAC
         MovingIn(check);
+#endif
     }
 
+#if !MAC
     /// Settings, history, memory and keys from before the new name.
     static void MovingIn(Action<string, bool, object?> check)
     {
@@ -176,4 +179,5 @@ static class Updating
         }
         finally { Raptra.Native.KeyVault.Delete(key); Raptra.Native.KeyVault.Delete(key, vault); foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)) File.Delete(f); Directory.Delete(from); Directory.Delete(to); Directory.Delete(root); }
     }
+#endif
 }

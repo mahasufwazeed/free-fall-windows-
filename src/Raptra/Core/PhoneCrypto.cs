@@ -133,6 +133,9 @@ public sealed class PhoneSession(byte[] id, byte[] send, byte[] receive)
 public sealed record PairCode(byte[] Secret, string Pc, string Relays)
 {
     public override string ToString() => $"raptra://pair?s={Base64(Secret)}&n={Uri.EscapeDataString(Pc)}{(Relays.Length > 0 ? $"&r={Uri.EscapeDataString(Relays)}" : "")}";
+    /// Raptra for an iPhone is a page. What stands behind the # never leaves the phone: no browser sends it to the server.
+    public const string Web = "https://mahasufwazeed.github.io/raptra/";
+    public static string ForWeb(string code) => Web + "#" + code[(code.IndexOf('?') + 1)..];
     public static string Base64(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     public static byte[]? Bytes(string? s)
     {

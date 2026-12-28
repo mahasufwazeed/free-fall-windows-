@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);MAC</DefineConstants>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The same tests as on Windows, without those of its windows and its controls. -->
+    <Compile Include="..\Raptra.Tests\Program.cs;..\Raptra.Tests\Clocks.cs;..\Raptra.Tests\Commands.cs;..\Raptra.Tests\Live.cs;..\Raptra.Tests\Locking.cs;..\Raptra.Tests\ModelServer.cs;..\Raptra.Tests\Notes.cs;..\Raptra.Tests\People.cs;..\Raptra.Tests\Phones.cs;..\Raptra.Tests\Shortcuts.cs;..\Raptra.Tests\SlowLine.cs;..\Raptra.Tests\Tongues.cs;..\Raptra.Tests\Updating.cs" LinkBase="Shared" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Raptra.Mac\Raptra.Mac.csproj" />
+    <ProjectReference Include="..\..\src\Raptra.Mac.Base\Raptra.Mac.Base.csproj" />
+    <PackageReference Include="Avalonia.Headless" Version="12.2.2" />
+  </ItemGroup>
+</Project>

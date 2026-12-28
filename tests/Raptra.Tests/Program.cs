@@ -4,9 +4,15 @@ using System.Text.Json;
 using Raptra.Core;
 using Raptra.Native;
 
+#if !MAC
 Raptra.Tests.Pictures.SetProcessDpiAwarenessContext(-4); // real pixels, as the app uses
+#endif
 if (Environment.GetEnvironmentVariable("RAPTRA_VAULT") is null) Environment.SetEnvironmentVariable("RAPTRA_VAULT", "RaptraTest"); // never the user's own keys
 if (Environment.GetEnvironmentVariable("RAPTRA_DATA") is null) Environment.SetEnvironmentVariable("RAPTRA_DATA", Path.Combine(Path.GetTempPath(), "raptra-tests-" + Environment.ProcessId)); // nor their log, in any of these
+#if MAC
+if (args is ["native" or "looks" or "app", ..]) return Raptra.Mac.Tests.Start.Run(args);
+Host.Mac = false; // these ask for the words of Windows
+#else
 if (args is ["fixture", ..]) return Raptra.Tests.Fixture.Run(args[1..]);
 if (args is ["select", var place2]) return Raptra.Tests.Lists.Select(place2);
 if (args is ["lists", ..]) return Raptra.Tests.Lists.Run(args[1..]);
@@ -14,16 +20,17 @@ if (args is ["e2e", ..]) return Raptra.Tests.EndToEnd.Run(args[1..]);
 if (args is ["press", var place]) return Raptra.Tests.Pictures.Press(place);
 if (args is ["looks", var album]) return Raptra.Tests.Looks.Run(album);
 if (args is ["pictures", var pages]) return Raptra.Tests.Gallery.Run(pages);
-if (args is ["qr", var words, var to]) return Raptra.Tests.Phones.Code(words, to);
-if (args is ["relay", var number]) return Raptra.Tests.Phones.Serve(int.Parse(number));
-if (args is ["host", ..]) return Raptra.Tests.Phones.Host(args.ElementAtOrDefault(1) ?? "", args.ElementAtOrDefault(2));
 if (args is ["apps"]) { var bad = 0; Raptra.Tests.Shortcuts.Run((n, ok, got) => { if (!ok) { bad++; Console.WriteLine($"FAIL {n} (got {got})"); } }); Console.WriteLine($"apps: {bad} failed"); return bad; }
 if (args is ["talk", ..]) return Raptra.Tests.Talks.Run(args[1..]);
-if (args is ["livespeed"]) return Raptra.Tests.Live.Speed();
-if (args is ["slowline"]) return Raptra.Tests.SlowLine.Measure();
 if (args is ["windows"]) return Raptra.Tests.Pictures.Windows();
 if (args is ["capture", var folder]) return Raptra.Tests.Gallery.Run(folder);
 if (args is ["curtain", ..]) return Raptra.Tests.Curtains.Run(args[1..]);
+#endif
+if (args is ["qr", var words, var to]) return Raptra.Tests.Phones.Code(words, to);
+if (args is ["relay", var number]) return Raptra.Tests.Phones.Serve(int.Parse(number));
+if (args is ["host", ..]) return Raptra.Tests.Phones.Host(args.ElementAtOrDefault(1) ?? "", args.ElementAtOrDefault(2));
+if (args is ["livespeed"]) return Raptra.Tests.Live.Speed();
+if (args is ["slowline"]) return Raptra.Tests.SlowLine.Measure();
 
 int passed = 0, failed = 0;
 void Check(string name, bool ok, object? got = null) { if (ok) { passed++; return; } failed++; Console.WriteLine($"FAIL {name}{(got is null ? "" : $" (got {got})")}"); }
@@ -82,7 +89,15 @@ Check("return is Enter", Keys.TryVk("return", out vk) && vk == 0x0D, vk);
 Check("delete is Delete and backspace is Backspace", Keys.TryVk("delete", out vk) && vk == 0x2E && Keys.TryVk("backspace", out vk) && vk == 0x08);
 Check("other scripts' digits and spaces", LineParser.Parse("click\u3000\uff11\uff10\u3000\uff12") is { X: 10, Y: 2 });
 Check("never locks or signs out", Keys.IsSessionChord(["win", "l"]) && Keys.IsSessionChord(["ctrl", "alt", "delete"]) && Keys.IsSessionChord(["command", "l"]) && Keys.IsSessionChord(["rightctrl", "alt", "del"]) && !Keys.IsSessionChord(["ctrl", "l"]));
+Host.Mac = true;
+Check("nor on a Mac", Keys.IsSessionChord(["ctrl", "cmd", "q"]) && Keys.IsSessionChord(["cmd", "shift", "q"]) && Keys.IsSessionChord(["option", "shift", "command", "q"]) && !Keys.IsSessionChord(["cmd", "q"]) && !Keys.IsSessionChord(["cmd", "c"]) && !Keys.IsSessionChord(["ctrl", "q"]));
+Check("cmd is for the app there, and is called Command", new[] { "press cmd+a", "press cmd+shift+z", "press ctrl+a" }.All(l => Raptra.Agent.Executor.NotForAnApp(LineParser.Parse(l)) is null) && new[] { "press cmd+tab", "press cmd+space" }.All(l => Raptra.Agent.Executor.NotForAnApp(LineParser.Parse(l)) is not null) && Describe.Line("press cmd+a") == "Press Command+A" && Describe.Line("press option+left") == "Press Option+Left", Describe.Line("press cmd+a"));
+Check("a Mac looks for its own file", Updates.Program.StartsWith("Raptra-Mac-") && Updates.Program.EndsWith(".zip"), Updates.Program);
+Host.Mac = false;
+Check("on Windows it belongs to the PC", Raptra.Agent.Executor.NotForAnApp(LineParser.Parse("press win+r")) is not null && Raptra.Agent.Executor.NotForAnApp(LineParser.Parse("press ctrl+a")) is null && Describe.Line("press win+r") == "Press Win+R");
+#if !MAC
 Check("shortcut text", Raptra.UI.Tray.Parse("Ctrl+Shift+Space") is { Mods: 6, Vk: 0x20 }, Raptra.UI.Tray.Parse("Ctrl+Shift+Space"));
+#endif
 
 // Stopping and taking over
 var a = new Arbiter();
@@ -169,7 +184,7 @@ Check("a busy model is not called out of credit", Notice.Error("model", "gemini:
 Check("Live that ends by itself did not fail to start", Notice.Live("Gemini Live", "live session closed", false).Short == "Live stopped");
 Check("a model on this PC is found", new LocalModels(true, true, ["huihui_ai/qwen3.5-abliterated:9b", "qwen3.5:4b"]).Better("qwen3-vl:4b-instruct") == "qwen3.5:4b");
 Check("a model that is there stays", new LocalModels(true, true, ["a:latest", "b:1"]).Better("a") is null);
-Same("Mac words become Windows words", "on this PC", Notice.ForWindows("on this Mac"));
+Same("Mac words become Windows words", "on this PC", Notice.Ours("on this Mac"));
 Same("steps read like English", "Press Ctrl+Shift+T", Describe.Line("press ctrl+shift+t"));
 Same("typed text is not in the step", "Type 7 characters", Describe.Line("type \"hunter2\""));
 
@@ -188,12 +203,19 @@ Same("history is kept", 1, History.Load().Tasks.Count);
     h.Add(new TaskRecord { Id = "2", Title = "t", Landed = true, Ended = DateTime.UtcNow });
     free.Wait();
     Same("history is kept while something reads the file", 2, History.Load().Tasks.Count);
+#if !MAC // there a file can be replaced while something reads it
     var clock = System.Diagnostics.Stopwatch.StartNew();
     var gaveUp = false;
     using (new FileStream(Paths.File("history.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
         try { Paths.WriteAtomic(Paths.File("history.json"), "[]"); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { gaveUp = true; }
     Check("a file that stays locked does not hold Raptra up for long", gaveUp && clock.ElapsedMilliseconds < 2000 && History.Load().Tasks.Count == 2, clock.ElapsedMilliseconds);
+#endif
 }
+h.Add(new TaskRecord { Id = "live", Title = "Live on the phone: the garden party", Live = true, Landed = true, Ended = DateTime.UtcNow, Talk = [new() { You = "the garden party", It = "On Sunday" }], Steps = [new() { Text = "Click" }] });
+h.Add(new TaskRecord { Id = "live", Title = "Live: a bicycle", Live = true, Landed = true, Ended = DateTime.UtcNow, Talk = [new() { You = "a bicycle", It = "A red one" }] });
+h.ForgetTalks();
+var left = History.Load().Tasks;
+Check("Forget everything takes what was said in Live out of the history, not that there was a talk", left.Count == 4 && left[0].Title == "Live conversation" && left[1].Title == "Live conversation, on the phone" && left[1].Steps.Count == 1 && !File.ReadAllText(Paths.File("history.json")).Contains("garden") && !File.ReadAllText(Paths.File("history.json")).Contains("red one"), string.Join(" / ", left.Select(t => t.Title)));
 s.Mode = Mode.Drive; s.Save();
 Check("settings are kept", Settings.Load() is { Mode: Mode.Drive } sl && sl.Covers(["OpenAI"]));
 File.WriteAllText(Paths.File("settings.json"), "{ broken");
@@ -251,10 +273,13 @@ foreach (var other in (string[])["brain: hello", "live-event ", "live-event nons
 Raptra.Tests.Locking.Run(Check);
 Raptra.Tests.Shortcuts.Run(Check);
 Raptra.Tests.Commands.Run(Check);
+#if !MAC
 if (args is [.., "pc"]) Raptra.Tests.Commands.Pc(Check);
+#endif
 
 // Memory, long tasks, workflows, Tamil
 Raptra.Tests.Notes.Run(Check);
+Raptra.Tests.People.Run((n, ok, got) => Check(n, ok, got));
 Raptra.Tests.Tongues.Run(Check);
 
 // How it ended the time before
@@ -271,7 +296,9 @@ Check("a known end leaves nothing to explain", !File.Exists(note) && Log.Tail(3)
 int End()
 {
     if (part is null or "phone") Raptra.Tests.Phones.Run(Check);
+#if !MAC
     if (part is null or "sound") Raptra.Tests.Sounds.Run(Check);
+#endif
     if (part is null or "clock") Raptra.Tests.Clocks.Run(Check);
     if (part is null or "update") Raptra.Tests.Updating.Run(Check);
     if (part is null or "live") Raptra.Tests.Live.Run(Check);

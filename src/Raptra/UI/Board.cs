@@ -32,7 +32,7 @@ public sealed class Board : FloatingWindow
     public event Action<List<string>>? Shifted;
     public int Count => _items.Count;
 
-    sealed class Sheet(Board b) : FrameworkElement { protected override void OnRender(DrawingContext d) => b.Paint(d); }
+    sealed class Sheet(Board b) : Drawn { protected override void OnRender(DrawingContext d) => b.Paint(d); }
 
     public Board(DisplayInfo d) : base(true)
     {
@@ -109,13 +109,13 @@ public sealed class Board : FloatingWindow
         }
         if (!s.Keep && s.Shape != DrawShape.Answer) item.Life = item.Grow + DrawLimits.LifeSeconds + (s.Text?.Length ?? 0) * 0.04;
         _items.Add(item);
-        if (!IsVisible) { Show(); Win32.SetWindowPos(Handle, -1, (int)_d.Bounds.X, (int)_d.Bounds.Y, (int)_d.Bounds.W, (int)_d.Bounds.H, 0x0010); }
+        if (!IsVisible) { Show(); Cover(_d.Bounds); }
         _under ??= Beneath();
         Redraw();
         return null;
     }
 
-    static Rect Around(List<Point> p) { var r = new Rect(p[0], p[0]); foreach (var q in p) r.Union(q); return r; }
+    static Rect Around(List<Point> p) { return new Rect(new Point(p.Min(q => q.X), p.Min(q => q.Y)), new Point(p.Max(q => q.X), p.Max(q => q.Y))); }
     static (nint, RectD)? Beneath()
     {
         if (WindowList.Front() is not { } f || f.Pid == Processes.Self) return null;
@@ -174,7 +174,7 @@ public sealed class Board : FloatingWindow
         }
     }
 
-    static Pen Pen(Color c, double w) => new(new SolidColorBrush(c), w) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+    static Pen Pen(Color c, double w) => Feel.Line(new SolidColorBrush(c), w, true);
 
     void One(DrawingContext d, Item i, double k)
     {
@@ -196,14 +196,13 @@ public sealed class Board : FloatingWindow
                 var g = new StreamGeometry();
                 using (var x = g.Open())
                     foreach (var (p, h, v) in ((Point, int, int)[])[(r.TopLeft, 1, 1), (r.TopRight, -1, 1), (r.BottomRight, -1, -1), (r.BottomLeft, 1, -1)]) { x.BeginFigure(new(p.X + h * arm, p.Y), false, false); x.PolyLineTo([p, new(p.X, p.Y + v * arm)], true, false); }
-                foreach (var (c, width) in ((Color, double)[])[(Color.FromArgb(0x90, 0, 0, 0), w + 3.5), (i.Color, w + 1)]) d.DrawGeometry(null, new Pen(new SolidColorBrush(c), width) { LineJoin = PenLineJoin.Miter, StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat }, g);
+                foreach (var (c, width) in ((Color, double)[])[(Color.FromArgb(0x90, 0, 0, 0), w + 3.5), (i.Color, w + 1)]) d.DrawGeometry(null, Feel.Line(new SolidColorBrush(c), width, false), g);
                 Chip(d, s.Text, new(r.Left, r.Top - 8), i.Color, above: true);
                 break;
             }
             case DrawShape.Highlight:
             {
-                var r = i.Box;
-                r.Width *= ease;
+                var r = new Rect(i.Box.X, i.Box.Y, i.Box.Width * ease, i.Box.Height);
                 d.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0x58, i.Color.R, i.Color.G, i.Color.B)), null, r, 0, 0);
                 Chip(d, s.Text, new(i.Box.Left, i.Box.Top - 8), i.Color, above: true);
                 break;
@@ -236,7 +235,7 @@ public sealed class Board : FloatingWindow
                 if (ease > 0.92)
                 {
                     var u = pts[^1] - pts[^3];
-                    u.Normalize();
+                    u /= u.Length;
                     var side = new Vector(-u.Y, u.X);
                     var len = 9 + w * 2;
                     foreach (var pn in (Pen[])[under, pen]) { d.DrawLine(pn, b, b - u * len + side * len * 0.55); d.DrawLine(pn, b, b - u * len - side * len * 0.55); }
@@ -324,14 +323,14 @@ public sealed class Board : FloatingWindow
             if (p + 1 < plain.Length && plain[p] == '*' && plain[p + 1] == '*') { if (open < 0) open = o.Length; else { spans.Add((open, o.Length - open)); open = -1; } p++; continue; }
             o.Append(plain[p]);
         }
-        var t = Words(o.ToString(), size, Theme.Brush("Ink"), max);
+        var t = Words(o.ToString(), size, Skin.Brush("Ink"), max);
         foreach (var (a, n) in spans) if (n > 0) t.SetFontWeight(FontWeights.SemiBold, a, n);
         t.MaxTextHeight = Math.Max(60, Height * 0.7);
         double w = Math.Min(max, t.WidthIncludingTrailingWhitespace) + 32, h = t.Height + 26;
         var x = Math.Clamp(i.Box.X, 10, Math.Max(10, Width - w - 10));
         var y = Math.Clamp(i.Spec.Shape == DrawShape.Answer && i.Spec.Nums.Length == 0 && i.Spec.Element is null ? Height - h - 64 : i.Box.Y, 10, Math.Max(10, Height - h - 10));
         for (var k = 3; k >= 1; k--) d.DrawGeometry(new SolidColorBrush(Color.FromArgb(0x16, 0, 0, 0)), null, Cut.Shape(new(x - k * 2, y - k, w + k * 4, h + k * 4), 18 + k));
-        d.DrawGeometry(Theme.Brush("Surface"), new Pen(Theme.Brush("Edge"), 1), Cut.Shape(new(x, y, w, h), 18));
+        d.DrawGeometry(Skin.Brush("Surface"), new Pen(Skin.Brush("Edge"), 1), Cut.Shape(new(x, y, w, h), 18));
         d.DrawLine(new Pen(new SolidColorBrush(i.Color), 3), new(x + w - 19, y), new(x + w, y + 19));
         d.DrawRectangle(new SolidColorBrush(i.Color), null, new Rect(x, y, 4, h - 18));
         d.DrawText(t, new(x + 22, y + 13));

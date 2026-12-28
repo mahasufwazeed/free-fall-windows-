@@ -1,0 +1,216 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:Raptra.UI">
+  <!-- The same look as on Windows (src/Raptra/UI/Theme.xaml), with letters every Mac has. -->
+  <FontFamily x:Key="Ui">Avenir Next, Helvetica Neue, Tamil Sangam MN, Segoe UI</FontFamily>
+  <FontFamily x:Key="Narrow">Avenir Next Condensed, Avenir Next, Segoe UI</FontFamily>
+  <FontFamily x:Key="Icons">avares://Raptra/Assets/signs.ttf#Raptra Signs</FontFamily>
+  <FontFamily x:Key="Mono">Menlo, Consolas</FontFamily>
+  <ui:Show x:Key="Show"/>
+
+  <FocusAdornerTemplate x:Key="Focus"><ui:Cut Margin="-3" Line="2" Corner="11" BorderBrush="{DynamicResource Mark}"/></FocusAdornerTemplate>
+
+  <!-- Words -->
+  <ControlTheme x:Key="Body" TargetType="TextBlock"><Setter Property="FontSize" Value="13.5"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="TextWrapping" Value="Wrap"/></ControlTheme>
+  <ControlTheme x:Key="Note" TargetType="TextBlock"><Setter Property="FontSize" Value="12.5"/><Setter Property="Foreground" Value="{DynamicResource Ink2}"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="LineHeight" Value="17.5"/></ControlTheme>
+  <ControlTheme x:Key="Tiny" TargetType="TextBlock"><Setter Property="FontSize" Value="11.5"/><Setter Property="Foreground" Value="{DynamicResource Ink3}"/></ControlTheme>
+  <ControlTheme x:Key="Strong" TargetType="TextBlock" BasedOn="{StaticResource Body}"><Setter Property="FontWeight" Value="SemiBold"/></ControlTheme>
+  <ControlTheme x:Key="Title" TargetType="TextBlock"><Setter Property="FontSize" Value="25"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="TextWrapping" Value="Wrap"/></ControlTheme>
+  <ControlTheme x:Key="Part" TargetType="TextBlock"><Setter Property="FontFamily" Value="{StaticResource Narrow}"/><Setter Property="FontSize" Value="11.5"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="Foreground" Value="{DynamicResource Ink3}"/></ControlTheme>
+  <ControlTheme x:Key="Glyph" TargetType="TextBlock"><Setter Property="FontFamily" Value="{StaticResource Icons}"/><Setter Property="FontSize" Value="14"/><Setter Property="Foreground" Value="{DynamicResource Ink2}"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="HorizontalAlignment" Value="Center"/></ControlTheme>
+
+  <ControlTheme x:Key="Card" TargetType="ui:Cut"><Setter Property="Background" Value="{DynamicResource Sunken}"/><Setter Property="BorderBrush" Value="{DynamicResource Edge}"/><Setter Property="Corner" Value="14"/><Setter Property="Padding" Value="15,13"/></ControlTheme>
+  <ControlTheme x:Key="Keycap" TargetType="ui:Cut"><Setter Property="Background" Value="{DynamicResource Raised}"/><Setter Property="BorderBrush" Value="{DynamicResource Edge}"/><Setter Property="Corner" Value="5"/><Setter Property="Padding" Value="8,3"/></ControlTheme>
+
+  <!-- Buttons -->
+  <ControlTheme x:Key="ButtonBase" TargetType="Button">
+    <Setter Property="FontFamily" Value="{StaticResource Ui}"/><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="Background" Value="{DynamicResource Raised}"/><Setter Property="BorderBrush" Value="{DynamicResource Edge}"/>
+    <Setter Property="Padding" Value="16,7"/><Setter Property="MinHeight" Value="34"/><Setter Property="FocusAdorner" Value="{StaticResource Focus}"/><Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="Template"><ControlTemplate>
+      <Grid x:Name="all">
+        <ui:Cut x:Name="b" Corner="9" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"/>
+        <ui:Cut x:Name="over" Corner="9" Background="{DynamicResource Ink}" Opacity="0"/>
+        <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+      </Grid>
+    </ControlTemplate></Setter>
+    <Style Selector="^:pointerover /template/ ui|Cut#over"><Setter Property="Opacity" Value="0.07"/></Style>
+    <Style Selector="^:pointerover /template/ ui|Cut#b"><Setter Property="BorderBrush" Value="{DynamicResource Mark}"/></Style>
+    <Style Selector="^:pressed /template/ ui|Cut#over"><Setter Property="Opacity" Value="0.16"/></Style>
+    <Style Selector="^:disabled /template/ Grid#all"><Setter Property="Opacity" Value="0.4"/></Style>
+  </ControlTheme>
+  <ControlTheme x:Key="{x:Type Button}" TargetType="Button" BasedOn="{StaticResource ButtonBase}"/>
+  <ControlTheme x:Key="Primary" TargetType="Button" BasedOn="{StaticResource ButtonBase}"><Setter Property="Background" Value="{DynamicResource Accent}"/><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/><Setter Property="FontWeight" Value="Bold"/></ControlTheme>
+  <ControlTheme x:Key="Ghost" TargetType="Button" BasedOn="{StaticResource ButtonBase}">
+    <Setter Property="Foreground" Value="{DynamicResource Ink2}"/><Setter Property="Padding" Value="10,7"/>
+    <Setter Property="Template"><ControlTemplate>
+      <Grid x:Name="all" Background="Transparent">
+        <Border x:Name="line" Height="2" VerticalAlignment="Bottom" Margin="10,0,10,4" Background="{DynamicResource Mark}" Opacity="0"/>
+        <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}" Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+      </Grid>
+    </ControlTemplate></Setter>
+    <Style Selector="^:pointerover"><Setter Property="Foreground" Value="{DynamicResource Ink}"/></Style>
+    <Style Selector="^:pointerover /template/ Border#line"><Setter Property="Opacity" Value="1"/></Style>
+  </ControlTheme>
+  <ControlTheme x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource ButtonBase}">
+    <Setter Property="FontFamily" Value="{StaticResource Icons}"/><Setter Property="FontSize" Value="17"/><Setter Property="Padding" Value="0"/><Setter Property="Width" Value="34"/><Setter Property="Height" Value="34"/>
+    <Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource Ink2}"/>
+  </ControlTheme>
+  <ControlTheme x:Key="LinkButton" TargetType="Button" BasedOn="{StaticResource Ghost}"><Setter Property="Foreground" Value="{DynamicResource AccentText}"/><Setter Property="Padding" Value="4,2"/><Setter Property="MinHeight" Value="24"/><Setter Property="FontSize" Value="12.5"/><Setter Property="FontWeight" Value="SemiBold"/></ControlTheme>
+  <!-- The microphone in the deck -->
+  <ControlTheme x:Key="Mic" TargetType="Button">
+    <Setter Property="FocusAdorner" Value="{StaticResource Focus}"/>
+    <Setter Property="Template"><ControlTemplate>
+      <Grid><ui:Cut x:Name="Plate" Corner="11" BorderBrush="{DynamicResource Mark}" Line="1.5" Background="{DynamicResource Raised}"/><TextBlock x:Name="G" Text="&#xE720;" Theme="{StaticResource Glyph}" FontSize="22" Foreground="{DynamicResource AccentText}"/></Grid>
+    </ControlTemplate></Setter>
+    <Style Selector="^:pointerover /template/ ui|Cut#Plate"><Setter Property="Line" Value="2.5"/></Style>
+    <Style Selector="^.on /template/ ui|Cut#Plate"><Setter Property="Background" Value="{DynamicResource Accent}"/></Style>
+    <Style Selector="^.on /template/ TextBlock#G"><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/></Style>
+  </ControlTheme>
+
+  <!-- Text entry -->
+  <ControlTheme x:Key="{x:Type TextBox}" TargetType="TextBox">
+    <Setter Property="FontFamily" Value="{StaticResource Ui}"/><Setter Property="FontSize" Value="13.5"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="CaretBrush" Value="{DynamicResource Mark}"/>
+    <Setter Property="Background" Value="{DynamicResource Raised}"/><Setter Property="BorderBrush" Value="{DynamicResource Edge}"/><Setter Property="Padding" Value="11,6"/><Setter Property="MinHeight" Value="34"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="SelectionBrush" Value="{DynamicResource Mark}"/><Setter Property="SelectionForegroundBrush" Value="{DynamicResource Surface}"/><Setter Property="ScrollViewer.IsScrollChainingEnabled" Value="True"/>
+    <Setter Property="Template"><ControlTemplate>
+      <Grid x:Name="all">
+        <ui:Cut x:Name="b" Corner="9" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"/>
+        <Border x:Name="line" Width="3" HorizontalAlignment="Left" Margin="0,0,0,9" Background="{DynamicResource Mark}" Opacity="0"/>
+        <ScrollViewer x:Name="PART_ScrollViewer" Margin="{TemplateBinding Padding}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" HorizontalScrollBarVisibility="{TemplateBinding (ScrollViewer.HorizontalScrollBarVisibility)}" VerticalScrollBarVisibility="{TemplateBinding (ScrollViewer.VerticalScrollBarVisibility)}" AllowAutoHide="True">
+          <TextPresenter x:Name="PART_TextPresenter" Text="{TemplateBinding Text, Mode=TwoWay}" CaretBlinkInterval="{TemplateBinding CaretBlinkInterval}" CaretIndex="{TemplateBinding CaretIndex}" SelectionStart="{TemplateBinding SelectionStart}" SelectionEnd="{TemplateBinding SelectionEnd}"
+            TextAlignment="{TemplateBinding TextAlignment}" TextWrapping="{TemplateBinding TextWrapping}" LineHeight="{TemplateBinding LineHeight}" PasswordChar="{TemplateBinding PasswordChar}" RevealPassword="{TemplateBinding RevealPassword}" SelectionBrush="{TemplateBinding SelectionBrush}" SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}" CaretBrush="{TemplateBinding CaretBrush}"/>
+        </ScrollViewer>
+      </Grid>
+    </ControlTemplate></Setter>
+    <Style Selector="^:focus /template/ Border#line"><Setter Property="Opacity" Value="1"/></Style>
+    <Style Selector="^:focus /template/ ui|Cut#b"><Setter Property="BorderBrush" Value="{DynamicResource Mark}"/></Style>
+    <Style Selector="^:disabled /template/ Grid#all"><Setter Property="Opacity" Value="0.5"/></Style>
+    <!-- Only the words, for the line in the deck and for an answer that can be copied -->
+    <Style Selector="^.bare"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Padding" Value="0"/><Setter Property="MinHeight" Value="0"/></Style>
+    <Style Selector="^.bare /template/ ui|Cut#b"><Setter Property="IsVisible" Value="False"/></Style>
+    <Style Selector="^.bare /template/ Border#line"><Setter Property="IsVisible" Value="False"/></Style>
+  </ControlTheme>
+
+  <!-- On and off: a slanted slide -->
+  <ControlTheme x:Key="{x:Type CheckBox}" TargetType="CheckBox">
+    <Setter Property="FocusAdorner" Value="{StaticResource Focus}"/><Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template"><ControlTemplate>
+      <Grid x:Name="all" Width="46" Height="22" Background="Transparent">
+        <ui:Cut x:Name="t" Corner="8" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Ink3}"/>
+        <Path x:Name="k" Data="M4 0 H20 L16 14 H0 Z" Width="20" Height="14" Margin="5,0" HorizontalAlignment="Left" VerticalAlignment="Center" Fill="{DynamicResource Ink3}"/>
+      </Grid>
+    </ControlTemplate></Setter>
+    <Style Selector="^:pointerover /template/ Path#k"><Setter Property="Fill" Value="{DynamicResource Ink}"/></Style>
+    <Style Selector="^:checked /template/ ui|Cut#t"><Setter Property="Background" Value="{DynamicResource Accent}"/><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Style>
+    <Style Selector="^:checked /template/ Path#k"><Setter Property="HorizontalAlignment" Value="Right"/><Setter Property="Fill" Value="{DynamicResource OnAccent}"/></Style>
+    <Style Selector="^:disabled /template/ Grid#all"><Setter Property="Opacity" Value="0.4"/></Style>
+  </ControlTheme>
+
+  <!-- One choice out of a few, side by side -->
+  <ControlTheme x:Key="Segment" TargetType="RadioButton">
+    <Setter Property="FontFamily" Value="{StaticResource Ui}"/><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="{DynamicResource Ink2}"/><Setter Property="FocusAdorner" Value="{StaticResource Focus}"/>
+    <Setter Property="Template"><ControlTemplate>
+      <Grid x:Name="all" MinHeight="32" Background="Transparent">
+        <ui:Cut x:Name="b" Corner="8"/>
+        <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10,4"/>
+      </Grid>
+    </ControlTemplate></Setter>
+    <Style Selector="^:pointerover"><Setter Property="Foreground" Value="{DynamicResource Ink}"/></Style>
+    <Style Selector="^:checked"><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/><Setter Property="FontWeight" Value="Bold"/></Style>
+    <Style Selector="^:checked /template/ ui|Cut#b"><Setter Property="Background" Value="{DynamicResource Accent}"/></Style>
+    <Style Selector="^:disabled /template/ Grid#all"><Setter Property="Opacity" Value="0.4"/></Style>
+  </ControlTheme>
+
+  <!-- How Raptra works: four plates -->
+  <ControlTheme x:Key="Stance" TargetType="RadioButton">
+    <Setter Property="FontFamily" Value="{StaticResource Ui}"/><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="{DynamicResource Ink2}"/><Setter Property="FocusAdorner" Value="{StaticResource Focus}"/>
+    <Setter Property="Template"><ControlTemplate>
+      <Grid Height="58" Margin="0,0,6,6">
+        <ui:Cut x:Name="b" Corner="12" Background="{DynamicResource Sunken}" BorderBrush="{DynamicResource Edge}"/>
+        <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}" Margin="12,0" VerticalAlignment="Center"/>
+      </Grid>
+    </ControlTemplate></Setter>
+    <Style Selector="^:pointerover"><Setter Property="Foreground" Value="{DynamicResource Ink}"/></Style>
+    <Style Selector="^:pointerover /template/ ui|Cut#b"><Setter Property="BorderBrush" Value="{DynamicResource Mark}"/></Style>
+    <Style Selector="^:checked"><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/><Setter Property="FontWeight" Value="Bold"/></Style>
+    <Style Selector="^:checked /template/ ui|Cut#b"><Setter Property="Background" Value="{DynamicResource Accent}"/><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Style>
+  </ControlTheme>
+
+  <!-- One out of several, below each other -->
+  <ControlTheme x:Key="Choice" TargetType="RadioButton">
+    <Setter Property="FontFamily" Value="{StaticResource Ui}"/><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="{DynamicResource Ink2}"/><Setter Property="FocusAdorner" Value="{StaticResource Focus}"/><Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="Template"><ControlTemplate>
+      <Grid>
+        <ui:Cut x:Name="b" Corner="12" Background="{DynamicResource Sunken}" BorderBrush="{DynamicResource Edge}"/>
+        <Border x:Name="bar" Width="4" HorizontalAlignment="Left" Margin="0,0,0,12" Background="{DynamicResource Mark}" IsVisible="False"/>
+        <DockPanel Margin="16,9,14,9">
+          <TextBlock x:Name="on" DockPanel.Dock="Right" Text="&#xE73E;" Theme="{StaticResource Glyph}" FontSize="16" Foreground="{DynamicResource AccentText}" Margin="12,0,0,0" Opacity="0"/>
+          <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}" VerticalAlignment="Center"/>
+        </DockPanel>
+      </Grid>
+    </ControlTemplate></Setter>
+    <Style Selector="^:pointerover /template/ ui|Cut#b"><Setter Property="BorderBrush" Value="{DynamicResource Ink3}"/></Style>
+    <Style Selector="^:checked /template/ ui|Cut#b"><Setter Property="BorderBrush" Value="{DynamicResource Mark}"/><Setter Property="Background" Value="{DynamicResource Chosen}"/></Style>
+    <Style Selector="^:checked /template/ Border#bar"><Setter Property="IsVisible" Value="True"/></Style>
+    <Style Selector="^:checked /template/ TextBlock#on"><Setter Property="Opacity" Value="1"/></Style>
+  </ControlTheme>
+
+  <!-- Drop-down -->
+  <ControlTheme x:Key="{x:Type ComboBox}" TargetType="ComboBox">
+    <Setter Property="FontFamily" Value="{StaticResource Ui}"/><Setter Property="FontSize" Value="13.5"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="MinHeight" Value="34"/><Setter Property="FocusAdorner" Value="{StaticResource Focus}"/><Setter Property="MaxDropDownHeight" Value="320"/>
+    <Setter Property="Template"><ControlTemplate>
+      <Grid x:Name="all">
+        <ui:Cut x:Name="Background" Corner="9" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Edge}"/>
+        <Path Data="M0 0 L5 6 L10 0" Stroke="{DynamicResource Mark}" StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,2,13,0"/>
+        <ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding ItemTemplate}" Margin="12,0,32,0" VerticalAlignment="Center"/>
+        <Popup x:Name="PART_Popup" WindowManagerAddShadowHint="False" IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}" MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}" PlacementTarget="Background" IsLightDismissEnabled="True" InheritsTransform="True">
+          <Grid Margin="0,4,0,8">
+            <ui:Cut Corner="12" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Mark}"/>
+            <ScrollViewer Margin="6,8"><ItemsPresenter x:Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"/></ScrollViewer>
+          </Grid>
+        </Popup>
+      </Grid>
+    </ControlTemplate></Setter>
+    <Style Selector="^:pointerover /template/ ui|Cut#Background"><Setter Property="BorderBrush" Value="{DynamicResource Mark}"/></Style>
+    <Style Selector="^:disabled /template/ Grid#all"><Setter Property="Opacity" Value="0.5"/></Style>
+  </ControlTheme>
+  <ControlTheme x:Key="{x:Type ComboBoxItem}" TargetType="ComboBoxItem">
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="Template"><ControlTemplate>
+      <Grid Background="Transparent"><Border x:Name="b" Background="{DynamicResource Sunken}" IsVisible="False"/><Border x:Name="bar" Width="3" HorizontalAlignment="Left" Background="{DynamicResource Mark}" IsVisible="False"/><ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Margin="12,7"/></Grid>
+    </ControlTemplate></Setter>
+    <Style Selector="^:selected /template/ Border#bar"><Setter Property="IsVisible" Value="True"/></Style>
+    <Style Selector="^:pointerover /template/ Border#b"><Setter Property="IsVisible" Value="True"/></Style>
+    <Style Selector="^:focus /template/ Border#b"><Setter Property="IsVisible" Value="True"/></Style>
+  </ControlTheme>
+
+  <!-- The rail at the side of the settings -->
+  <ControlTheme x:Key="RailItem" TargetType="ListBoxItem">
+    <Setter Property="Foreground" Value="{DynamicResource Ink2}"/><Setter Property="FontSize" Value="12"/><Setter Property="FocusAdorner" Value="{StaticResource Focus}"/><Setter Property="Margin" Value="8,2"/>
+    <Setter Property="Template"><ControlTemplate>
+      <Grid Height="56" Background="Transparent"><ui:Cut x:Name="b" Corner="12"/><ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
+    </ControlTemplate></Setter>
+    <Style Selector="^:pointerover"><Setter Property="Foreground" Value="{DynamicResource Ink}"/></Style>
+    <Style Selector="^:pointerover /template/ ui|Cut#b"><Setter Property="Background" Value="{DynamicResource Raised}"/></Style>
+    <Style Selector="^:selected"><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/><Setter Property="FontWeight" Value="Bold"/></Style>
+    <Style Selector="^:selected /template/ ui|Cut#b"><Setter Property="Background" Value="{DynamicResource Accent}"/></Style>
+  </ControlTheme>
+
+  <!-- Slider -->
+  <ControlTheme x:Key="Plain" TargetType="RepeatButton"><Setter Property="Focusable" Value="False"/><Setter Property="Template"><ControlTemplate><Border Background="Transparent"><Border Height="3" Background="{TemplateBinding Background}" VerticalAlignment="Center"/></Border></ControlTemplate></Setter></ControlTheme>
+  <ControlTheme x:Key="{x:Type Slider}" TargetType="Slider">
+    <Setter Property="FocusAdorner" Value="{StaticResource Focus}"/>
+    <Setter Property="Template"><ControlTemplate>
+      <Grid Height="26" Background="Transparent"><Border Height="3" Background="{DynamicResource Ink3}" Opacity="0.4" VerticalAlignment="Center"/>
+        <Track x:Name="PART_Track" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" Value="{TemplateBinding Value, Mode=TwoWay}" Orientation="Horizontal" IsDirectionReversed="{TemplateBinding IsDirectionReversed}">
+          <Track.DecreaseButton><RepeatButton x:Name="PART_DecreaseButton" Theme="{StaticResource Plain}" Background="{DynamicResource Mark}"/></Track.DecreaseButton>
+          <Track.IncreaseButton><RepeatButton x:Name="PART_IncreaseButton" Theme="{StaticResource Plain}" Background="Transparent"/></Track.IncreaseButton>
+          <Thumb Width="16" Height="22" MinWidth="16" MinHeight="22"><Thumb.Template><ControlTemplate><Path Data="M5 0 H16 L11 22 H0 Z" Fill="{DynamicResource Mark}" Stroke="{DynamicResource Surface}" StrokeThickness="2"/></ControlTemplate></Thumb.Template></Thumb>
+        </Track></Grid>
+    </ControlTemplate></Setter>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type ToolTip}" TargetType="ToolTip">
+    <Setter Property="Background" Value="Transparent"/><Setter Property="MaxWidth" Value="360"/><Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="Template"><ControlTemplate><ui:Cut Corner="7" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Edge}" Padding="11,6"><ContentPresenter Content="{TemplateBinding Content}" Foreground="{DynamicResource Ink}" TextBlock.TextWrapping="Wrap"/></ui:Cut></ControlTemplate></Setter>
+  </ControlTheme>
+</ResourceDictionary>

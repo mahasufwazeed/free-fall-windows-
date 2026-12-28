@@ -256,7 +256,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
             case Do.Keys:
                 if (q.Text == "enter" && cfg is { Confirm: true, AskEnter: true } && uia.Focused() is { } at && (at.Password || (at.IsField && Risk.EnterSends(at.Name, Processes.Exe(at.Pid)))) && (at.Password || !_now)
                     && AskUser?.Invoke($"press enter ({(at.Password ? "secure field" : at.Role)} \"{at.Name.Replace('"', '\'')}\")", null) != true) throw new LineException(Bad + NotAllowed);
-                Do1(new(Verb.Press) { Keys = q.Text.Split('+') });
+                Do1(new(Verb.Press) { Keys = Host.Chord(q.Text).Split('+') });
                 return q.Said;
             case Do.Type:
                 for (var i = 0; i < 40 && uia.Focused() is not { IsField: true }; i++) Thread.Sleep(30); // an app that just opened
@@ -528,12 +528,23 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
 
     static readonly HashSet<string> Pressable = ["button", "link", "tab", "menuitem", "row", "cell", "checkbox", "radio", "slider", "image", "text", "group"];
 
+    static string Pick => Host.Mac ? "cmd" : "ctrl";
+    /// Shortcuts of the computer itself: sent to one app alone they do nothing. On a Mac the same key is the one for the app's own.
+    public static string? NotForAnApp(Line l)
+    {
+        if (l.Verb != Verb.Press) return null;
+        var vk = l.Keys.Select(k => Keys.TryVk(k, out var v) ? v : (ushort)0).ToHashSet();
+        if (!vk.Contains(0x5B) && !vk.Contains(0x5C)) return null;
+        if (!Host.Mac) return "Windows-key shortcuts need Strike, the mode with the real keyboard";
+        return vk.Contains(0x09) || vk.Contains(0x20) ? "cmd+tab and cmd+space belong to macOS and need Strike, the mode with the real keyboard" : null;
+    }
+
     JsonObject Background(WireCommand c, Line l, List<InputEvent> events)
     {
         if (l.Verb is Verb.Hold or Verb.Release)
         {
-            // Ctrl for picking several list items works here too; every other key needs the real keyboard.
-            if (l.Keys is not ["ctrl" or "control"]) throw new LineException(Bad + "only ctrl can be held in Shadow (to pick several list items); other keys need Strike, the mode with the real keyboard");
+            // Ctrl (on a Mac Command) for picking several list items works here too; every other key needs the real keyboard.
+            if (l.Keys is not ["ctrl" or "control"] && !(Host.Mac && l.Keys is ["cmd" or "command"])) throw new LineException(Bad + $"only {Pick} can be held in Shadow (to pick several list items); other keys need Strike, the mode with the real keyboard");
             _ctrl = l.Verb == Verb.Hold;
             return Via("noop");
         }
@@ -542,9 +553,9 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         var (pid, top) = KeyTarget();
         var front = InFront(pid);
         GuardSecure(c, l, () => front ? uia.FocusIsSecure() : SecureIn(top));
+        if ((front || Host.Mac) && NotForAnApp(l) is { } no) throw new LineException(no);
         if (front)
         {
-            if (l.Verb == Verb.Press && l.Keys.Any(k => Keys.TryVk(k, out var v) && v is 0x5B or 0x5C)) throw new LineException("Windows-key shortcuts need Strike, the mode with the real keyboard");
             if (PressesFocus(l)) GuardPress(c, uia.Focused);
             else if (TypesPress(l)) GuardPress(c, Button);
             var at = KeysGoTo(l, () => Soon(uia.Focused, 250));
@@ -596,10 +607,10 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         if (Presses(l)) GuardPress(c, () => uia.At(x, y));
         if (_ctrl)
         {
-            if (l is not { Verb: Verb.Click, Button: MouseButton.Left, Count: 1 }) throw new LineException(Bad + "with ctrl held only list items can be clicked in Background");
+            if (l is not { Verb: Verb.Click, Button: MouseButton.Left, Count: 1 }) throw new LineException(Bad + $"with {Pick} held only list items can be clicked in Background");
             var item = uia.At(x, y);
             for (var up = 0; item is not null && up < 4 && !item.Can.HasFlag(Can.Select); up++) item = uia.Parent(item);
-            if (item is null || Uia.SwitchSelected(item) is null) throw new LineException(Bad + "that is not a list item that can be picked with ctrl in Shadow; that needs Strike, the mode with the real mouse");
+            if (item is null || Uia.SwitchSelected(item) is null) throw new LineException(Bad + $"that is not a list item that can be picked with {Pick} in Shadow; that needs Strike, the mode with the real mouse");
             return Changed(Via("ax-press"), item);
         }
         if (l is { Verb: Verb.Click, Button: MouseButton.Left, Count: 1 } && Click(x, y, pid) is { } via) return Went(via, l, _field);

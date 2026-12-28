@@ -56,7 +56,7 @@ static class Gallery
 
         foreach (var look in (string[])["Light", "Dark"])
         {
-            Theme.Apply(look);
+            Skin.Apply(look);
             void Save(Visual v, double w, double h, string name, double scale = Large)
             {
                 var b = new RenderTargetBitmap((int)(w * scale), (int)(h * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);

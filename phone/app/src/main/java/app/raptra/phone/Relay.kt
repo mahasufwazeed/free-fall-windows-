@@ -3,7 +3,7 @@ package app.raptra.phone
 import java.io.DataInputStream
 import java.io.IOException
 import java.io.OutputStream
-import java.net.InetSocketAddress
+import java.net.InetAddress
 import java.net.Socket
 import java.net.URLDecoder
 import javax.net.ssl.SSLException
@@ -91,11 +91,9 @@ class Relay(val address: RelayAddress, private val topic: String, private val go
     }
 
     private fun line() {
-        val plain = Socket()
+        val plain = reach(InetAddress.getAllByName(address.host).toList(), address.port, 15_000) { wire = it; if (over) close(it) }
         socket = plain
         wire = plain
-        plain.tcpNoDelay = true
-        plain.connect(InetSocketAddress(address.host, address.port), 15_000)
         plain.soTimeout = 30_000
         val s = if (!address.tls) plain else ((SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(plain, address.host, address.port, true) as SSLSocket).apply {
             // Without this Java checks the certificate, but not whether it is this relay's.

@@ -59,7 +59,7 @@ public partial class App : Application
         Gamma.Repair();
         AppDomain.CurrentDomain.ProcessExit += (_, _) => Gamma.Restore();
         _app = new AppState();
-        Theme.Apply(_app.S.Theme);
+        Skin.Apply(_app.S.Theme);
         var overlay = new Overlay(_app);
         _tray = new Tray(_app);
         _deck = new Deck(_app);
