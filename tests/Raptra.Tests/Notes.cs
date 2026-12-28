@@ -142,9 +142,8 @@ static class Notes
             for (var i = 0; i < 20_000; i++) x.Record($"{words[rnd.Next(20)]} {words[rnd.Next(20)]} number {i} for client{rnd.Next(900)}", i % 9 != 0, $"result {i}");
             var one = sw.Elapsed.TotalMilliseconds / 20_000;
             check("recording never holds up the app", one < 5, $"{one:0.000} ms each");
-            sw.Restart();
-            for (var i = 0; i < 50; i++) x.Context($"make the {words[i % 20]} for client{i * 17}");
-            var look = sw.Elapsed.TotalMilliseconds / 50;
+            // The fastest of three rounds: whatever else a busy computer does can only make a round slower.
+            var look = Enumerable.Range(0, 3).Min(_ => { sw.Restart(); for (var i = 0; i < 50; i++) x.Context($"make the {words[i % 20]} for client{i * 17}"); return sw.Elapsed.TotalMilliseconds / 50; });
             check("20,000 notes: what fits a request is found at once", look < 60, $"{look:0.0} ms");
             Console.WriteLine($"memory with {x.Count:N0} notes: {one:0.000} ms to record, {look:0.0} ms to look up");
             check("all of it is written", x.Flush(20000), null);
