@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using Raptra.Agent;
@@ -58,7 +59,7 @@ public sealed partial class SettingsWindow : Hull
         _scroll = new ScrollViewer { Content = _page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         Body = new DockPanel { Children = { side, _scroll } };
         Closed += (_, _) => _open = null;
-        Theme.Changed += () => { if (IsVisible) Fill(); };
+        Skin.Changed += () => { if (IsVisible) Fill(); };
         _nav.SelectedIndex = 0;
     }
 
@@ -84,7 +85,7 @@ public sealed partial class SettingsWindow : Hull
             case "About": About(); break;
             default: General(); break;
         }
-        _scroll.ScrollToTop();
+        _scroll.ScrollToHome();
     }
 
     // Rows
@@ -124,7 +125,7 @@ public sealed partial class SettingsWindow : Hull
         {
             control.VerticalAlignment = VerticalAlignment.Center;
             control.Margin = new(20, 0, 0, 0);
-            if (AutomationProperties.GetName(control).Length == 0) AutomationProperties.SetName(control, title);
+            if (string.IsNullOrEmpty(AutomationProperties.GetName(control))) AutomationProperties.SetName(control, title);
             DockPanel.SetDock(control, Dock.Right);
             d.Children.Add(control);
         }
@@ -180,7 +181,7 @@ public sealed partial class SettingsWindow : Hull
         Add(b, Row("Stance", _app.ModeNote, Tray(Segments(((Mode[])[Mode.DryRun, Mode.Background, Mode.Drive, Mode.Guide]).Select(m => (m.Title(), S.Mode == m, (Action)(() => { _app.SetMode(m); Fill(); }))), 330))));
         Add(b, Row("Speed", "Careful sends sharper screenshots. Fast sends smaller ones and answers sooner.", Ui.Row(Ui.Text("Careful", "Tiny", new(0, 5, 8, 0)), Named(Slide(S.Speed, 0, 1, 0.5, v => { S.Speed = v; _app.Save(session: true); }), "Speed"), Ui.Text("Fast", "Tiny", new(8, 5, 0, 0)))));
         Toggle(b, "Start with Windows", "Waits quietly by the clock until you need it.", Startup.On, Startup.Set);
-        Add(b, Row("Theme", null, Tray(Segments(((string[])["System", "Light", "Dark"]).Select(t => (t, S.Theme == t, (Action)(() => { S.Theme = t; _app.Save(); Theme.Apply(t); }))), 220))));
+        Add(b, Row("Theme", null, Tray(Segments(((string[])["System", "Light", "Dark"]).Select(t => (t, S.Theme == t, (Action)(() => { S.Theme = t; _app.Save(); Skin.Apply(t); }))), 220))));
         Add(b, Row("Longest task", "A task with several parts is planned, done part by part, and checked. After this time it stops and waits for you.", Combo([("10 minutes", "10"), ("20 minutes", "20"), ("40 minutes", "40"), ("90 minutes", "90")], S.TaskMinutes.ToString(), x => { S.TaskMinutes = int.Parse(x); _app.Save(brain: true); }, 150)));
         var d = Section("Companion");
         Toggle(d, "Show the companion", "The raptor on your screen. The colour of its eyes says what Raptra does, its beak shows where.", S.ShowCompanion, v => { S.ShowCompanion = v; _app.Save(); });
@@ -372,25 +373,17 @@ public sealed partial class SettingsWindow : Hull
         b.MinWidth = 150;
         var rec = false;
         b.Click += (_, _) => { rec = true; b.Content = "Press the keys…"; b.Focus(); };
-        b.LostKeyboardFocus += (_, _) => { if (rec) { rec = false; Fill(); } };
-        b.PreviewKeyDown += (_, e) =>
+        Feel.Keys(b, () => rec, keys =>
         {
-            if (!rec) return;
-            e.Handled = true;
-            var k = e.Key == Key.System ? e.SystemKey : e.Key;
-            if (k == Key.Escape) { rec = false; Fill(); return; }
-            if (k is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
-            var m = Keyboard.Modifiers;
-            var fkey = k is >= Key.F1 and <= Key.F24;
-            var name = k == Key.Space ? "Space" : k is >= Key.A and <= Key.Z || fkey ? k.ToString() : k is >= Key.D0 and <= Key.D9 ? k.ToString()[1..] : null;
-            var keys = string.Join("+", ((string?[])[m.HasFlag(ModifierKeys.Control) ? "Ctrl" : null, m.HasFlag(ModifierKeys.Alt) ? "Alt" : null, m.HasFlag(ModifierKeys.Shift) ? "Shift" : null, name]).Where(x => x is not null));
-            if (name is null || (!fkey && (m & (ModifierKeys.Control | ModifierKeys.Alt)) == 0)) { b.Content = "Add Ctrl or Alt…"; return; }
+            if (keys == "") return;
+            if (keys == "Esc") { rec = false; Fill(); return; }
+            if (keys is null) { b.Content = Host.Here("Add Ctrl or Alt…"); return; }
             if (keys != now && ((string[])[S.TalkKeys, S.OpenKeys, S.StopKeys]).Contains(keys)) { b.Content = "Already in use…"; return; }
             rec = false;
             set(keys);
             _app.Save();
             Fill();
-        };
+        });
         var row = Ui.Row(b);
         if (clearable && now.Length > 0) row.Children.Add(Ui.Button("\uE711", () => { set(""); _app.Save(); Fill(); }, "IconButton"));
         return Row(title, UI.Tray.Taken.Contains(now) ? "Another program is using these keys. Pick others." : null, Named(row, title));
@@ -490,11 +483,11 @@ public sealed partial class SettingsWindow : Hull
         Button copy = null!;
         copy = Ui.Button("Copy a report", () => Deck.Copied(copy, _app.Report()));
         Add(a, Row("Something wrong?", "Copies versions, your choices and the log. Keys and typed text are removed.", copy));
-        Add(a, Row("Log and data", Paths.Data, Ui.Button("Open the folder", () => System.Diagnostics.Process.Start("explorer.exe", $"\"{Paths.Data}\""))));
+        Add(a, Row("Log and data", Paths.Data, Ui.Button("Open the folder", () => Opener.Shell(Paths.Data))));
         var c = Section("Credits");
         Add(c, Row("Open source inside", "The brain that plans the steps is Freefall, an open-source project under the MIT License, copyright the Freefall contributors. Raptra is not made or endorsed by them.", Ui.Button("Project page", () => Opener.Shell("https://github.com/walidboulanouar/freefall"))));
     }
 }
 
 /// Equal columns, usable from code with a plain name.
-public sealed class UniformGrid2 : System.Windows.Controls.Primitives.UniformGrid;
+public sealed class UniformGrid2 : UniformGrid;

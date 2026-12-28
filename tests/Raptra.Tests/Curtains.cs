@@ -90,7 +90,7 @@ static class Curtains
             var app = new App { Bare = true };
             app.InitializeComponent();
             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            Raptra.UI.Theme.Apply("Light");
+            Raptra.UI.Skin.Apply("Light");
             using var fx = new FixtureApp(folder, "Raptra fixture", 120, 120);
             var uia = new Uia();
             var d = Displays.All()[0];

@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Raptra.Native;
 
-/// The functions of libraptra.dylib (native/*.swift), which speaks to macOS. Texts come back as JSON, made there and freed here.
+/// The functions of libraptra.dylib (Swift/*.swift), which speaks to macOS. Texts come back as JSON, made there and freed here.
 static unsafe partial class Lib
 {
     const string Name = "raptra";
@@ -140,4 +140,8 @@ static unsafe partial class Lib
     [LibraryImport(Name, EntryPoint = "raptra_watch")] public static partial void Watch(delegate* unmanaged<int, void> seen);
     /// Of one of Raptra's own windows: 0 a normal one, 1 floats above others, 2 above everything and clicks go through it, 3 covers the display.
     [LibraryImport(Name, EntryPoint = "raptra_own")] public static partial uint Own(nint window, int kind);
+    /// The mark on the event that is handled right now: the agent marks its own.
+    [LibraryImport(Name, EntryPoint = "raptra_event_tag")] public static partial long EventTag();
+    /// No icon in the Dock while no window is open (0), or like any app (1).
+    [LibraryImport(Name, EntryPoint = "raptra_dock")] public static partial void Dock(int shown);
 }

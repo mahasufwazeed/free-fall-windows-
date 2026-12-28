@@ -66,7 +66,7 @@ static class Looks
         var glow = new Wings(app);
         foreach (var look in (string[])["Light", "Dark"])
         {
-            Theme.Apply(look);
+            Skin.Apply(look);
             void Shoot(Window w, string name, int wait = 250)
             {
                 (w.WindowStartupLocation, w.Left, w.Top, w.ShowActivated, w.ShowInTaskbar) = (WindowStartupLocation.Manual, -20000, 0, false, false);

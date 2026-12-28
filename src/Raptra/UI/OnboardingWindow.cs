@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Shapes;
 using System.Windows.Media;
 using Raptra.Agent;
 using Raptra.Core;
@@ -45,9 +46,9 @@ public sealed class OnboardingWindow : Hull
         side.SetResourceReference(Border.BorderBrushProperty, "Edge");
         DockPanel.SetDock(side, Dock.Left);
         Body = new DockPanel { Children = { side, right } };
-        Theme.Changed += _face.InvalidateVisual;
+        Skin.Changed += _face.InvalidateVisual;
         app.PropertyChanged += Changed;
-        Closed += (_, _) => { app.PropertyChanged -= Changed; Theme.Changed -= _face.InvalidateVisual; };
+        Closed += (_, _) => { app.PropertyChanged -= Changed; Skin.Changed -= _face.InvalidateVisual; };
         Go(0);
     }
 
@@ -67,9 +68,9 @@ public sealed class OnboardingWindow : Hull
         for (var i = 0; i < Way.Length; i++)
         {
             var (here, past) = (i == _step, i < _step);
-            var node = new System.Windows.Shapes.Path { Data = Geometry.Parse("M8 0 L16 8 L8 16 L0 8 Z"), Width = 16, Height = 16, StrokeThickness = 2, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 2, 16, 0) };
-            node.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, here || past ? "Mark" : "Ink3");
-            if (here || past) node.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Mark");
+            var node = new Path { Data = Geometry.Parse("M8 0 L16 8 L8 16 L0 8 Z"), Width = 16, Height = 16, StrokeThickness = 2, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 2, 16, 0) };
+            node.SetResourceReference(Shape.StrokeProperty, here || past ? "Mark" : "Ink3");
+            if (here || past) node.SetResourceReference(Shape.FillProperty, "Mark");
             node.Opacity = here ? 1 : past ? 0.55 : 0.6;
             var name = Ui.Text(Way[i].Name, "Strong");
             name.FontSize = 15;
@@ -122,7 +123,7 @@ public sealed class OnboardingWindow : Hull
             var b = new RadioButton { GroupName = "agent", IsChecked = S.Provider == name, Style = Ui.Style("Choice"), Margin = new(0, 0, 0, 7) };
             AutomationProperties.SetName(b, $"{name}. {p.Blurb}");
             b.Content = new DockPanel { Children = { chip, Ui.Column(Ui.Text(name, "Strong"), Ui.Text(p.Blurb, "Note")) } };
-            b.Checked += (_, _) => { S.Use(name); S.Save(); slot.Content = Extra(p); };
+            Feel.Chosen(b, () => { S.Use(name); S.Save(); slot.Content = Extra(p); });
             _body.Children.Add(b);
         }
         slot.Content = Extra(Providers.Named(S.Provider));

@@ -26,11 +26,11 @@ public sealed partial class SettingsWindow
             case PhoneHost.Pair.Showing:
                 var code = _iphone ? PairCode.ForWeb(p.Code!) : p.Code!;
                 Add(c, Row("For which phone?", null, Tray(Segments([("Android", !_iphone, () => { _iphone = false; Fill(); }), ("iPhone", _iphone, () => { _iphone = true; Fill(); })], 220))));
-                var qr = new Image { Source = Picture(Qr.Make(code)), Width = 208, Height = 208, Stretch = Stretch.Uniform, SnapsToDevicePixels = true };
-                RenderOptions.SetBitmapScalingMode(qr, BitmapScalingMode.NearestNeighbor);
+                var qr = new Image { Source = Picture(Qr.Make(code)), Width = 208, Height = 208, Stretch = Stretch.Uniform };
+                Feel.Sharp(qr);
                 AutomationProperties.SetName(qr, "Code for the phone");
                 var white = new Cut { Background = Brushes.White, Corner = 14, Padding = new(12), Child = qr, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 0, 22, 0) };
-                var copy = Ui.Button("Copy the code", () => { try { Clipboard.SetDataObject(code, true); } catch (System.Runtime.InteropServices.COMException) { } });
+                var copy = Ui.Button("Copy the code", () => { Feel.Copy(code); });
                 var stop = Ui.Button("Cancel", () => { p.StopPairing(); Fill(); }, "Ghost", new(6, 0, 0, 0));
                 var left = Ui.Text("", "Note", new(0, 0, 0, 12));
                 _left = () => left.Text = $"Good for {Math.Max(0, (int)p.PairLeft.TotalMinutes)}:{Math.Max(0, p.PairLeft.Seconds):00} more minutes, and for one phone.";
@@ -78,7 +78,7 @@ public sealed partial class SettingsWindow
         }
 
         var k = Section("Seal this PC");
-        void Lock(bool display, bool input) { if (_app.LockHere(display, input) is { } why) MessageBox.Show(this, why, "Raptra", MessageBoxButton.OK, MessageBoxImage.Information); }
+        void Lock(bool display, bool input) { if (_app.LockHere(display, input) is { } why) Feel.Tell(this, why); }
         Add(k, Row("Display, keyboard and mouse", "Both at the same time. The phone has the same button.", Ui.Button("Lock both", () => Lock(true, true), S.Phones.Count > 0 ? "Primary" : "ButtonBase")));
         Add(k, Row("Display", "Blurs it for whoever is at the PC. Your phone sees it clearly.", Ui.Button("Lock the display", () => Lock(true, false))));
         Add(k, Row("Keyboard and mouse", "They do nothing at the PC. Your phone works on.", Ui.Button("Lock keyboard and mouse", () => Lock(false, true))));
@@ -124,14 +124,12 @@ public sealed partial class SettingsWindow
     Func<bool>? _typing;
     string PhoneShown() { var p = _app.Phones; return $"{p.Pairing} {p.AskingDigits} {string.Join(",", S.Phones.Select(d => d.Id + p.Connected(d)))} {string.Join(",", p.Lines)}"; }
 
-    static BitmapSource Picture(bool[,] q)
+    static ImageSource Picture(bool[,] q)
     {
         int n = q.GetLength(0), w = n + 4; // the white frame around it is the rest of the quiet zone
         var px = new byte[w * w];
         Array.Fill(px, (byte)255);
         for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) if (q[y, x]) px[(y + 2) * w + x + 2] = 0;
-        var b = BitmapSource.Create(w, w, 96, 96, PixelFormats.Gray8, null, px, w);
-        b.Freeze();
-        return b;
+        return Feel.Squares(px, w);
     }
 }

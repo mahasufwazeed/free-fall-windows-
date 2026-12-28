@@ -45,7 +45,7 @@ public sealed class Tray : IDisposable
         _w.AddHook(Message);
         Send(0);
         app.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(AppState.StatusText) or nameof(AppState.Indicator)) Send(1); };
-        Theme.Changed += () => Send(1);
+        Skin.Changed += () => Send(1);
         _release = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(25) };
         _release.Tick += (_, _) => { if (!StillHeld()) { _release.Stop(); _app.TalkUp(); } };
         app.SettingsChanged += Shortcuts;
@@ -71,7 +71,7 @@ public sealed class Tray : IDisposable
     /// look there is a sign beside its beak, too.
     nint Icon()
     {
-        var dark = Theme.TaskbarDark;
+        var dark = Skin.TaskbarDark;
         var look = _app.Status != Status.Idle ? _app.Status : _app.Link == Link.Problem ? Status.Error : _app.LiveOn ? Status.Listening : Status.Idle;
         var name = $"{look} {dark}";
         if (_icons.TryGetValue(name, out var have)) return have;
@@ -108,7 +108,7 @@ public sealed class Tray : IDisposable
         else if (m == 0x0312) { Hotkey((int)w); done = true; }
         else if ((uint)m == _taskbarCreated) Send(0); // Explorer restarted
         else if ((uint)m == ShowMessage) _app.ShowDeck();
-        else if (m == 0x001A) Application.Current.Dispatcher.BeginInvoke(() => { if (_app.S.Theme == "System") Theme.Apply("System"); else Send(1); });
+        else if (m == 0x001A) Application.Current.Dispatcher.BeginInvoke(() => { if (_app.S.Theme == "System") Skin.Apply("System"); else Send(1); });
         return 0;
     }
     public nint Handle => _w.Handle;

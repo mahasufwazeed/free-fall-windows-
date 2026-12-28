@@ -2,6 +2,8 @@ using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Threading;
+using System.Windows.Input;
 using Raptra.Core;
 
 namespace Raptra.UI;
@@ -66,12 +68,7 @@ public sealed partial class SettingsWindow
     }
     static Person Same(Person p) => new() { Id = p.Id, Name = p.Name, Also = [.. p.Also], Phones = [.. p.Phones], Mails = [.. p.Mails], Note = p.Note };
 
-    void Import()
-    {
-        var d = new Microsoft.Win32.OpenFileDialog { Title = "Contacts to import", Filter = "Contacts (*.vcf, *.csv)|*.vcf;*.csv", CheckFileExists = true };
-        if (d.ShowDialog(this) != true) return;
-        Import(d.FileName);
-    }
+    void Import() => Feel.Read(this, "Contacts to import", "Contacts", ["vcf", "csv"], Import);
     internal void Import(string file)
     {
         try
@@ -87,13 +84,11 @@ public sealed partial class SettingsWindow
     }
     Button Export(bool some)
     {
-        var b = Ui.Button("Export", () =>
+        var b = Ui.Button("Export", () => Feel.Write(this, "Save the contacts", "Contacts", "contacts.vcf", file =>
         {
-            var d = new Microsoft.Win32.SaveFileDialog { Title = "Save the contacts", FileName = "contacts.vcf", Filter = "Contacts (*.vcf)|*.vcf" };
-            if (d.ShowDialog(this) != true) return;
-            try { File.WriteAllText(d.FileName, _app.Contacts.Card()); _peopleNote = $"Saved as {Path.GetFileName(d.FileName)}."; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _peopleNote = "The file could not be written there."; }
+            try { File.WriteAllText(file, _app.Contacts.Card()); _peopleNote = $"Saved as {System.IO.Path.GetFileName(file)}."; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _peopleNote = "The file could not be written there."; }
             Fill();
-        }, "Ghost", new(6, 0, 0, 0));
+        }), "Ghost", new(6, 0, 0, 0));
         b.IsEnabled = some;
         return b;
     }
@@ -121,7 +116,7 @@ public sealed partial class SettingsWindow
             _person = null;
             Fill();
         }
-        foreach (var b in (TextBox[])[who, also, tel, mail, note]) b.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Save(); };
+        foreach (var b in (TextBox[])[who, also, tel, mail, note]) b.KeyDown += (_, e) => { if (e.Key == Key.Enter) Save(); };
         s.Children.Add(wrong);
         var buttons = Ui.Row(Ui.Button("Save", Save, "Primary"), Ui.Button("Cancel", () => { _person = null; Fill(); }, "Ghost", new(6, 0, 0, 0)));
         buttons.Margin = new(0, 14, 0, 0);
@@ -133,6 +128,6 @@ public sealed partial class SettingsWindow
             buttons.Children.Add(gone);
         }
         s.Children.Add(buttons);
-        Dispatcher.BeginInvoke(() => who.Focus(), System.Windows.Threading.DispatcherPriority.Loaded);
+        Dispatcher.BeginInvoke(() => who.Focus(), DispatcherPriority.Loaded);
     }
 }

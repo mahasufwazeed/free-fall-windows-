@@ -146,19 +146,27 @@ public sealed partial class AppState : Observable, ISessionHost
     public void Start(IOverlay overlay)
     {
         _overlay = overlay;
-        try
-        {
-            Hooks = new Hooks();
-            Hooks.Input += OnInput;
-            Hooks.RealHand += () => On(() => Lock(false, false, "a hand at the PC, in a test"));
-        }
-        catch (InvalidOperationException e) { Log.Write(e.Message); }
+        WatchHands();
         ApplyTolerance();
         WatchLock();
         WatchPhones();
         _tick.Start();
         if (S.Onboarded) Connect();
         ListenAlong();
+    }
+
+    /// Watches the real mouse and keyboard. A Mac allows it only once the user has, so it can be asked again.
+    public bool WatchHands()
+    {
+        if (Hooks is not null) return true;
+        try
+        {
+            Hooks = new Hooks();
+            Hooks.Input += OnInput;
+            Hooks.RealHand += () => On(() => Lock(false, false, "a hand at the PC, in a test"));
+            return true;
+        }
+        catch (InvalidOperationException e) { Log.Write(e.Message); return false; }
     }
 
     void ApplyTolerance() => _arbiter.MovesToTakeOver = S.Tolerance switch { Tolerance.Relaxed => 8, Tolerance.Strict => 1, _ => 3 };

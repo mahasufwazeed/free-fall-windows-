@@ -136,6 +136,14 @@ public sealed unsafe class Capturer(Func<double> clock)
         return !r.Contains(x, y) ? (small, -1, -1) : (small, (int)((x - r.X) * k), (int)((y - r.Y) * k));
     }
 
+    /// What is on a display without Raptra's own windows, small, for the blur of the display lock.
+    public static byte[] Small(DisplayInfo d, int w, int h)
+    {
+        using var full = Grab(d.Id, d.Bounds);
+        using var small = full.Part(0, 0, full.W, full.H, w, h);
+        return new ReadOnlySpan<byte>(small.Bits, w * h * 4).ToArray();
+    }
+
     /// A PNG file for the user: the display the pointer is on.
     public static string Save(string folder)
     {

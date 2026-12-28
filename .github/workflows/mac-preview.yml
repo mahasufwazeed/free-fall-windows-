@@ -1,4 +1,4 @@
-# Builds and tries the Mac preview on one of GitHub's Macs. It publishes nothing.
+# Builds and tries the Mac preview on GitHub's Macs. It publishes nothing.
 name: Mac preview
 on:
   push:
@@ -10,7 +10,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   mac:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [macos-15, macos-15-intel] # an Apple chip and an Intel one
+    runs-on: ${{ matrix.on }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -25,10 +29,13 @@ jobs:
           cp out/mac/libraptra.dylib out/tests/
       - name: Hands and eyes
         run: perl -e 'alarm 240; exec @ARGV' out/tests/Raptra.Mac.Tests native out/seen
+      - name: The windows
+        if: always()
+        run: perl -e 'alarm 200; exec @ARGV' out/tests/Raptra.Mac.Tests looks out/seen/windows; rm -rf out/seen/windows/data
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: seen
+          name: seen-${{ matrix.on }}
           path: |
             out/seen
             out/mac/*.txt

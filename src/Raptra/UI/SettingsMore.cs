@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Raptra.Agent;
 using Raptra.Core;
@@ -61,7 +62,7 @@ public sealed partial class SettingsWindow
             Fill();
         }
         add.Click += (_, _) => Tell();
-        fact.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Tell(); };
+        fact.KeyDown += (_, e) => { if (e.Key == Key.Enter) Tell(); };
         if (S.MemoryOn) f.Children.Add(Ui.Column(new DockPanel { Children = { add, fact } }, note));
         var facts = _app.Memory.Facts;
         foreach (var x in facts.Take(100)) Add(f, Kept(x, f));
@@ -118,7 +119,7 @@ public sealed partial class SettingsWindow
                 void Keep() { if (box.Text.Trim().Length == 0) return; if (!_app.Memory.Change(n.Id, box.Text)) { wrong.Text = "Passwords, codes and keys are not kept."; return; } _app.MemorySwitched(); Fill(); }
                 var save = Ui.Button("Save", Keep, "Primary", new(6, 0, 0, 0));
                 DockPanel.SetDock(save, Dock.Right);
-                box.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Keep(); else if (e.Key == System.Windows.Input.Key.Escape) { e.Handled = true; Fill(); } };
+                box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Keep(); else if (e.Key == Key.Escape) { e.Handled = true; Fill(); } };
                 from.Children.RemoveAt(i);
                 from.Children.Insert(i, Ui.Column(new DockPanel { Children = { save, box } }, wrong));
                 box.Focus();

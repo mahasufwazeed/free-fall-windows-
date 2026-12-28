@@ -10,6 +10,7 @@ public struct RECT
     public int Left, Top, Right, Bottom;
     public readonly int Width => Right - Left;
     public readonly int Height => Bottom - Top;
+    public readonly RectD ToRectD() => new(Left, Top, Width, Height);
 }
 
 /// Which window is where, and which is in front. A window goes by the number macOS gives it.
@@ -74,7 +75,7 @@ public static class Displays
         if (_now is { All: { Count: > 0 } known } n && Environment.TickCount64 - n.At < 1000) return known;
         var o = new List<DisplayInfo>();
         foreach (var d in Lib.Displays()?.EnumerateArray() ?? default)
-            o.Add(new((uint)d.GetProperty("id").GetInt64(), 0, Rect(d.GetProperty("bounds")), Rect(d.GetProperty("work")), d.GetProperty("scale").GetDouble(), d.GetProperty("name").GetString() ?? "", d.GetProperty("primary").GetBoolean()));
+            o.Add(new((uint)d.GetProperty("id").GetInt64(), 0, Rect(d.GetProperty("bounds")), Rect(d.GetProperty("work")), 1, d.GetProperty("name").GetString() ?? "", d.GetProperty("primary").GetBoolean()));
         if (o.Count == 0) throw new CaptureException("macOS names no display");
         _now = (Environment.TickCount64, o);
         return o;

@@ -8,5 +8,9 @@
     <DefineConstants>$(DefineConstants);MAC</DefineConstants>
     <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
-  <ItemGroup><ProjectReference Include="..\..\src\Raptra.Mac\Raptra.Mac.csproj" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Raptra.Mac\Raptra.Mac.csproj" />
+    <ProjectReference Include="..\..\src\Raptra.Mac.Base\Raptra.Mac.Base.csproj" />
+    <PackageReference Include="Avalonia.Headless" Version="12.2.2" />
+  </ItemGroup>
 </Project>

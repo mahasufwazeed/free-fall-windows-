@@ -185,10 +185,19 @@ public typealias Moment = @convention(c) (Int32) -> Void
             w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         case 3:
             w.level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
+            w.ignoresMouseEvents = true
             w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
             if let s = w.screen { w.setFrame(s.frame, display: true) }
         default: break
         }
         return UInt32(max(0, w.windowNumber))
     }
+}
+
+@_cdecl("raptra_event_tag") public func raptraEventTag() -> Int64 {
+    onMain { NSApp?.currentEvent?.cgEvent?.getIntegerValueField(.eventSourceUserData) ?? 0 }
+}
+
+@_cdecl("raptra_dock") public func raptraDock(_ shown: Int32) {
+    onMain { _ = NSApp?.setActivationPolicy(shown == 1 ? .regular : .accessory) }
 }

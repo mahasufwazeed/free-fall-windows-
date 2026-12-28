@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Raptra for macOS, a preview. What Raptra thinks is the same code as on Windows (Core and Agent); only the hands, the
-       eyes and the windows are made for the Mac. -->
+  <!-- Raptra for macOS, a preview: the windows. Most of them are the very same files as on Windows; UI/Wpf.cs gives them the few
+       words of WPF that Avalonia says in another way. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
@@ -16,18 +16,29 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <DebugType>embedded</DebugType>
     <PathMap>$(MSBuildProjectDirectory)=Raptra</PathMap>
-    <NoWarn>$(NoWarn);CA1416;SYSLIB1054</NoWarn>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.2.2" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <ProjectReference Include="..\Raptra.Mac.Base\Raptra.Mac.Base.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="..\Raptra\Core\**\*.cs" LinkBase="Core" Exclude="..\Raptra\Core\Heritage.cs" />
-    <Compile Include="..\Raptra\Agent\**\*.cs" LinkBase="Agent" />
-    <Compile Include="..\Raptra\Native\Controls.cs;..\Raptra\Native\Places.cs;..\Raptra\Native\PhoneHost.cs;..\Raptra\Native\Relay.cs;..\Raptra\Native\VoiceLine.cs;..\Raptra\Native\LiveView.cs" LinkBase="Native" />
-    <EmbeddedResource Include="..\..\phone\app\src\main\assets\tongues.txt" LogicalName="tongues.txt" />
+    <Using Remove="System.IO" />
+    <Using Include="Avalonia" />
+    <Using Include="Avalonia.Automation" />
+    <Using Include="Avalonia.Controls" />
+    <Using Include="Avalonia.Controls.Primitives" />
+    <Using Include="Avalonia.Controls.Shapes" />
+    <Using Include="Avalonia.Input" />
+    <Using Include="Avalonia.Interactivity" />
+    <Using Include="Avalonia.Layout" />
+    <Using Include="Avalonia.Media" />
+    <Using Include="Avalonia.Threading" />
+    <Compile Include="..\Raptra\UI\Marks.cs;..\Raptra\UI\Palette.cs;..\Raptra\UI\Wings.cs;..\Raptra\UI\Board.cs;..\Raptra\UI\Overlay.cs;..\Raptra\UI\HistoryWindow.cs;..\Raptra\UI\OnboardingWindow.cs;..\Raptra\UI\Settings*.cs;..\Raptra\UI\DeckBody.cs" LinkBase="UI" />
+    <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="Raptra.Mac.Tests" /></ItemGroup>
 </Project>

@@ -1,0 +1,162 @@
+<ui:Pane x:Class="Raptra.UI.Deck" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:Raptra.UI"
+        Title="Raptra" Width="812" SizeToContent="Height" WindowDecorations="None" TransparencyLevelHint="Transparent" Background="Transparent" CanResize="False" ShowInTaskbar="False" Topmost="True">
+  <ui:Pane.Resources>
+    <DataTemplate x:Key="StepRow"><ui:StepRow/></DataTemplate>
+  </ui:Pane.Resources>
+  <Grid Margin="26">
+    <ui:Cut Corner="28" Background="{DynamicResource Surface}" Effect="drop-shadow(0 0 26 #8C000000)"/>
+    <ui:Cut Corner="28" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}" Spark="{DynamicResource Mark}"/>
+    <DockPanel x:Name="Root">
+
+      <!-- Who and how it is -->
+      <Grid x:Name="Head" DockPanel.Dock="Top" Height="62" Margin="24,2,30,0" Background="Transparent">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <ui:RaptorMark x:Name="Face" Width="38" Height="38" Themed="True" Badge="False" Margin="0,2,14,0"/>
+          <ui:Wordmark Height="15" VerticalAlignment="Center"/>
+          <Border Width="1" Height="18" Background="{DynamicResource Edge}" Margin="18,0"/>
+          <Path x:Name="Dot" Data="M5 0 L10 5 L5 10 L0 5 Z" VerticalAlignment="Center" Margin="0,1,9,0"/>
+          <TextBlock Text="{Binding StatusText}" Theme="{StaticResource Body}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <Button Theme="{StaticResource IconButton}" Content="&#xE713;" ToolTip.Tip="Settings" AutomationProperties.Name="Settings" Click="OnSettings"/>
+          <Button Theme="{StaticResource IconButton}" Content="&#xE8BB;" FontSize="11" ToolTip.Tip="Close (Esc)" AutomationProperties.Name="Close the deck" Click="OnClose"/>
+        </StackPanel>
+      </Grid>
+
+      <!-- The command line -->
+      <StackPanel DockPanel.Dock="Top" Margin="24,0,24,0">
+        <Grid>
+          <ui:Cut x:Name="AskBox" Corner="16" Background="{DynamicResource Sunken}" BorderBrush="{DynamicResource Edge}"/>
+          <Border x:Name="AskLine" Width="4" HorizontalAlignment="Left" Margin="0,0,0,16" Background="{DynamicResource Mark}"/>
+          <Grid MinHeight="62"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Button x:Name="Mic" Theme="{StaticResource Mic}" Classes.on="{Binding Talking}" Width="42" Height="42" Margin="14,10,12,10" Padding="0" AutomationProperties.Name="Hold to talk" ToolTip.Tip="Hold to talk" VerticalAlignment="Top">
+                          </Button>
+            <Grid Grid.Column="1" VerticalAlignment="Center" Margin="0,8">
+              <TextBlock x:Name="Hint" Text="What should Raptra do?" Foreground="{DynamicResource Ink3}" FontSize="18" IsHitTestVisible="False" Margin="3,0,0,0" VerticalAlignment="Center"/>
+              <ui:Field x:Name="Ask" Background="Transparent" FontSize="18" Padding="0" TextWrapping="Wrap" MaxHeight="130" MaxLength="4000" VerticalAlignment="Center" AutomationProperties.Name="Ask Raptra to do something" TextChanged="OnAskChanged" Classes="bare">
+              </ui:Field>
+            </Grid>
+            <Button x:Name="Send" Grid.Column="2" Theme="{StaticResource Primary}" Padding="0" Width="42" Height="42" ToolTip.Tip="Send (Enter)" AutomationProperties.Name="Send" Margin="10,10,14,10" VerticalAlignment="Bottom" Click="OnSend" Classes="away">
+              <Path Data="M0 0 L20 10 L0 20 L5 10 Z" Fill="{DynamicResource OnAccent}" Width="20" Height="20"/>
+            </Button>
+          </Grid>
+        </Grid>
+        <TextBlock x:Name="KeysNote" Theme="{StaticResource Note}" Margin="4,9,0,0"/>
+        <TextBlock Text="{Binding Caption}" Theme="{StaticResource Body}" Margin="4,8,0,0" IsVisible="{Binding Caption, Converter={StaticResource Show}}"/>
+      </StackPanel>
+
+      <!-- What is sent, and the other windows -->
+      <Border x:Name="Foot" DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Edge}" BorderThickness="0,1,0,0" Margin="0,14,0,0" Padding="28,6,16,8">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button Theme="{StaticResource Ghost}" Content="Workflows" Click="OnFlows"/>
+            <Button Theme="{StaticResource Ghost}" Content="History" Click="OnHistory"/>
+            <Button Theme="{StaticResource Ghost}" Content="Quit" Click="OnQuit"/>
+          </StackPanel>
+          <TextBlock Text="&#xE72E;" Theme="{StaticResource Glyph}" FontSize="12" Margin="4,0,9,0"/><TextBlock x:Name="Sending" Text="{Binding Indicator}" Theme="{StaticResource Note}" FontSize="12" LineHeight="16" VerticalAlignment="Center" Margin="0,0,14,0"/>
+        </DockPanel>
+      </Border>
+
+      <!-- How it works -->
+      <StackPanel x:Name="Rail" DockPanel.Dock="Left" Width="232" Margin="24,16,0,0">
+        <TextBlock Text="STANCE" Theme="{StaticResource Part}" AutomationProperties.Name="Stance" Margin="4,0,0,7"/>
+        <UniformGrid x:Name="Modes" Columns="2" Margin="0,0,-6,0"/>
+        <TextBlock Text="{Binding ModeNote}" Theme="{StaticResource Note}" Margin="4,3,0,0"/>
+        <Border Height="1" Background="{DynamicResource Edge}" Margin="4,13,0,12"/>
+        <DockPanel Margin="4,0,0,0">
+          <CheckBox x:Name="Live" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="8,2,0,0" AutomationProperties.Name="Live conversation" Click="OnLive"/>
+          <StackPanel><TextBlock Text="Live talk" Theme="{StaticResource Strong}"/><TextBlock x:Name="LiveNote" Theme="{StaticResource Note}"/></StackPanel>
+        </DockPanel>
+        <Border Height="1" Background="{DynamicResource Edge}" Margin="4,13,0,12"/>
+        <TextBlock Text="Seal this Mac" Theme="{StaticResource Strong}" Margin="4,0,0,0"/>
+        <TextBlock x:Name="LockNote" Theme="{StaticResource Note}" Margin="4,0,0,8" AutomationProperties.LiveSetting="Polite"/>
+        <Button x:Name="LockBoth" Click="OnLockBoth" Margin="0,0,0,6" AutomationProperties.Name="Lock display, keyboard and mouse" ToolTip.Tip="Blurs this display, and switches keyboard and mouse off">
+          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE72E;" Theme="{StaticResource Glyph}" FontSize="12" Margin="0,0,8,0"/><TextBlock Text="Lock both" FontWeight="SemiBold"/></StackPanel></Button>
+        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Button Content="Display" Padding="8,7" Click="OnLockDisplay" Margin="0,0,6,0" AutomationProperties.Name="Lock only the display" ToolTip.Tip="Blurs this display. The phone sees it clearly"/>
+          <Button Grid.Column="1" Content="Keys and mouse" Padding="12,7" Click="OnLockInput" AutomationProperties.Name="Lock only keyboard and mouse" ToolTip.Tip="Keyboard and mouse do nothing here. The phone works on"/></Grid>
+      </StackPanel>
+
+      <!-- What happens -->
+      <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" Margin="24,16,14,0" MaxHeight="560" Focusable="False">
+        <StackPanel>
+
+          <ui:Cut Theme="{StaticResource Card}" Margin="0,0,0,10" Spark="{DynamicResource Bad}" IsVisible="{Binding Problem, Converter={StaticResource Show}}">
+            <DockPanel><Button DockPanel.Dock="Right" Content="Retry" Click="OnRetry" Margin="12,0,0,0" VerticalAlignment="Top"/>
+              <TextBlock Text="{Binding Problem}" Theme="{StaticResource Note}" VerticalAlignment="Center"/></DockPanel>
+          </ui:Cut>
+
+          <ui:Cut Theme="{StaticResource Card}" Margin="0,0,0,10" Spark="{DynamicResource Wait}" IsVisible="{Binding NeedsConsent, Converter={StaticResource Show}}">
+            <StackPanel>
+              <TextBlock Text="What leaves this Mac, and to whom" Theme="{StaticResource Strong}"/>
+              <TextBlock x:Name="ConsentText" Theme="{StaticResource Note}" Margin="0,6,0,12"/>
+              <StackPanel Orientation="Horizontal"><Button Theme="{StaticResource Primary}" Content="I agree" Click="OnConsent"/><Button Theme="{StaticResource Ghost}" Content="Pick another model" Click="OnModels" Margin="8,0,0,0"/></StackPanel>
+            </StackPanel>
+          </ui:Cut>
+
+          <ui:Cut x:Name="AnswerCard" Theme="{StaticResource Card}" Margin="0,0,0,10" Spark="{DynamicResource Good}" IsVisible="{Binding Answer, Converter={StaticResource Show}}">
+            <StackPanel>
+              <ui:Field Text="{Binding Answer}" IsReadOnly="True" TextWrapping="Wrap" Background="Transparent" Classes="bare" MaxHeight="260" FontSize="15" AutomationProperties.Name="Answer"></ui:Field>
+              <StackPanel Orientation="Horizontal" Margin="0,12,0,0"><Button x:Name="CopyBtn" Content="Copy" Click="OnCopy"/><Button x:Name="InsertBtn" Content="Insert" Margin="8,0,0,0" ToolTip.Tip="Type the answer into the field you were in" Click="OnInsert"/><Button Theme="{StaticResource Ghost}" Content="Dismiss" Margin="8,0,0,0" Click="OnDismiss"/></StackPanel>
+            </StackPanel>
+          </ui:Cut>
+
+          <ui:Cut Theme="{StaticResource Card}" Margin="0,0,0,10" Spark="{DynamicResource Bad}" IsVisible="{Binding Trouble, Converter={StaticResource Show}}">
+            <StackPanel>
+              <TextBlock Text="That did not work" Theme="{StaticResource Strong}"/>
+              <TextBlock Text="{Binding Trouble}" Theme="{StaticResource Note}" Margin="0,4,0,10"/>
+              <StackPanel Orientation="Horizontal"><Button x:Name="ReportBtn" Content="Copy a report" ToolTip.Tip="Versions and the log, with keys and typed text removed" Click="OnReport"/><Button Theme="{StaticResource Ghost}" Content="Dismiss" Margin="8,0,0,0" Click="OnDismiss"/></StackPanel>
+            </StackPanel>
+          </ui:Cut>
+
+          <ui:Cut Theme="{StaticResource Card}" Margin="0,0,0,10" Spark="{DynamicResource Pulse}" IsVisible="{Binding HasTask, Converter={StaticResource Show}}">
+            <StackPanel>
+              <DockPanel Margin="0,0,0,9">
+                <Button x:Name="StopBtn" DockPanel.Dock="Right" Click="OnStop" ToolTip.Tip="Or press Esc twice" Margin="12,0,0,0" MinHeight="30" Padding="12,3" VerticalAlignment="Top">
+                  <StackPanel Orientation="Horizontal"><Rectangle Width="9" Height="9" Fill="{DynamicResource Bad}" Margin="0,0,8,0"/><TextBlock Text="Stop" FontWeight="SemiBold"/></StackPanel></Button>
+                <StackPanel>
+                  <StackPanel Orientation="Horizontal"><TextBlock Text="ON TARGET" Theme="{StaticResource Part}" Foreground="{DynamicResource AccentText}" AutomationProperties.Name="On target"/><TextBlock Text="{Binding Elapsed}" FontFamily="{StaticResource Mono}" Theme="{StaticResource Tiny}" VerticalAlignment="Center" Margin="10,0,0,0"/></StackPanel>
+                  <TextBlock Text="{Binding TaskTitle}" Theme="{StaticResource Strong}" FontSize="15" TextTrimming="CharacterEllipsis" MaxHeight="42" Margin="0,3,0,0"/>
+                </StackPanel>
+              </DockPanel>
+              <ItemsControl ItemsSource="{Binding Plan}" ItemTemplate="{StaticResource StepRow}" Focusable="False" AutomationProperties.Name="Plan"/>
+              <Border Height="1" Background="{DynamicResource Edge}" Margin="0,8,0,8" IsVisible="{Binding HasPlan, Converter={StaticResource Show}}"/>
+              <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource StepRow}" Focusable="False" AutomationProperties.Name="Steps"/>
+            </StackPanel>
+          </ui:Cut>
+
+          <ui:Cut x:Name="LeftCard" Theme="{StaticResource Card}" Margin="0,0,0,10" Spark="{DynamicResource Wait}" IsVisible="False">
+            <StackPanel>
+              <TextBlock Text="Left open" Theme="{StaticResource Strong}"/>
+              <TextBlock x:Name="LeftText" Theme="{StaticResource Note}" Margin="0,4,0,10"/>
+              <StackPanel Orientation="Horizontal"><Button x:Name="GoOnBtn" Theme="{StaticResource Primary}" Content="Continue" Click="OnGoOn"/><Button Theme="{StaticResource Ghost}" Content="Drop it" Margin="8,0,0,0" Click="OnDropLeft"/></StackPanel>
+            </StackPanel>
+          </ui:Cut>
+
+          <ui:Cut x:Name="MemoryCard" Theme="{StaticResource Card}" Margin="0,0,0,10" IsVisible="False">
+            <StackPanel>
+              <TextBlock Text="Shall Raptra remember?" Theme="{StaticResource Strong}"/>
+              <TextBlock Theme="{StaticResource Note}" Margin="0,4,0,10" Text="What you ask for, how it went and what you tell it. It is kept on this Mac. The part that fits a request goes along with it to your model."/>
+              <StackPanel Orientation="Horizontal"><Button Theme="{StaticResource Primary}" Content="Turn memory on" Click="OnMemoryYes"/><Button Theme="{StaticResource Ghost}" Content="Not now" Margin="8,0,0,0" Click="OnMemoryNo"/></StackPanel>
+            </StackPanel>
+          </ui:Cut>
+
+          <StackPanel x:Name="TryPanel" IsVisible="False" Margin="0,0,0,4">
+            <TextBlock Text="A FIRST STRIKE" Theme="{StaticResource Part}" AutomationProperties.Name="A first strike" Margin="4,0,0,7"/>
+            <StackPanel x:Name="TryList"/>
+          </StackPanel>
+
+          <StackPanel x:Name="FlowPanel" Margin="0,0,0,8" IsVisible="False">
+            <DockPanel Margin="4,0,0,5"><Button DockPanel.Dock="Right" Theme="{StaticResource LinkButton}" Content="Edit" AutomationProperties.Name="Edit workflows" Click="OnFlows"/><TextBlock Text="WORKFLOWS" Theme="{StaticResource Part}" AutomationProperties.Name="Workflows" VerticalAlignment="Center"/></DockPanel>
+            <WrapPanel x:Name="FlowList"/>
+          </StackPanel>
+
+          <StackPanel x:Name="RecentPanel">
+            <DockPanel Margin="4,0,0,3"><Button DockPanel.Dock="Right" Theme="{StaticResource LinkButton}" Content="See all" Click="OnHistory"/><TextBlock Text="EARLIER" Theme="{StaticResource Part}" AutomationProperties.Name="Earlier" VerticalAlignment="Center"/></DockPanel>
+            <ItemsControl x:Name="RecentList" Focusable="False"/>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+    </DockPanel>
+  </Grid>
+</ui:Pane>
