@@ -1,7 +1,5 @@
 # Raptra on an iPhone
 
-**Not ready yet.** This page describes what is being built and tested. The page for iPhones is not online, and Raptra does not offer it yet.
-
 Give the order on your iPhone or iPad, and Raptra strikes on your PC, in the same Wi-Fi or in any other network. It is a page that lives on your home screen like an app: nothing from the App Store, no account. [Back to the front page](../README.md)
 
 ## Link them once
@@ -41,3 +39,13 @@ What each of these does is the same as [on Android](phone.md).
 - **What you say** goes encrypted to your PC and is written down there, by the service you chose in Settings > Voice. If that is Google or OpenAI, it goes there from the PC.
 - **Everything else** goes encrypted through the same relays as [on Android](phone.md#how-they-find-each-other). They see that something is sent, how much, when and from which address, never what.
 - The secret of the link is kept by the browser in a form that not even this page can read out. **Cut the link** in its settings, or **Remove** in Settings > Phone on the PC, ends it.
+
+## As a real app, for people with a Mac
+
+The folder [`ios`](../ios) holds the same Raptra as an app of its own, with a scanner for the code and a place among your apps. It is not in the App Store: to put it on your iPhone you need a Mac with Xcode and an Apple account. The page above does the same without either.
+
+1. On a Mac with Xcode, open `ios/Raptra.xcodeproj`. Select the target **Raptra**, then **Signing & Capabilities**, and choose your own team. If Xcode asks for it, change the bundle identifier.
+2. Connect the iPhone, trust the Mac, choose the iPhone at the top and press **Run**. iOS asks once for its Developer Mode.
+3. On the PC or Mac: Settings > Phone > **Connect a phone** > **iPhone**. On the iPhone: **Scan the code**, tap **Link**, compare the four digits, and allow it.
+
+Needs iOS 16.4 or newer. The camera looks only for the code, and no picture is kept or sent. The microphone is used while you talk to Raptra. It has been tested on simulated iPhones only: the camera, the microphone and the loudspeaker of a real one have not been tried yet.

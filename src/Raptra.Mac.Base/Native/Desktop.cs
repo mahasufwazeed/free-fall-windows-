@@ -119,6 +119,8 @@ public static class WindowList
     /// The desktop, the Dock and the menu bar. And layers over the whole screen that only macOS draws into.
     public const string Shell = "shell", Veil = "veil";
     public static bool IsShell(string cls) => cls is Shell or Veil;
+    /// The layer of the menu bar (kCGMainMenuWindowLevel)
+    const int MenuBar = 24;
 
     public static (uint Pid, nint Hwnd) OwnerOf(nint h) => ((uint)Lib.WindowPid((uint)h), h);
 
@@ -135,7 +137,10 @@ public static class WindowList
             var (owner, r) = (w.Str("owner"), Displays.Rect(w.GetProperty("rect")));
             var cls = layer < 0 || owner is "Window Server" or "Dock" or "Wallpaper" or "WindowManager" ? (layer >= 0 && r is { W: > 600, H: > 400 } ? Veil : Shell)
                 : layer > 0 && owner is "Notification Center" or "Control Center" or "ControlCenter" or "Spotlight" && r is { W: > 600, H: > 600 } ? Veil : "";
-            o.Add(new((nint)id, pid, (nint)id, cls, r, w.GetProperty("shown").GetBoolean(), w.GetProperty("alpha").GetDouble() < 0.05 || Desktop.Through.ContainsKey(id), !w.GetProperty("shared").GetBoolean(), layer != 0, w.Str("title")));
+            // Where macOS draws the pointer itself (a Mac in a machine room, a shared screen) it is a window on top of everything,
+            // right where it points. No click ever reaches it, nor the other small signs of the window server: only its menu bar.
+            var sign = owner == "Window Server" && layer >= 0 && layer != MenuBar;
+            o.Add(new((nint)id, pid, (nint)id, cls, r, w.GetProperty("shown").GetBoolean(), sign || w.GetProperty("alpha").GetDouble() < 0.05 || Desktop.Through.ContainsKey(id), !w.GetProperty("shared").GetBoolean(), layer != 0, w.Str("title")));
         }
         _now = (Environment.TickCount64, o);
         return o;

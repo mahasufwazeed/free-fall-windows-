@@ -10,7 +10,7 @@ Raptra.Tests.Pictures.SetProcessDpiAwarenessContext(-4); // real pixels, as the 
 if (Environment.GetEnvironmentVariable("RAPTRA_VAULT") is null) Environment.SetEnvironmentVariable("RAPTRA_VAULT", "RaptraTest"); // never the user's own keys
 if (Environment.GetEnvironmentVariable("RAPTRA_DATA") is null) Environment.SetEnvironmentVariable("RAPTRA_DATA", Path.Combine(Path.GetTempPath(), "raptra-tests-" + Environment.ProcessId)); // nor their log, in any of these
 #if MAC
-if (args is ["native" or "looks" or "app", ..] or ["finger", _, _]) return Raptra.Mac.Tests.Start.Run(args);
+if (args is ["native" or "looks" or "app", ..]) return Raptra.Mac.Tests.Start.Run(args);
 Host.Mac = false; // these ask for the words of Windows
 #else
 if (args is ["fixture", ..]) return Raptra.Tests.Fixture.Run(args[1..]);
@@ -96,6 +96,7 @@ Check("cmd is for the app there, and is called Command", new[] { "press cmd+a", 
 Check("a Mac looks for its own file", Updates.Program.StartsWith("Raptra-Mac-") && Updates.Program.EndsWith(".zip"), Updates.Program);
 Host.Mac = false;
 Check("on Windows it belongs to the PC", Raptra.Agent.Executor.NotForAnApp(LineParser.Parse("press win+r")) is not null && Raptra.Agent.Executor.NotForAnApp(LineParser.Parse("press ctrl+a")) is null && Describe.Line("press win+r") == "Press Win+R");
+Check("text that did not arrive is noticed, and nothing else is taken for it", Raptra.Agent.Executor.Untouched("old", "old", "new words") && !Raptra.Agent.Executor.Untouched("old", "new words", "new words") && !Raptra.Agent.Executor.Untouched("new words", "new words", "new words") && !Raptra.Agent.Executor.Untouched("", "", "hello\n") && !Raptra.Agent.Executor.Untouched("old", null, "new") && !Raptra.Agent.Executor.Untouched("old", "old", " "), null);
 #if !MAC
 Check("shortcut text", Raptra.UI.Tray.Parse("Ctrl+Shift+Space") is { Mods: 6, Vk: 0x20 }, Raptra.UI.Tray.Parse("Ctrl+Shift+Space"));
 #endif

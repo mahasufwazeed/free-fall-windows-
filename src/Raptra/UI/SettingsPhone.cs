@@ -16,8 +16,6 @@ public sealed partial class SettingsWindow
     string _phoneShown = "";
     /// The code for an iPhone is a web address: its camera opens Raptra with it, and nothing has to be installed.
     bool _iphone;
-    /// Off until the page for iPhones is online: a code that leads nowhere helps nobody.
-    public static bool Iphones { get; set; }
 
     void PhonePage()
     {
@@ -27,7 +25,7 @@ public sealed partial class SettingsWindow
         {
             case PhoneHost.Pair.Showing:
                 var code = _iphone ? PairCode.ForWeb(p.Code!) : p.Code!;
-                if (Iphones) Add(c, Row("For which phone?", null, Tray(Segments([("Android", !_iphone, () => { _iphone = false; Fill(); }), ("iPhone", _iphone, () => { _iphone = true; Fill(); })], 220))));
+                Add(c, Row("For which phone?", null, Tray(Segments([("Android", !_iphone, () => { _iphone = false; Fill(); }), ("iPhone", _iphone, () => { _iphone = true; Fill(); })], 220))));
                 var qr = new Image { Source = Picture(Qr.Make(code)), Width = 208, Height = 208, Stretch = Stretch.Uniform };
                 Feel.Sharp(qr);
                 AutomationProperties.SetName(qr, "Code for the phone");
@@ -37,7 +35,7 @@ public sealed partial class SettingsWindow
                 var left = Ui.Text("", "Note", new(0, 0, 0, 12));
                 _left = () => left.Text = $"Good for {Math.Max(0, (int)p.PairLeft.TotalMinutes)}:{Math.Max(0, p.PairLeft.Seconds):00} more minutes, and for one phone.";
                 _left();
-                var words = Ui.Column(Ui.Text("Scan this with the phone", "Strong", new(0, 6, 0, 8)), Ui.Text(_iphone ? "1.  Point the camera of the iPhone at it, and open the page.\n2.  Tap Share (on newer iPhones inside •••), then “Add to Home Screen”.\n3.  Open Raptra there, tap “Link”, and allow it here." : "1.  Open Raptra on the phone.\n2.  Tap “Scan the code”.\n3.  Allow it here.", "Note", new(0, 0, 0, 10)), left, Ui.Row(copy, stop));
+                var words = Ui.Column(Ui.Text("Scan this with the phone", "Strong", new(0, 6, 0, 8)), Ui.Text(_iphone ? "1.  Point the camera of the iPhone at it, and open the page.\n2.  Tap Share (on newer iPhones inside •••), then “Add to Home Screen”.\n3.  Open Raptra there, tap “Link”, compare the four digits, and allow it here." : "1.  Open Raptra on the phone.\n2.  Tap “Scan the code”.\n3.  Allow it here.", "Note", new(0, 0, 0, 10)), left, Ui.Row(copy, stop));
                 DockPanel.SetDock(white, Dock.Left);
                 c.Children.Add(new DockPanel { Children = { white, words } });
                 break;
@@ -53,7 +51,7 @@ public sealed partial class SettingsWindow
                 var why = p.Pairing switch
                 {
                     PhoneHost.Pair.Late => "Nobody used the code in time. You can make a new one.", PhoneHost.Pair.Refused => "That phone was refused. The code is worth nothing any more.", PhoneHost.Pair.Joined => "Connected. You can put the phone in your pocket: it works from anywhere.",
-                    _ => "Say or type on the phone what this PC should do, at home or on the way. It needs the app Raptra for Android." + (Iphones ? " An iPhone needs nothing from the App Store." : ""),
+                    _ => "Say or type on the phone what this PC should do, at home or on the way. Android needs the app Raptra for Android. An iPhone needs nothing from the App Store.",
                 };
                 var add = Ui.Button(S.Phones.Count == 0 ? "Connect a phone" : "Add a phone", () => { p.StartPairing(S.PhoneRelay); Fill(); }, S.Phones.Count == 0 ? "Primary" : "ButtonBase");
                 Add(c, Row(S.Phones.Count == 0 ? "Your phone as a remote control" : "Another phone", why, add));
@@ -84,7 +82,11 @@ public sealed partial class SettingsWindow
         Add(k, Row("Display, keyboard and mouse", "Both at the same time. The phone has the same button.", Ui.Button("Lock both", () => Lock(true, true), S.Phones.Count > 0 ? "Primary" : "ButtonBase")));
         Add(k, Row("Display", "Blurs it for whoever is at the PC. Your phone sees it clearly.", Ui.Button("Lock the display", () => Lock(true, false))));
         Add(k, Row("Keyboard and mouse", "They do nothing at the PC. Your phone works on.", Ui.Button("Lock keyboard and mouse", () => Lock(false, true))));
+#if MAC
+        k.Children.Add(Ui.Text("To unlock: tap on the phone. Or here press Control+Command+Q to lock the Mac, then sign in again. The locks are off after restarting the Mac.", "Note", new(2, 8, 0, 0)));
+#else
         k.Children.Add(Ui.Text("To unlock: tap on the phone. Or here press Ctrl+Alt+Del, choose “Lock”, and sign in to Windows. Windows keeps this way open for you, whatever happens to Raptra or the phone. When the PC restarts, the locks are off.", "Note", new(2, 8, 0, 0)));
+#endif
 
         var w = Section("The link");
         if (_app.OnHotspot) Add(w, Row("This PC is on a phone's hotspot", "So it seems. When that phone leaves, this PC is offline, and nobody can reach it from afar. To use it on the way, leave it on a Wi-Fi that stays, or on a cable.", null));
@@ -94,7 +96,7 @@ public sealed partial class SettingsWindow
         var own = Named(new TextBox { Text = S.PhoneRelay, MaxLength = 300 }, "Own relay");
         var use = Ui.Button("Use", () => { }, "ButtonBase", new(6, 0, 0, 0));
         DockPanel.SetDock(use, Dock.Right);
-        var note = Ui.Text((S.Phones.Count > 0 ? "Empty: free public ones, without a guarantee. After a change the phones have to be connected again." : "Empty: free public ones, without a guarantee. For your own MQTT relay: host:8883, or user:password@host:8883.") + (Iphones ? " An iPhone reaches it only over secure web sockets, on port 8084, 8884 or 443." : ""), "Note", new(0, 6, 0, 0));
+        var note = Ui.Text((S.Phones.Count > 0 ? "Empty: free public ones, without a guarantee. After a change the phones have to be connected again." : "Empty: free public ones, without a guarantee. For your own MQTT relay: host:8883, or user:password@host:8883.") + " An iPhone reaches it only over secure web sockets, on port 8084, 8884 or 443.", "Note", new(0, 6, 0, 0));
         use.Click += (_, _) =>
         {
             var text = own.Text.Trim();

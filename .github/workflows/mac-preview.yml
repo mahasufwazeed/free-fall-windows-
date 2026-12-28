@@ -3,18 +3,18 @@ name: Mac preview
 on:
   push:
     branches: [next]
+  workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: mac-preview
-  cancel-in-progress: true
 jobs:
   mac:
     strategy:
       fail-fast: false
       matrix:
-        on: [macos-26, macos-15-intel] # an Apple chip and an Intel one
+        on: [macos-26, macos-15, macos-15-intel] # two with an Apple chip, one with Intel
     runs-on: ${{ matrix.on }}
+    concurrency: # a newer push waits for the machine and does not take it away from a test that runs
+      group: mac-${{ github.ref_name }}-${{ matrix.on }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -22,8 +22,10 @@ jobs:
         with:
           dotnet-version: 11.0.x
       - name: The native library
+        id: swift
         run: sw_vers; swiftc --version; sh tools/mac.sh out/mac
       - name: The tests
+        id: tests
         run: |
           dotnet build tests/Raptra.Mac.Tests -c Debug -o out/tests --nologo -v q
           cp out/mac/libraptra.dylib out/tests/
@@ -31,30 +33,35 @@ jobs:
       - name: Hands and eyes
         run: perl -e 'alarm 240; exec @ARGV' out/tests/Raptra.Mac.Tests native out/seen
       - name: The windows
-        if: always()
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
         run: perl -e 'alarm 200; exec @ARGV' out/tests/Raptra.Mac.Tests looks out/seen/windows; rm -rf out/seen/windows/data
       - name: What is the same as on Windows
-        if: always()
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
         run: |
+          mkdir -p out/seen
           for part in logic phone clock update live; do RAPTRA_PC=pretend perl -e 'alarm 150; exec @ARGV' out/tests/Raptra.Mac.Tests part $part > out/seen/part-$part.txt 2>&1 & done; wait
           cat out/seen/part-*.txt | grep "FAIL\|passed\|xception"; test $(cat out/seen/part-*.txt | grep -c ", 0 failed") = 5
       - name: The app, with its brain
-        if: always()
+        id: bundle
+        if: ${{ !cancelled() && steps.swift.outcome == 'success' }}
         run: sh tools/mac_app.sh out/mac
       - name: A first start
-        if: always()
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         run: |
           export RAPTRA_DATA=$PWD/out/data RAPTRA_VAULT=RaptraTest RAPTRA_PC=pretend
           out/mac/Raptra.app/Contents/MacOS/Raptra > out/seen/app.txt 2>&1 &
           sleep 12; screencapture -x out/seen/first-start.png; kill %1; sleep 2; cat out/seen/app.txt; tail -40 out/data/*.log
       - name: The app and a phone
-        if: always()
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         run: perl -e 'alarm 420; exec @ARGV' out/tests/Raptra.Mac.Tests app out/mac/Raptra.app out/seen/app
       - name: The packed app # unpacked again, as a person would
+        id: packed
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         run: |
           mkdir out/again && ditto -x -k out/mac/Raptra-Mac-*.zip out/again && codesign --verify --strict --deep out/again/Raptra.app
           diff -r out/again/Raptra.app out/mac/Raptra.app; shasum -a 256 out/mac/Raptra-Mac-*.zip
       - uses: actions/upload-artifact@v4
+        if: always() && steps.packed.outcome == 'success'
         with:
           name: app-${{ matrix.on }}
           path: out/mac/Raptra-Mac-*.zip
@@ -67,31 +74,74 @@ jobs:
             out/seen
             out/mac/*.txt
           if-no-files-found: ignore
-  iphone: # The web app in Safari on a simulated iPhone, linked to the PC's own code
+  iphone: # The app of ios/ and the page in Safari on a simulated iPhone, linked to the PC's own code
     strategy:
       fail-fast: false
       matrix:
-        include: [{ on: macos-26, ios: iOS-26 }, { on: macos-15-intel, ios: iOS-18 }]
+        include: [{ on: macos-26, ios: iOS-26 }, { on: macos-15, ios: iOS-18 }]
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 40
+    concurrency:
+      group: iphone-${{ github.ref_name }}-${{ matrix.on }}-${{ matrix.ios }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Switch an iPhone on # takes minutes, so it does that beside the rest
-        run: |
-          id=$(xcrun simctl list devices available -j | jq -r '[.devices|to_entries[]|select(.key|contains("${{ matrix.ios }}"))|.value[]|select(.name|test("^iPhone 1[67]$"))][-1].udid')
-          echo "IPHONE_ID=$id" >> $GITHUB_ENV; nohup xcrun simctl boot $id > /dev/null 2>&1 &
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 11.0.x
-      - name: The other side
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The other side # first: an iPhone that starts leaves a Mac little time for anything else
+        id: other
         run: |
-          sh tools/mac.sh out/mac & dotnet build tests/Raptra.Mac.Tests -c Debug -o out/tests --nologo -v q; wait
+          sh tools/mac.sh out/mac
+          dotnet build tests/Raptra.Mac.Tests -c Debug -o out/tests --nologo -v q
           cp out/mac/libraptra.dylib out/tests/; mkdir -p out/seen
-      - name: The iPhone
-        run: sudo safaridriver --enable; SHOTS=$PWD/out/seen RAPTRA_TESTS=$PWD/out/tests/Raptra.Mac.Tests node --test --test-reporter=spec web/tests/iphone.test.mjs
+      - name: The app for a real iPhone, not signed
+        run: |
+          xcodebuild -version
+          plutil -lint ios/Raptra/Info.plist ios/Raptra.xcodeproj/project.pbxproj
+          xcodebuild -quiet -project ios/Raptra.xcodeproj -scheme Raptra -configuration Release -destination 'generic/platform=iOS' -derivedDataPath out/ios-device CODE_SIGNING_ALLOWED=NO build
+      - name: Switch an iPhone on
+        id: phone
+        if: ${{ !cancelled() && steps.other.outcome == 'success' }}
+        run: |
+          id=$(xcrun simctl list devices available -j | jq -er '[.devices|to_entries[]|select(.key|contains("${{ matrix.ios }}"))|.value[]|select(.name|test("^iPhone 1[67]$"))][-1].udid')
+          echo "IPHONE_ID=$id" >> $GITHUB_ENV; xcrun simctl boot $id; xcrun simctl bootstatus $id -b
+          xcrun simctl spawn $id defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+      - name: With a finger and its keyboard, the app and the page in Safari
+        if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
+        run: SHOTS=$PWD/out/seen RAPTRA_TESTS=$PWD/out/tests/Raptra.Mac.Tests node tools/ios_test.mjs
+      - name: Inside the page in Safari
+        if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
+        run: sudo safaridriver --enable; SHOTS=$PWD/out/seen RAPTRA_TESTS=$PWD/out/tests/Raptra.Mac.Tests perl -e 'alarm 900; exec @ARGV' node --test --test-reporter=spec web/tests/iphone.test.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: seen-iphone-${{ matrix.on }}
+          name: seen-iphone-${{ matrix.on }}-${{ matrix.ios }}
           path: out/seen
           if-no-files-found: ignore
+
+  web-protocol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test web/tests/parts.test.mjs
+      - run: python3 tests/apple_packaging.py -v
+      - run: for f in web/js/*.js tools/ios_test.mjs; do node --check "$f"; done
+
+  companion-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.56.1
+      - run: npx --no-install playwright install --with-deps chromium webkit
+      - run: node --test web/tests/companion.test.mjs

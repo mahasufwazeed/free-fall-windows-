@@ -8,3 +8,7 @@ dist/
 RaptraSetup.exe
 /hear/
 /downloads/
+
+# Xcode local settings
+xcuserdata/
+*.xcuserstate

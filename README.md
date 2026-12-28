@@ -6,7 +6,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Tell your PC what you want. Raptra finds the spot on the screen and does it for you.</b><br>On Windows, and from your Android phone. Free and open source.</p>
+<p align="center"><b>Tell your PC what you want. Raptra finds the spot on the screen and does it for you.</b><br>On Windows, from your Android phone or iPhone, and as a preview on the Mac. Free and open source.</p>
 
 <p align="center">
   <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/mahasufwazeed/raptra?label=RELEASE&style=flat-square&labelColor=14181d&color=c8ff2e" alt="Latest release"></a>
@@ -31,6 +31,12 @@
 | **Size** | 230 MB, about 435 MB installed | 44 MB |
 | **Needs** | Windows 10 (version 2004) or 11, 64-bit | Android 8 or newer, and Raptra on your PC |
 | **Good to know** | Installs for you only, without administrator rights. The file is not signed: if Windows does not know the publisher, choose **More info**, then **Run anyway** | It is not from the Play Store, so Android asks whether your browser may install apps |
+
+| | iPhone and iPad | Mac (preview) |
+| --- | --- | --- |
+| **Get it** | Nothing to download. On the PC: Settings > Phone > **Connect a phone** > **iPhone**, then point the camera at the code | [**Raptra-Mac-Apple.zip**](../../releases/latest/download/Raptra-Mac-Apple.zip) for M1 or newer, [**Raptra-Mac-Intel.zip**](../../releases/latest/download/Raptra-Mac-Intel.zip) for older ones |
+| **Needs** | iOS 16.4 or newer, and Raptra on your PC | macOS 14 or newer |
+| **Good to know** | A page on your home screen, not an app from the App Store. It works while it is open. [More](docs/iphone.md) | Tested on GitHub's Macs and tried on one M4, and not registered with Apple: allow it once under *Privacy & Security*. [More](docs/mac.md) |
 
 <details>
 <summary><b>Check a download, update, remove</b></summary>
@@ -126,6 +132,8 @@ Switch it on once in Settings > Voice > **Hey Raptra**. A small model on your PC
 2. On the PC: Settings > Phone > **Connect a phone**.
 3. On the phone: **Scan the code**. When both show the same four digits, choose **Allow** on the PC.
 
+With an iPhone: choose **iPhone** in step 2, and [go on here](docs/iphone.md).
+
 It works in any network, and nothing has to be changed in your router. Phone and PC meet at a relay on the internet; everything is encrypted before it leaves either of them, and the relay never sees what is said or shown. [All about the phone](docs/phone.md)
 
 ## From your words to the strike
@@ -161,7 +169,7 @@ Settings, history, memory, contacts, workflows and the log stay in `%APPDATA%\Ra
 - Raptra cannot act in apps that run as administrator, or answer the permission prompt of Windows.
 - English is written down on your PC by a model of its own. For other languages Windows' own speech recognition is less accurate; Google or OpenAI understand more, if you let them.
 - When it is not sure what you said, it shows you the words or asks again. It never acts on a guess.
-- It is built and tested on Windows 11.
+- It is built and tested on Windows 11. The Mac version is a preview.
 
 ## The handbook
 
@@ -170,7 +178,9 @@ Settings, history, memory, contacts, workflows and the log stay in `%APPDATA%\Ra
 | [Orders](docs/orders.md) | What you can say, long tasks, memory, contacts, workflows, languages, stances, live |
 | [Hey Raptra](docs/hey-raptra.md) | Everything without a key, on the PC and on the phone |
 | [Raptra for Android](docs/phone.md) | Connecting, the live view, shortcuts, the seal, what the relay sees |
-| [Build it yourself](docs/build.md) | Both apps, the tests, the logo and the pictures of this page |
+| [Raptra on an iPhone](docs/iphone.md) | To the home screen, linking, what an iPhone does not allow |
+| [Raptra on a Mac](docs/mac.md) | The preview: the first start, what is different |
+| [Build it yourself](docs/build.md) | All apps, the tests, the logo and the pictures of this page |
 | [Contributing](CONTRIBUTING.md) and [Security](SECURITY.md) | How to help, and how to report a hole |
 
 ## Credits
@@ -179,4 +189,4 @@ Raptra is open source under the [MIT License](LICENSE). The part that plans the 
 
 The name is heard by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache License 2.0) with its small model for names. English is written down by NVIDIA's [Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) (CC BY 4.0), converted by the sherpa-onnx project. The installed app also brings Python and Microsoft's .NET; their licenses are in its `brain` and `runtime` folders. [All notices](phone/app/src/main/assets/hear/NOTICES.txt)
 
-Google, Gemini, OpenAI, Anthropic, Microsoft, Windows and Android are names of their owners. This project has nothing to do with them.
+Google, Gemini, OpenAI, Anthropic, Microsoft, Windows, Android, Apple, iPhone and Mac are names of their owners. This project has nothing to do with them.

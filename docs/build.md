@@ -17,7 +17,7 @@ The brain, [Freefall](https://github.com/walidboulanouar/freefall) 0.3.1, is not
 
 The Android app is in `phone`. It needs what `tools/hear.sh` puts there, the Android SDK and the Java of Android Studio: `gradlew :app:assembleRelease`, with `RAPTRA_PHONE_KEYS` set to a file with `store`, `password` and `alias` of your signing key.
 
-The parts for the iPhone and the Mac are not finished yet. The web app for the iPhone is in `web`: plain files, nothing to build. `node web/tests/serve.mjs 8123 pc` serves it on this PC, linked to a PC without a Raptra.
+The web app for the iPhone is in `web`: plain files, nothing to build. `node web/tests/serve.mjs 8123 pc` serves it on this PC, linked to a PC without a Raptra.
 
 The Mac app is in `src/Raptra.Mac` (windows) and `src/Raptra.Mac.Base` (hands, eyes and ears). It shares the rest with Windows. On a Mac with Xcode's command line tools and the .NET 11 SDK:
 
@@ -81,3 +81,15 @@ node tools/pictures/make.mjs shots assets    # all pictures, or name the ones yo
 ```
 
 The desktop on the phone is drawn, too: `node tools/pictures/make.mjs shots shots desktop`, and then `Raptra.Tests host <relays> shots/desktop.png`. Put the screens of the phone into `shots` as `phone-home.png`, `phone-live.png`, `phone-ask.png` and `phone-lock.png`.
+
+## The iPhone app
+
+`ios/Raptra.xcodeproj` packs the files of `web` into an app. [How to put it on your iPhone](iphone.md#as-a-real-app-for-people-with-a-mac).
+
+```sh
+xcodebuild -project ios/Raptra.xcodeproj -scheme Raptra -destination 'generic/platform=iOS Simulator' build
+# With a simulated iPhone switched on, and the test program of the Mac built as above:
+RAPTRA_TESTS="$PWD/out/tests/Raptra.Mac.Tests" IPHONE_ID="<udid>" node tools/ios_test.mjs
+```
+
+That test taps and types as a person does, in the app and in Safari: a wrong code, linking, the same digits on both sides, a question before something risky, sleep and a new start, and cutting the link. `web/tests/iphone.test.mjs` looks inside the page in Safari.

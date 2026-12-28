@@ -472,9 +472,24 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         var keys = KeysGoTo(l, () => Soon(uia.Focused, 250));
         var hit = l is { Verb: Verb.Click, Button: MouseButton.Left, Count: 1 } ? Soon(() => uia.At(events[0].X, events[0].Y)) : null;
         var on = hit is null ? null : Soon(() => uia.Stateful(hit));
+        var was = Before(l, keys);
         Poster.Drive(events, (x, y) => Allowed(Win32.WindowFromPoint(new POINT { X = (int)Math.Floor(x), Y = (int)Math.Floor(y) })), Allowed);
-        return Went(Changed(Via("hid-events"), on), l, keys ?? hit);
+        return Arrived(Went(Changed(Via("hid-events"), on), l, keys ?? hit), l, keys, was);
     }
+
+    /// macOS now and then swallows what is typed right behind a shortcut. So the field is read before and after, and a model
+    /// hears it when nothing changed. It is not typed again by itself: some apps never show others what is in their fields.
+    static string? Before(Line l, UiNode? at) => Host.Mac && l.Verb == Verb.Type && at is { IsField: true, Password: false } ? Soon(() => Uia.ValueOf(at)) : null;
+    static JsonObject Arrived(JsonObject o, Line l, UiNode? at, string? was)
+    {
+        if (was is null || at is null) return o;
+        for (var i = 0; i < 6; i++) { if (!Untouched(was, Soon(() => Uia.ValueOf(at)), l.Text)) return o; Thread.Sleep(60); }
+        Log.Write("typing: the field shows the same text as before");
+        o["keys"] = $"{Say(at)} still shows the same text as before. Look whether yours is there. If not, click the field and type it again";
+        return o;
+    }
+    /// Text with Enter in it may be sent and gone already, so that says nothing.
+    public static bool Untouched(string was, string? now, string text) => now == was && text.Trim().Length > 0 && !text.AsSpan().ContainsAny("\n\r\t") && !now.Contains(text.Trim());
 
     /// What Windows can say within a moment, or null: a slow app must not hold up the work.
     static T? Soon<T>(Func<T?> read, int ms = 400) where T : class
@@ -552,15 +567,22 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
 
         var (pid, top) = KeyTarget();
         var front = InFront(pid);
-        GuardSecure(c, l, () => front ? uia.FocusIsSecure() : SecureIn(top));
+        GuardSecure(c, l, () =>
+        {
+            var (secret, why) = front ? (uia.FocusIsSecure(), "the field with the keyboard") : SecureIn(top);
+            // Only kinds and names of apps, never what stands in a field.
+            if (secret) Log.Write($"password check: {why}. Typing into {Processes.Name(pid)}, window {top}{(front ? ", in front" : $", in front is {(WindowList.Front() is { } f ? $"{Processes.Name(f.Pid)} {f.Hwnd}" : "nothing")}")}; clicked: {_clicked?.Role ?? "nothing readable"}, field: {_field?.Role ?? "none"}");
+            return secret;
+        });
         if ((front || Host.Mac) && NotForAnApp(l) is { } no) throw new LineException(no);
         if (front)
         {
             if (PressesFocus(l)) GuardPress(c, uia.Focused);
             else if (TypesPress(l)) GuardPress(c, Button);
             var at = KeysGoTo(l, () => Soon(uia.Focused, 250));
+            var was = Before(l, at);
             Poster.Drive(events, (_, _) => false, h => h != 0 && WindowList.OwnerOf(h).Pid == pid);
-            return Went(Via("pid-events"), l, at);
+            return Arrived(Went(Via("pid-events"), l, at), l, at, was);
         }
         var to = KeysGoTo(l, () => _field ?? _clicked);
         if (l.Verb == Verb.Type && _field is { } f && !f.Password && f.Pid == pid && Uia.Append(f, l.Text)) return Went(Via("ax-value"), l, f);
@@ -582,13 +604,16 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
     }
     static bool InFront(uint pid) => WindowList.Front() is { } f && f.Pid == pid;
 
-    bool SecureIn(nint top)
+    (bool Secret, string Why) SecureIn(nint top)
     {
-        if (_field is { } f) return f.Password || Uia.IsPassword(f);
-        if (_clicked is { Password: true }) return true;
-        if (uia.Window(top) is not { } root) return true;
+        if (_field is { } f) return (f.Password || Uia.IsPassword(f), "the field that was clicked");
+        if (_clicked is { Password: true }) return (true, "what was clicked");
+        // An app that is busy for a moment is asked again. Without an answer it counts as a password.
+        var root = uia.Window(top);
+        for (var i = 0; root is null && i < 8 && Win32.IsWindow(top); i++) { Thread.Sleep(60); root = uia.Window(top); }
+        if (root is null) return (true, "its window could not be read");
         static bool Any(UiNode n) => n.Password ? n.Focused : n.Children.Any(Any);
-        return Any(root);
+        return (Any(root), "a password field in its window has the keyboard");
     }
 
     JsonObject BackgroundPointer(WireCommand c, Line l, List<InputEvent> events)

@@ -1,8 +1,6 @@
 # Raptra on a Mac
 
-**Not ready yet.** There is no download for the Mac. You can [build it yourself](build.md) and try it.
-
-**This is a preview.** It is built and tested on the Macs that GitHub rents out, not yet on anybody's own. Please [say what does not work](../../../issues). [Back to the front page](../README.md)
+**This is a preview.** It is built and tested on the Macs that GitHub rents out, and one person has tried it on their own, with an M4. Please [say what does not work](../../../issues). [Back to the front page](../README.md)
 
 The same deck, the same stances, the same questions before anything risky, and the same link to an [Android phone](phone.md) or an [iPhone](iphone.md).
 
@@ -30,3 +28,15 @@ The same deck, the same stances, the same questions before anything risky, and t
 - It cannot act in the password windows of macOS.
 - With an Indian, Chinese or Japanese input method in front, letters that Raptra types can go through that method. Switch to a Latin keyboard for long texts.
 - Needs macOS 14 or newer.
+
+## Personal development build
+
+On a Mac with Xcode Command Line Tools, Python 3.11+ and the .NET 11 SDK:
+
+```sh
+sh tools/mac.sh out/mac
+sh tools/mac_app.sh out/mac
+open out/mac/Raptra.app
+```
+
+The same build produces a ZIP for the current CPU. The preview is ad-hoc signed, not notarized by Apple. Do not grant Accessibility or Screen Recording to a build you have not verified. On GitHub Actions, check the run conclusion and test logs before using the artifacts. The Mac build is separate from the existing Windows release; it does not publish or overwrite that release. Real hardware permissions, microphone and AI provider connectivity must be tested personally.

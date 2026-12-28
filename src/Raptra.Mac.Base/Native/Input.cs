@@ -47,10 +47,16 @@ public sealed class InputPoster
     ulong _flags;
     (MouseButton Button, double X, double Y, long At, int Count) _last;
 
+    /// When Raptra itself let go of such a key the last time.
+    long _letGo = long.MinValue / 2;
+
     void ModifierGuard()
     {
         var mine = Held.Keys.Select(k => Keys.TryVk(k, out var v) ? v : (ushort)0).ToHashSet();
-        if (Keys.ModifierVks.Any(v => !mine.Contains(v) && Desktop.GetAsyncKeyState(v) < 0))
+        bool Down() => Keys.ModifierVks.Any(v => !mine.Contains(v) && Desktop.GetAsyncKeyState(v) < 0);
+        // macOS takes keys in one after the other, so right behind a shortcut Raptra's own Command still counts as held.
+        while (Environment.TickCount64 - _letGo < 800 && !Cancelled() && Down()) Thread.Sleep(3);
+        if (Down())
             throw new LineException("release Shift, Control, Option and Command before Raptra types");
     }
 
@@ -94,19 +100,25 @@ public sealed class InputPoster
 
     static unsafe void Type(string text, int pid, ulong flags)
     {
-        foreach (var r in text.Replace("\r\n", "\n").EnumerateRunes())
+        foreach (var s in TextElements(text))
         {
             // Return and Tab are keys: as letters they do nothing in many apps.
-            if (r.Value is '\n' or '\r' or '\t')
+            if (s is "\n" or "\r" or "\t")
             {
-                var code = (ushort)(r.Value == '\t' ? 0x30 : 0x24);
+                var code = (ushort)(s == "\t" ? 0x30 : 0x24);
                 Send(Lib.Key(code, 1, flags, pid, Arbiter.EventTag));
                 Send(Lib.Key(code, 0, flags, pid, Arbiter.EventTag));
                 continue;
             }
-            var s = r.ToString();
+            // Keep graphemes (for instance Tamil vowel signs) together in a single Unicode event.
             fixed (char* p = s) Send(Lib.Text(p, s.Length, pid, Arbiter.EventTag));
         }
+    }
+
+    static IEnumerable<string> TextElements(string text)
+    {
+        var it = System.Globalization.StringInfo.GetTextElementEnumerator(text.Replace("\r\n", "\n"));
+        while (it.MoveNext()) yield return it.GetTextElement();
     }
 
     int _buttons;
@@ -131,21 +143,18 @@ public sealed class InputPoster
             foreach (var e in events)
             {
                 if (Cancelled()) throw new LineException("interrupted by the user");
-                if (e.Kind != EventKind.Unicode) { One(e, ref at, ref _flags, ref _buttons, ref _last, 0, 0); if (e.Kind != EventKind.Sleep) Held.Apply(e); continue; }
-                var runes = e.Text.Replace("\r\n", "\n").EnumerateRunes().ToList();
-                for (var i = 0; i < runes.Count; i++)
+                if (e.Kind != EventKind.Unicode) { One(e, ref at, ref _flags, ref _buttons, ref _last, 0, 0); if (e.Kind != EventKind.Sleep) Held.Apply(e); if (e.Kind == EventKind.KeyUp) _letGo = Environment.TickCount64; continue; }
+                foreach (var element in TextElements(e.Text))
                 {
-                    if (i > 0)
-                    {
-                        Thread.Sleep(TypeGapMs);
-                        if (Cancelled() || Hooks.UserInput != seen) throw new LineException("interrupted: user input while typing");
-                        ModifierGuard();
-                        if (!keysMayGoTo(Keyboard())) throw new LineException("off_target_window: the target app is no longer in front");
-                        var front = Lib.Front();
-                        if (app is { } a && a != front) throw new LineException("off_target_window: another window came to the front while typing");
-                        app = front;
-                    }
-                    Type(runes[i].ToString(), 0, _flags);
+                    Thread.Sleep(TypeGapMs);
+                    // Check the first grapheme as well: a preceding click or shortcut can change focus.
+                    if (Cancelled() || Hooks.UserInput != seen) throw new LineException("interrupted: user input while typing");
+                    ModifierGuard();
+                    if (!keysMayGoTo(Keyboard())) throw new LineException("off_target_window: the target app is no longer in front");
+                    var front = Lib.Front();
+                    if (app is { } a && a != front) throw new LineException("off_target_window: another window came to the front while typing");
+                    app = front;
+                    Type(element, 0, _flags);
                 }
             }
         }
@@ -164,7 +173,7 @@ public sealed class InputPoster
         foreach (var e in Held.ReleaseEvents(back))
             try { One(e, ref at, ref _flags, ref _buttons, ref _last, 0, 0); } catch (LineException) { }
         Held.Clear();
-        (_flags, _buttons) = (0, 0);
+        (_flags, _buttons, _letGo) = (0, 0, Environment.TickCount64);
         return names;
     }
 

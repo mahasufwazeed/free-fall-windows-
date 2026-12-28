@@ -9,7 +9,7 @@ import { serve } from './serve.mjs'
 
 const skip = !process.env.RAPTRA_TESTS ? 'RAPTRA_TESTS is not set' : process.platform !== 'darwin' ? 'no Mac' : false
 const wait = ms => new Promise(r => setTimeout(r, ms))
-const simctl = (...args) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', timeout: 720_000 })
+const simctl = (...args) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', timeout: 1_500_000 })
 const DRIVER = 'http://localhost:4790', ELEMENT = 'element-6066-11e4-a52e-4f735466cecf'
 let host, server, driver, session, phone, address, hash
 
@@ -24,27 +24,20 @@ const run = (f, ...args) => ask('POST', `/session/${session}/execute/sync`, { sc
 const later = (f, ...args) => ask('POST', `/session/${session}/execute/async`, { script: `const done = arguments[arguments.length - 1]; (${f})(...[...arguments].slice(0, -1)).then(done, e => done('failed: ' + e))`, args })
 const text = () => run(() => [...document.querySelectorAll('.page')].at(-1)?.innerText ?? '')
 const errors = () => run(() => (window.seen ?? []).join('\n'))
-async function until(what, f, ms = 20_000) { for (const end = Date.now() + ms; ;) { const x = await f(); if (x) return x; if (Date.now() > end) throw new Error(`never: ${what}. On the screen:\n${await text()}\nThe page:\n${await errors()}\nThe PC:\n${host.all.slice(-8).join('\n')}`); await wait(150) } }
+async function until(what, f, ms = 20_000) { for (const end = Date.now() + ms; ;) { const x = await f(); if (x) return x; if (Date.now() > end) throw new Error(`never: ${what}. On the screen:\n${await text()}\nThe page:\n${await errors()}\nThe PC:\n${(host?.all ?? []).filter(l => !l.startsWith('CODE ')).slice(-8).join('\n')}`); await wait(150) } }
 const sees = (what, ms) => until(`${what}`, async () => what.exec(await text()), ms)
+/** Apple's driver brings neither taps nor letters to a page in the simulator, not even to a plain one. So both are made inside the page here,
+ *  and ios/RaptraUITests does them with a finger and the iPhone's keyboard. */
+const listen = () => run(() => { if (!window.seen) { window.seen = []; addEventListener('error', e => seen.push(`error: ${e.message}`)); addEventListener('unhandledrejection', e => seen.push(`rejected: ${e.reason?.message ?? e.reason}`)) } })
 async function tap(name) {
+  await listen()
   const b = await until(`a button “${name}”`, () => run(name => [...document.querySelectorAll('button')].filter(b => !b.closest('[inert]') && !b.disabled && (b.getAttribute('aria-label') === name || b.innerText.trim() === name)).at(-1) ?? null, name))
-  await run(() => {
-    if (!window.seen) {
-      window.seen = []; window.taps = 0
-      for (const k of ['pointerdown', 'click']) addEventListener(k, e => { seen.push(`${k} at ${Math.round(e.clientX)},${Math.round(e.clientY)} on ${e.target.closest?.('button')?.innerText?.trim() || e.target.nodeName}`); if (k === 'click') taps++ }, true)
-      addEventListener('error', e => seen.push(`error: ${e.message}`)); addEventListener('unhandledrejection', e => seen.push(`rejected: ${e.reason?.message ?? e.reason}`))
-    }
-    seen.length = taps = 0
-  })
-  await ask('POST', `/session/${session}/element/${b[ELEMENT]}/click`, {})
+  await run(b => b.click(), b)
   await wait(200)
-  // The driver's finger can miss on a new iOS. Then the page is pressed from inside, and the log says so.
-  const missed = await run(b => { if (taps) return null; const r = b.getBoundingClientRect(); return `“${b.innerText.trim()}” lies at ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}×${Math.round(r.height)} of ${innerWidth}×${innerHeight}, view ${Math.round(visualViewport.offsetTop)} ${Math.round(visualViewport.height)}; seen: ${seen.join(' | ') || 'nothing'}` }, b)
-  if (missed) { console.log(`the driver missed: ${missed}`); await run(b => b.click(), b); await wait(200) }
 }
 async function type(words) {
-  const e = await run(() => [...document.querySelectorAll('textarea')].at(-1))
-  await ask('POST', `/session/${session}/element/${e[ELEMENT]}/value`, { text: words })
+  await run(words => { const e = [...document.querySelectorAll('textarea')].at(-1); e.focus(); e.value = words; e.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' })) }, words)
+  await tap('Send')
 }
 const shot = name => { if (process.env.SHOTS) simctl('io', phone.udid, 'screenshot', join(process.env.SHOTS, `iphone-${name}.png`)) }
 
@@ -55,18 +48,17 @@ before(async () => {
   console.log(`${phone.name}, ${phone.ios}`)
   if (phone.state !== 'Booted') simctl('boot', phone.udid)
   simctl('bootstatus', phone.udid, '-b')
+  try { execFileSync('open', ['-a', 'Simulator', '--args', '-CurrentDeviceUDID', phone.udid]) } catch (e) { console.log(`no window for the simulator: ${e.message}`) }
   driver = spawn('/usr/bin/safaridriver', ['-p', '4790'], { stdio: 'inherit' })
   driver.on('exit', c => console.log(`safaridriver ended: ${c}`))
   const port = 18700 + process.pid % 90 * 2
-  host = await pc(port, { picture: resolve('assets/deck.png') })
-  server = await serve(port + 1, host)
+  server = await serve(port + 1)
   address = `http://localhost:${port + 1}/`
-  hash = '#' + host.code.replace(/^raptra:\/\/pair\?/, '')
   for (let i = 0; i < 120; i++) { try { await ask('GET', '/status'); break } catch (e) { if (i === 119) throw e; await wait(500) } }
   // Safari's first start takes longer than its driver waits, so it is opened before, and asked more than once.
   try { simctl('openurl', phone.udid, address); await wait(20_000); shot('safari') } catch (e) { console.log(`opening Safari: ${e.message}`) }
   for (let i = 1; !session; i++) try { session = (await ask('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'safari', platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': phone.udid } } })).sessionId } catch (e) { console.log(`try ${i}: ${e.message}`); if (i === 6) throw e; await wait(5000) }
-}, { timeout: 900_000 })
+}, { timeout: 1_900_000 })
 after(async () => {
   host?.end(); server?.close()
   if (session) await ask('DELETE', `/session/${session}`).catch(() => { })
@@ -74,6 +66,9 @@ after(async () => {
 })
 
 test('linking: the code in the address, and the same digits', { skip }, async () => {
+  // Start the five-minute pairing window after Safari and Simulator have warmed up.
+  host = await pc(Number(new URL(address).port) - 1, { picture: resolve('assets/deck.png') })
+  hash = '#' + host.code.replace(/^raptra:\/\/pair\?/, '')
   await go(address + hash)
   await wait(1500)
   shot('first')
@@ -89,7 +84,7 @@ test('linking: the code in the address, and the same digits', { skip }, async ()
 })
 
 test('typing an order, and the question before something risky', { skip }, async () => {
-  await type('delete my account\n')
+  await type('delete my account')
   await sees(/RAPTRA ASKS[\s\S]*Press “Delete account”[\s\S]*Do it now/)
   shot('question')
   await tap('Do it now')
@@ -112,17 +107,20 @@ test('its loudspeaker can play, and it can hear, as far as this phone says', { s
 test('the PC on the phone, live', { skip }, async () => {
   await tap('Live: see the PC and talk')
   await wait(2500)
+  console.log(`the picture: ${await run(() => { const c = document.querySelector('.monitor canvas'); return c && c.width + '×' + c.height })}`)
   shot('live')
-  await until('the picture', () => run(() => { const c = document.querySelector('.monitor canvas'); if (!c?.height) return false; const g = c.getContext('2d').getImageData(0, c.height / 2 | 0, c.width, 1).data; return new Set(g).size > 20 }))
+  // On a Mac the PC of the test shows a page full of text: light, with dark words, and a square that is blue.
+  await until('the picture', () => run(() => { const c = document.querySelector('.monitor canvas'); if (!c?.height) return false; const g = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let light = 0, dark = 0, colour = 0; for (let i = 0; i < g.length; i += 4 * 37) { if (g[i] > 200 && g[i + 2] > 200) light++; else if (Math.max(g[i], g[i + 1], g[i + 2]) < 110) dark++; else if (Math.abs(g[i] - g[i + 2]) > 80) colour++ } return light > 100 && dark > 100 && colour > 5 }))
   await tap('Close')
   await sees(/Linked · /)
 })
 
 test('apps, the seal and the settings', { skip }, async () => {
   await tap('Add apps')
-  const first = await until('the list', () => run(() => document.querySelector('button.app')?.innerText.split('\n').at(-1)), 25_000)
+  const first = await until('the list', () => run(() => document.querySelector('button.app > span.grow')?.textContent.trim()), 25_000)
   shot('apps')
   await run(() => document.querySelector('button.app').click())
+  await until('selected app', () => run(() => document.querySelector('button.app')?.getAttribute('aria-checked') === 'true'))
   await tap('Done')
   await tap(`Open ${first}`)
   await host.says(/would open/)

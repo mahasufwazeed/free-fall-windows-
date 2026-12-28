@@ -1,0 +1,121 @@
+import XCTest
+
+/// Raptra on a simulated iPhone, used as a person would: with a finger and the phone's own keyboard.
+/// tools/ios_test.mjs starts a PC for it, and checks what reached that PC. Never a user's computer.
+@MainActor
+class PhoneTest: XCTestCase {
+    struct Missing: Error { let what: String }
+    let env = ProcessInfo.processInfo.environment
+    var board: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
+    var app: XCUIApplication!
+
+    /// Kept in the log and in a file next to the pictures, where the other side of the test reads it.
+    func say(_ line: String) {
+        print("RAPTRA \(line)")
+        guard let folder = env["RAPTRA_SHOTS"] else { return }
+        let file = URL(fileURLWithPath: folder).appendingPathComponent("\(type(of: self)).txt")
+        let before = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        try? (before + line + "\n").write(to: file, atomically: true, encoding: .utf8)
+    }
+    func shot(_ name: String) {
+        guard let folder = env["RAPTRA_SHOTS"] else { return }
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(type(of: self))-\(name).png"))
+    }
+
+    /// The style sheet writes some words in capitals, so capitals do not count.
+    func button(_ name: String) -> XCUIElement { app.webViews.buttons.matching(NSPredicate(format: "label ==[c] %@", name)).firstMatch }
+    func words(_ part: String) -> XCUIElement { app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch }
+
+    /// iOS and Safari ask once each whether Raptra may listen.
+    func permit() {
+        for place in [board, app!] where place.alerts.firstMatch.exists {
+            for name in ["Allow", "OK", "Continue"] where place.alerts.buttons[name].exists { say("allowed: \(place.alerts.firstMatch.label)"); place.alerts.buttons[name].tap(); return }
+        }
+    }
+    @discardableResult
+    func need(_ e: XCUIElement, _ what: String, _ seconds: TimeInterval = 25) throws -> XCUIElement {
+        let end = Date().addingTimeInterval(seconds)
+        while !(e.exists && e.isEnabled) {
+            if Date() > end {
+                shot("failed"); say("never: \(what)"); print("ON THE SCREEN\n\(app.debugDescription)")
+                XCTFail("never: \(what)"); throw Missing(what: what)
+            }
+            permit()
+            usleep(250_000)
+        }
+        return e
+    }
+    func tap(_ name: String, _ seconds: TimeInterval = 25) throws { try need(button(name), "the button “\(name)”", seconds).tap(); say("tapped \(name)") }
+
+    /// Letter by letter through the keyboard of the iPhone, and what stands in the field afterwards.
+    func write(_ text: String, in name: String) throws {
+        let line = app.webViews.textFields[name], area = app.webViews.textViews[name], end = Date().addingTimeInterval(20)
+        while !line.exists && !area.exists && Date() < end { usleep(250_000) }
+        let field = try need(area.exists ? area : line, "the field “\(name)”", 2)
+        field.tap()
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
+        field.typeText(text)
+        let now = field.value as? String ?? ""
+        say("in the field “\(name)”: \(now.count) of \(text.count) characters")
+        XCTAssertEqual(now.lowercased(), text.lowercased(), "the keyboard did not bring everything into “\(name)”")
+    }
+    /// The four digits are there for as long as the PC has not said yes, so they are read in one go.
+    func digits() throws {
+        let e = words("Digits "), end = Date().addingTimeInterval(45)
+        while Date() < end {
+            if let found = try? e.snapshot().label, let at = found.range(of: "[0-9]{4}", options: .regularExpression) { say("DIGITS \(found[at])"); shot("digits"); return }
+            usleep(150_000)
+        }
+        try need(e, "the four digits", 1)
+    }
+    func cut() throws {
+        try tap("Settings")
+        try tap("Cut the link")
+        try tap("Really cut the link?")
+        try need(words("Link your PC"), "the first page again")
+    }
+}
+
+/// The app of this folder, with the page inside it.
+@MainActor
+final class CompanionTests: PhoneTest {
+    func testStartPairAndRefuseRisk() throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launch()
+        try need(button("Scan the code"), "the page inside the app", 60)
+        shot("first")
+        try tap("Paste the code")
+        try write("not a pairing code", in: "Code")
+        try tap("Connect")
+        try need(words("That is not the code"), "that this is no code")
+        guard let code = env["RAPTRA_CODE"], !code.isEmpty else { throw XCTSkip("Start with tools/ios_test.mjs to test the real encrypted link.") }
+
+        // A fresh page after the wrong one.
+        app.terminate()
+        app.launch()
+        try tap("Paste the code", 40)
+        try write(code, in: "Code")
+        try tap("Connect")
+        try digits()
+        try need(words("Linked · Shadow"), "the link", 60)
+        shot("linked")
+
+        try write("delete my account", in: "Type an order")
+        try tap("Send")
+        try need(button("Do it now"), "a question before something risky")
+        shot("question")
+        try tap("No")
+
+        // iOS puts an app to sleep behind others. It has to be there again, and the link outlives the app itself.
+        XCUIDevice.shared.press(.home)
+        sleep(6)
+        app.activate()
+        try need(words("Linked · "), "the link after the home screen", 40)
+        app.terminate()
+        app.launch()
+        try need(words("Linked · "), "the link after a new start", 40)
+        shot("again")
+        try cut()
+    }
+}

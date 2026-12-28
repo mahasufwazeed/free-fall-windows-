@@ -16,7 +16,8 @@ const phone = /iPad|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPo
 const apple = phone === 'iPhone' || phone === 'iPad'
 // Safari 26 on an iPhone keeps Share inside its ••• menu.
 const tucked = phone === 'iPhone' && +(/Version\/(\d+)/.exec(navigator.userAgent)?.[1] ?? 0) >= 26
-const inside = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches
+const native = !!globalThis.webkit?.messageHandlers?.raptraNative
+const inside = native || navigator.standalone === true || matchMedia('(display-mode: standalone)').matches
 
 // What the screen shows
 
@@ -276,10 +277,13 @@ const sayIt = () => `Say “${Tongue.word('now', store.tongue)}” or “${Tongu
 const paper = (name, back, under, inner, done) => h('div.page', { key: name, role: 'dialog', 'aria-label': name }, h('div.top', {}, h('div.grow', {}, title(name, 24, '.one'), under && note(under)), done ? act('Done', back, '.main') : key('close', 'Close', back)), h('div.scroll', {}, h('div.inner', {}, inner)))
 
 /** Enter sends; with Shift it is a new line. */
+let breaks = false
 function bar(hint, send) {
   const grow = e => { e.style.height = '56px'; e.style.height = Math.min(144, e.scrollHeight) + 'px' }
   return h('label.field.cut.grow', {}, h('textarea', { rows: 1, placeholder: hint, 'aria-label': hint, enterkeyhint: 'send', autocapitalize: 'sentences', value: ui.text,
-    oninput: e => { ui.text = e.target.value; grow(e.target); changed() }, onkeydown: e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send() } } }), ui.text.trim() && key('send', 'Send', send, '.accent'))
+    oninput: e => { ui.text = e.target.value; grow(e.target); changed() }, onkeydown: e => { breaks = e.shiftKey; if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send() } },
+    // Some keyboards of an iPhone name no key and only say that a new line is wanted.
+    onbeforeinput: e => { if (/^insert(LineBreak|Paragraph)$/.test(e.inputType) && !breaks) { e.preventDefault(); send() } } }), ui.text.trim() && key('send', 'Send', send, '.accent'))
 }
 function sent() { const e = document.activeElement; if (e?.tagName === 'TEXTAREA') { e.value = ''; e.style.height = '56px'; e.blur() } ui.text = ''; ui.check = false }
 
@@ -308,12 +312,12 @@ function joinPage() {
     h('div', { css: { color: 'var(--ink2)' } }, `Give the order here, and Raptra strikes on your PC, wherever you are. Anything risky waits for your yes on this ${phone === 'Browser' || phone === 'Mac' ? 'screen' : phone}.`),
     offered && home ? [part('First, to the home screen'), h('div.ways', {}, way('1', h('span.row', { css: { gap: '6px' } }, ...tucked ? ['Tap •••, then Share', sign('share', 22)] : ['Tap Share', sign('share', 22), 'in Safari'])), way('2', 'Choose “Add to Home Screen”'), way('3', `Open Raptra there and link ${name}`)), note('Raptra then has its own icon and the whole screen, and the link to your PC stays. Safari forgets the pages you do not visit for a week.')]
       : offered ? [part('Link your PC'), note(`This is the code of ${name}. It works for five minutes.`)]
-        : [part('Link your PC'), h('div.ways', {}, way('1', 'Open Raptra on the PC'), way('2', 'Settings, Phone, “Connect a phone”, then iPhone'), way('3', inside ? 'Copy the code there or with the camera, and paste it here' : 'Point the camera of the phone at the code'))],
+        : [part('Link your PC'), h('div.ways', {}, way('1', 'Open Raptra on the PC'), way('2', 'Settings, Phone, “Connect a phone”, then iPhone'), way('3', native ? 'Scan the code inside Raptra, or paste it here' : inside ? 'Copy the code there or with the camera, and paste it here' : 'Point the camera of the phone at the code'))],
   )), h('div.base', {}, ui.joinProblem && note(ui.joinProblem, 'bad'),
     offered && !home && act(`Link ${name}`, () => join(offered), '.main.high'),
     offered && home && [act('Link it here in Safari instead', () => join(offered), '.high'), say(ui.copied ? 'Copied. Paste it in Raptra' : 'Raptra is there already? Copy the code', async () => { try { await navigator.clipboard.writeText(offered); ui.copied = true } catch { ui.joinProblem = 'It could not be copied.' } changed() }, '.soft')],
-    ui.typing ? [h('label.field.cut', {}, h('input', { placeholder: 'https://…#s=…', 'aria-label': 'Code', value: ui.code, autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'go', oninput: e => { ui.code = e.target.value; changed() }, onkeydown: e => { if (e.key === 'Enter') { e.target.blur(); join(ui.code) } } })), h('div.pair', {}, act('Paste', paste), act('Connect', () => join(ui.code), '.main', { disabled: !ui.code.trim() }))]
-      : offered ? null : act('Paste the code', () => { ui.typing = true; changed(); paste() }, '.main.high')))
+    ui.typing ? [h('label.field.cut', {}, h('input', { placeholder: 'https://…#s=…', 'aria-label': 'Code', value: ui.code, autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'go', oninput: e => { ui.code = e.target.value; changed() }, onkeydown: e => { if (e.key === 'Enter') { e.target.blur(); join(ui.code) } } })), h('div.pair', {}, act('Paste', paste), act('Connect', () => join(ui.code), '.main', { disabled: !ui.code.trim() }))]
+      : offered ? null : [native && act('Scan the code', () => webkit.messageHandlers.raptraNative.postMessage('scan'), '.main.high'), act('Paste the code', () => { ui.typing = true; changed(); if (!native) paste() }, native ? '.high' : '.main.high')]))
 }
 
 function remote() {
@@ -432,7 +436,7 @@ function settings(back) {
       choice('Save mobile data', 'A smaller live picture that moves less.', store.saving, v => { store.saving = v })),
     group('While Raptra is closed', note(`${apple ? `An ${phone}` : 'This browser'} lets a web app listen, talk and show a question only while it is open on the screen. The PC works on without it. A question that nobody answers counts as no.`)),
     group('The link', h('b', {}, `Linked to ${ui.pc.name}`), note(`Encrypted from this phone to the PC. The relay in between (${relays(ui.pc.relays).map(r => r.host).join(', ')}) sees that something is sent, never what.`), act(ui.sure ? 'Really cut the link?' : 'Cut the link', () => { if (!ui.sure) ui.sure = true; else leave(); changed() }, '.warn')),
-    group('About', h('div.row', {}, raptor(44), h('div', {}, wordmark(16), note('For iPhone'))), note('The newest version comes by itself when you open Raptra with the internet. Nothing about you is sent for that.'), note('Raptra is free and open source, under the MIT License. The part on the PC that plans the steps comes from the open-source project Freefall.'))])
+    group('About', h('div.row', {}, raptor(44), h('div', {}, wordmark(16), note('For iPhone'))), note(native ? 'This companion is packaged with Raptra for iOS. Update it by installing the next app build.' : 'The newest version comes by itself when you open Raptra with the internet. Nothing about you is sent for that.'), note('Raptra is free and open source, under the MIT License. The part on the PC that plans the steps comes from the open-source project Freefall.'))])
 }
 
 function draw() {
@@ -491,6 +495,16 @@ async function begin() {
   open()
   draw()
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { })
+}
+// Native QR scanner: verify the format, then display the same explicit Link confirmation.
+if (native) globalThis.raptraNativeOffer = code => {
+  if (ui.pc || ui.joining) return
+  ui.joinProblem = null
+  if (typeof code !== 'string' || !readCode(code)) {
+    ui.joinProblem = 'That is not the code of a PC. Scan the code shown in Raptra Settings.'
+    changed(); return
+  }
+  ui.offered = code; ui.typing = false; changed()
 }
 begin()
 // For the tests

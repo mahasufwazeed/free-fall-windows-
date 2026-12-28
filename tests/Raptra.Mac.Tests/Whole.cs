@@ -128,6 +128,7 @@ static class Whole
                 var display = Displays.At(target.Rect.X, target.Rect.Y).Bounds;
                 var k = seen.Width / display.W;
                 string At(string name) => All(Eyes.Window(target.Hwnd)!).First(n => n.Name == name && n.Role is "button" or "field" or "checkbox").Rect is var r ? $"{Math.Round((r.X + r.W / 2 - display.X) * k)} {Math.Round((r.Y + r.H / 2 - display.Y) * k)}" : "";
+                string Where(string at) { var p = at.Split(' ').Select(double.Parse).ToArray(); var (x, y) = (display.X + p[0] / k, display.Y + p[1] / k); var h = Desktop.WindowFromPoint(new() { X = (int)x, Y = (int)y }); return $"{x:0},{y:0} is window {h} of {Processes.Name(Desktop.PidOf(h))}, {Eyes.At(x, y)?.Role ?? "nothing readable"}"; }
                 foreach (var mode in (string[])["Shadow", "Strike"])
                 {
                     if (mode == "Strike")
@@ -147,16 +148,23 @@ static class Whole
                     check($"{mode}: “click save” on the phone clicks it, without a model", Until(() => Saw("click save"), 8) && model.Requests.Count == 0, string.Join(" / ", New()) + Log());
 
                     Until(Ended, 4);
-                    model.Play($"click {At("Name")}\ntype \"old words \"\npress cmd+a\ntype \"From the phone, வணக்கம்\"\n---\nsay \"The name is in\"\ndone \"ok\"\n"); Front();
-                    ph.Do("write something into the name field for me please");
-                    check($"{mode}: the model writes into a field", Until(() => Saw("name From the phone, வணக்கம்"), 20), string.Join(" / ", New()) + "\nthe model heard: " + (model.Requests.LastOrDefault() is { } last ? last[Math.Max(0, last.Length - 2500)..] : "nothing") + Log(14));
-                    check($"{mode}: and the phone hears the answer", Until(() => Ended() && S().ToString().Contains("The name is in"), 12), S().ToString());
+                    // The pointer rests on the very field: where macOS draws it as a window, it lay above everything there.
+                    if (mode == "Shadow") { var p = At("Name").Split(' ').Select(double.Parse).ToArray(); new InputPoster().Drive(Planner.Plan(LineParser.Parse($"move {Math.Round(display.X + p[0] / k)} {Math.Round(display.Y + p[1] / k)}"), new Mapping(new RectD(0, 0, 4000, 4000), 4000, 4000)), (_, _) => true, _ => true); Thread.Sleep(300); Console.WriteLine($"     at the field: {Native.Above(display.X + p[0] / k, display.Y + p[1] / k)}"); }
+                    for (var round = 1; round <= 3; round++)
+                    {
+                        model.Play($"click {At("Name")}\ntype \"old words \"\npress cmd+a\ntype \"From the phone {round}, வணக்கம்\"\n---\nsay \"The name is in\"\ndone \"ok\"\n"); Front();
+                        ph.Do("write something into the name field for me please");
+                        check($"{mode}: the model writes into a field, round {round}", Until(() => Saw($"name From the phone {round}, வணக்கம்"), 20), string.Join(" / ", New()) + "\nthe model heard: " + (model.Requests.LastOrDefault() is { } last ? last[Math.Max(0, last.Length - 2500)..] : "nothing") + Log(14));
+                        check($"{mode}: and the phone hears the answer, round {round}", Until(() => Ended() && S().ToString().Contains("The name is in"), 12), S().ToString());
+                        // A task that hangs in a question must not answer for the next one.
+                        if (!Until(Ended, 4)) { Look($"app-{mode}-{round}"); Console.WriteLine($"     in front: {WindowList.Front()}, at the field: {Where(At("Name"))}"); Say("stop"); Until(Ended, 6); }
+                    }
 
                     foreach (var yes in (bool[])[false, true])
                     {
                         model.Play($"click {At("Delete account")}\ndone \"over\"\n"); Front();
                         ph.Do("tidy up this window please");
-                        check($"{mode}: before something risky the phone is asked", Until(() => Line("question", "id").Length > 0, 15) && !Saw("click delete account"), S().ToString() + Log());
+                        check($"{mode}: before something risky the phone is asked", Until(() => Line("question", "ask").Contains("Delete account"), 15) && !Saw("click delete account"), S().ToString() + Log());
                         if (yes && mode == "Shadow") Look("app-question");
                         Say("answer", ("q", Line("question", "id")), ("yes", yes));
                         Until(Ended, 12);
