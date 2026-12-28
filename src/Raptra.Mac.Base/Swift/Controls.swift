@@ -80,7 +80,9 @@ final class Reader {
         // To ask what an element can do takes another call, so words and plain boxes in a long list are left out.
         if !whole || !["AXStaticText", "AXGroup", "AXScrollArea", "AXSplitGroup", "AXColumn", "AXScrollBar", "AXUnknown", "AXWindow", "AXCell"].contains(role) {
             var names: CFArray?
-            if AXUIElementCopyActionNames(e, &names) == .success, let a = names as? [String], !a.isEmpty { o["a"] = a }
+            if AXUIElementCopyActionNames(e, &names) == .success { if let a = names as? [String], !a.isEmpty { o["a"] = a } }
+            // An app whose elements cannot say it. A button is there to be pressed, and the press itself tells when it is not.
+            else if ["AXButton", "AXMenuButton", "AXPopUpButton", "AXLink", "AXMenuItem", "AXCheckBox", "AXRadioButton"].contains(role) { o["a"] = ["AXPress"] }
         }
         if whole, depth < 60 {
             var kids: [[String: Any]] = []
@@ -140,6 +142,30 @@ func answer(_ e: AXUIElement?, _ whole: Bool, _ seconds: Double, _ batch: Unsafe
     }
     walk(top, 0)
     return json(out)
+}
+
+/// Raptra's own windows. Avalonia's elements ask AppKit for the list of their actions in a way that AppKit does not answer
+/// for them, so a screen reader finds nothing to press. This list is made from what each element says it allows.
+/// 0: there are no such elements. +2: AppKit does have that way.
+@_cdecl("raptra_ax_own") public func raptraAxOwn() -> Int32 {
+    guard let kind = NSClassFromString("AvnAccessibilityElement") else { return 0 }
+    let names = NSSelectorFromString("accessibilityActionNames"), perform = NSSelectorFromString("accessibilityPerformAction:")
+    let had = NSAccessibilityElement.instancesRespond(to: names)
+    let can: [(name: String, allowed: Selector, act: (NSAccessibilityElement) -> Bool)] = [
+        ("AXPress", NSSelectorFromString("accessibilityPerformPress"), { $0.accessibilityPerformPress() }),
+        ("AXShowMenu", NSSelectorFromString("accessibilityPerformShowMenu"), { $0.accessibilityPerformShowMenu() }),
+        ("AXIncrement", NSSelectorFromString("accessibilityPerformIncrement"), { $0.accessibilityPerformIncrement() }),
+        ("AXDecrement", NSSelectorFromString("accessibilityPerformDecrement"), { $0.accessibilityPerformDecrement() }),
+    ]
+    typealias Perform = @convention(c) (AnyObject, Selector, NSString) -> Void
+    let before = class_getInstanceMethod(kind, perform).map { unsafeBitCast(method_getImplementation($0), to: Perform.self) }
+    let list: @convention(block) (NSAccessibilityElement) -> NSArray = { e in (can.filter { e.isAccessibilitySelectorAllowed($0.allowed) }.map { $0.name } + ["AXScrollToVisible"]) as NSArray }
+    let act: @convention(block) (NSAccessibilityElement, NSString) -> Void = { e, what in
+        if let c = can.first(where: { $0.name == what as String }) { _ = c.act(e) } else { before?(e, perform, what) }
+    }
+    class_replaceMethod(kind, names, imp_implementationWithBlock(list), "@@:")
+    class_replaceMethod(kind, perform, imp_implementationWithBlock(act), "v@:@")
+    return had ? 3 : 1
 }
 
 @_cdecl("raptra_ax_do") public func raptraAxDo(_ node: Int64, _ action: UnsafePointer<CChar>?) -> Int32 { Shelf.get(node).map { AXUIElementPerformAction($0, text(action) as CFString).rawValue } ?? AXError.invalidUIElement.rawValue }

@@ -93,8 +93,8 @@ static class Whole
 
             // A phone, connected as a person does it
             check("the settings open", Push("Settings") && Until(() => Parts().Any(n => n.Name == "Phone"), 6), Words());
-            check("the page for the phone", Push("Phone") && Until(() => Parts().Any(n => n.Name == "Connect a phone" && n.Does.Contains("AXPress")), 5), Like("Phone") + Words());
-            check("it makes a code", Push("Connect a phone") && Until(() => Parts().Any(n => n.Name == "Copy the code"), 5), Words());
+            check("the page for the phone", Push("Phone") && Until(() => Parts().Any(n => n.Name == "Connect a phone" && n.Does.Contains("AXPress")), 5), Like("Phone") + Like("Connect a phone") + Words() + Log());
+            check("it makes a code", Push("Connect a phone") && Until(() => Parts().Any(n => n.Name == "Copy the code"), 5), Like("Connect a phone") + Words());
             Look("app-code");
             var code = "";
             check("the code can be copied", Push("Copy the code") && Until(() => (code = Shell("/usr/bin/pbpaste")).StartsWith("raptra://pair?s="), 4), code.Length);

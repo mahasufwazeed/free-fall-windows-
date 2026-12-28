@@ -30,7 +30,7 @@ sealed class FakeRelay : IDisposable
         _in = new(IPAddress.Loopback, port);
         _in.Start();
         Address = $"tcp://127.0.0.1:{((IPEndPoint)_in.LocalEndpoint).Port}";
-        _ = Task.Run(async () => { try { while (true) { var c = await _in.AcceptTcpClientAsync(); _ = Task.Run(() => Serve(c)); } } catch (Exception e) when (e is SocketException or ObjectDisposedException) { } });
+        _ = Task.Run(async () => { try { while (true) { var c = await _in.AcceptTcpClientAsync(); new Thread(() => Serve(c)) { IsBackground = true }.Start(); } } catch (Exception e) when (e is SocketException or ObjectDisposedException) { } });
     }
 
     void Serve(TcpClient c)
@@ -149,6 +149,7 @@ sealed class CodePhone : IDisposable
     public byte[] Say(JsonObject o) { var p = Session!.Pack([0, .. Encoding.UTF8.GetBytes(o.ToJsonString())]); _relay.Send(Out, p); return p; }
     public string Do(string text, bool spoken = true) { var id = Guid.NewGuid().ToString("N"); Say(new() { ["t"] = "do", ["id"] = id, ["text"] = text, ["spoken"] = spoken }); return id; }
     public JsonElement? Last(string t) { lock (Got) return Got.Where(g => g.Text("t") == t).Select(g => (JsonElement?)g).LastOrDefault(); }
+    public string Line => $"{(_relay.Up ? "up" : "down")} {_relay.Trouble}";
     public void Dispose() => _relay.Dispose();
 }
 
@@ -571,13 +572,13 @@ static class Phones
         ph2.Do("back again");
         Check("and the conversation goes on", CodePhone.Until(() => { lock (wants) return wants.Count == 3; }));
         host.Use([dev!], false, relays);
-        Check("switched off: no line at all", CodePhone.Until(() => host.Lines.Count == 0 && r2.Clients == 2, 8), r2.Clients); // the two phones
+        Check("switched off: no line at all, only the phone's own", CodePhone.Until(() => host.Lines.Count == 0 && r2.Clients == 1, 8), $"{r2.Clients}, {ph2.Line}");
         host.Use([dev!], true, r2.Address);
         using var ph3 = new CodePhone(r2.Address, kept[dev!.Id], "Pixel 8");
         Check("on again: the phone needs no new code", CodePhone.Until(() => host.Lines is [{ Up: true }]) && ph3.Join() && CodePhone.Until(() => host.Connected(dev)));
         host.Remove(dev);
+        host.Use([], true, r2.Address); // at once, as the app does it: the line closes, but not before that is said
         Check("removed: the phone is told, the secret is gone", CodePhone.Until(() => ph3.Last("gone") is not null) && KeyVault.Read($"phone-{dev.Id}") is null);
-        host.Use([], true, r2.Address);
         ph3.Do("still there?");
         Thread.Sleep(150);
         Check("and it is not listened to", wants.Count == 3 && host.Lines.Count == 0);
@@ -598,7 +599,7 @@ static class Phones
         {
             using var relay = new FakeRelay { PerSecond = 10 };
             var secret = RandomNumberGenerator.GetBytes(PhoneCrypto.SecretBytes);
-            var dev = new PhoneDevice { Id = $"narrow{perSecond}", Name = "Pixel 8" };
+            var dev = new PhoneDevice { Id = $"narrow{perSecond}-{Environment.ProcessId}", Name = "Pixel 8" };
             KeyVault.Save($"phone-{dev.Id}", Convert.ToBase64String(secret));
             var n = 0;
             using var host = new PhoneHost("TEST-PC", () => $"{{\"t\":\"state\",\"n\":{++n}}}") { PerSecond = perSecond };

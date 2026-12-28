@@ -82,8 +82,11 @@ static partial class Native
         Console.WriteLine($"     {voices.Length} voices, writes down {languages.Length} languages");
         var over = false;
         ear.Finished += () => over = true;
+        var spoke = System.Diagnostics.Stopwatch.StartNew();
         ear.Say("Raptra is ready", "", 0.9);
-        check("it speaks, and says when it is done", True(() => over, 12000), null);
+        // A Mac that has never spoken gets its voice ready first.
+        check("it speaks, and says when it is done", True(() => over, 45000), null);
+        Console.WriteLine($"     said after {spoke.Elapsed.TotalSeconds:0.0} s");
         Console.WriteLine($"     settings: {SystemControl.Run(new Quick(Do.Battery), 0)} | {SystemControl.Run(new Quick(Do.Network), 0)}");
     }
 

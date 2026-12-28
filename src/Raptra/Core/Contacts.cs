@@ -87,7 +87,7 @@ public sealed partial class Contacts
         }
     }
     public bool Remove(string id) { lock (_gate) return _all.RemoveAll(p => p.Id == id) > 0 && Save(true); }
-    public void Clear() { lock (_gate) { _all.Clear(); Save(true); } }
+    public void Clear() { lock (_gate) { _all.Clear(); Split.Clear(); Save(true); } }
 
     static void Tidy(Person p)
     {
@@ -138,22 +138,32 @@ public sealed partial class Contacts
     static readonly HashSet<string> Around = ["my", "the", "mr", "mrs", "ms", "dr", "என்", "என்னோட", "என்னுடைய"];
     static string[] Parts(string s) => [.. Memory.Words(s).Where(w => !Around.Contains(w))];
 
+    /// The names of the contacts in parts. Every request asks for all of them, and they seldom change.
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string[]> Split = new();
+    static string[] Of(string name)
+    {
+        if (Split.TryGetValue(name, out var has)) return has;
+        if (Split.Count > 4 * Most) Split.Clear(); // to count takes long, so only when one is added
+        return Split[name] = Parts(name);
+    }
+
     /// How well a name fits. 1: it is the name. 0: somebody else.
     static double Fits(string[] asked, Person p)
     {
         double best = 0;
         foreach (var name in p.Also.Prepend(p.Name))
         {
-            var has = Parts(name);
+            var has = Of(name);
             if (asked.Length == 0 || has.Length == 0) continue;
             if (asked.SequenceEqual(has)) return 1;
             // "Anna" for Anna Kumar, "Kumar" as well, but better by the first name.
             if (asked.All(has.Contains)) { best = Math.Max(best, asked[0] == has[0] ? 0.9 : 0.8); continue; }
             // As it was heard: Aana, Anna's, Priyah
-            if (asked.Length <= has.Length && asked.Select((w, i) => (w, i)).All(x => Near(x.w, has[x.i]))) best = Math.Max(best, asked.Length == has.Length ? 0.6 : 0.5);
+            if (asked.Length <= has.Length && Sounds(asked, has)) best = Math.Max(best, asked.Length == has.Length ? 0.6 : 0.5);
         }
         return best;
     }
+    static bool Sounds(string[] asked, string[] has) { for (var i = 0; i < asked.Length; i++) if (!Near(asked[i], has[i])) return false; return true; }
     static bool Near(string a, string b)
     {
         if (a == b) return true;
@@ -201,7 +211,7 @@ public sealed partial class Contacts
         lock (_gate)
             return [.. _all.Select(p => (P: p, F: p.Also.Prepend(p.Name).Max(n =>
                 {
-                    var has = Parts(n);
+                    var has = Of(n);
                     if (has.Length == 0) return 0;
                     if (Runs(words, has)) return 2 + has.Length;
                     return has.Length > 1 && has[0].Length > 2 && small.Contains(has[0]) && !Memory.IsSmall(has[0]) ? 1 : 0;
@@ -210,8 +220,12 @@ public sealed partial class Contacts
     static bool Runs(string[] words, string[] part)
     {
         for (var i = 0; i + part.Length <= words.Length; i++)
+        {
+            var k = 0;
             // A Tamil name carries its case: அண்ணாவுக்கு
-            if (part.Select((w, k) => words[i + k] == w || k == part.Length - 1 && w.Length >= 3 && w[0] > 0x900 && words[i + k].StartsWith(w)).All(x => x)) return true;
+            while (k < part.Length && (words[i + k] == part[k] || k == part.Length - 1 && part[k] is { Length: >= 3 } w && w[0] > 0x900 && words[i + k].StartsWith(w, StringComparison.Ordinal))) k++;
+            if (k == part.Length) return true;
+        }
         return false;
     }
     /// One line for the model.

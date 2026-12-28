@@ -10,7 +10,7 @@ import { serve } from './serve.mjs'
 const skip = !process.env.RAPTRA_TESTS ? 'RAPTRA_TESTS is not set' : process.platform !== 'darwin' ? 'no Mac' : false
 const wait = ms => new Promise(r => setTimeout(r, ms))
 const simctl = (...args) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', timeout: 720_000 })
-const DRIVER = 'http://127.0.0.1:4790', ELEMENT = 'element-6066-11e4-a52e-4f735466cecf'
+const DRIVER = 'http://localhost:4790', ELEMENT = 'element-6066-11e4-a52e-4f735466cecf'
 let host, server, driver, session, phone, address, hash
 
 async function ask(method, path, body) {
@@ -44,12 +44,13 @@ before(async () => {
   if (phone.state !== 'Booted') simctl('boot', phone.udid)
   simctl('bootstatus', phone.udid, '-b')
   driver = spawn('/usr/bin/safaridriver', ['-p', '4790'], { stdio: 'inherit' })
+  driver.on('exit', c => console.log(`safaridriver ended: ${c}`))
   const port = 18700 + process.pid % 90 * 2
   host = await pc(port, { picture: resolve('assets/deck.png') })
   server = await serve(port + 1, host)
   address = `http://localhost:${port + 1}/`
   hash = '#' + host.code.replace(/^raptra:\/\/pair\?/, '')
-  await wait(1500)
+  for (let i = 0; i < 120; i++) { try { await ask('GET', '/status'); break } catch (e) { if (i === 119) throw e; await wait(500) } }
   session = (await ask('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'safari', platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': phone.udid } } })).sessionId
 }, { timeout: 900_000 })
 after(async () => {

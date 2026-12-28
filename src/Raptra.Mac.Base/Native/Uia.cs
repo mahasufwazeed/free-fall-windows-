@@ -22,7 +22,7 @@ public sealed partial class UiNode
 /// The controls on the screen, as macOS describes them to a screen reader (Accessibility).
 public sealed partial class Uia
 {
-    const int MaxValue = 200, Gone = -25202, NoAnswer = -25204;
+    const int MaxValue = 200, Gone = -25202, NoAnswer = -25204, NotOffered = -25206;
 
     static readonly Dictionary<string, (string Role, int Type)> Roles = new()
     {
@@ -158,6 +158,7 @@ public sealed partial class Uia
         else if (n.Does.Contains("AXPick")) err = Lib.AxDo(n.Com, "AXPick");
         else if (n.Open is { } open) err = Lib.AxSet(n.Com, n.Kind == "AXRow" ? "AXDisclosing" : "AXExpanded", open ? 0 : 1);
         else return null;
+        if (err == NotOffered) return null;
         if (err == Gone) throw new LineException("stale_target");
         // A press that opens a dialog can outlast the call: it still went through.
         if (err is not (0 or NoAnswer)) throw new UiaException($"accessibility: press: {err}");

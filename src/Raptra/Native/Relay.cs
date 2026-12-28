@@ -21,6 +21,8 @@ public sealed class Relay : IDisposable
     readonly Lock _gate = new();
     readonly HashSet<string> _topics = [];
     CancellationTokenSource? _line;
+    /// Being closed: what still waits goes out first, such as "this phone was removed".
+    volatile bool _closing;
     public RelayAddress Address { get; }
     public volatile bool Up;
     /// Why it is not connected, in a few words.
@@ -84,7 +86,7 @@ public sealed class Relay : IDisposable
             }
             if (Up) { tries = 0; Up = false; }
             Changed?.Invoke();
-            if (_end.IsCancellationRequested) return;
+            if (_end.IsCancellationRequested || _closing) return;
             var wait = asked && tries < 2 ? 0.3 : Math.Min(60, Math.Pow(2, Math.Min(tries, 6))) * (0.75 + Random.Shared.NextDouble() / 2);
             try { await Task.Delay(TimeSpan.FromSeconds(wait), _end.Token); } catch (OperationCanceledException) { return; }
         }
@@ -156,6 +158,7 @@ public sealed class Relay : IDisposable
                     var (next, wait) = Take();
                     if (next is null)
                     {
+                        if (_closing && wait < 0) { line.Cancel(); return; }
                         // Something new, or the moment at which the relay takes the next one.
                         if (await _news.WaitAsync(wait < 0 ? TimeSpan.FromSeconds(Alive * 0.4) : TimeSpan.FromMilliseconds(wait), line.Token) || wait >= 0) continue;
                         // Nothing for a while: the relay hears that this end is there.
@@ -178,7 +181,7 @@ public sealed class Relay : IDisposable
                 var n = body[0] << 8 | body[1];
                 if (body.Length < 2 + n) throw new InvalidDataException("it sent something unreadable");
                 var skip = (kind & 6) == 0 ? 0 : 2;
-                if (body.Length >= 2 + n + skip) Got?.Invoke(Encoding.UTF8.GetString(body, 2, n), body[(2 + n + skip)..]);
+                if (body.Length >= 2 + n + skip && !_closing) Got?.Invoke(Encoding.UTF8.GetString(body, 2, n), body[(2 + n + skip)..]);
             }
         }
         finally { try { line.Cancel(); } catch (ObjectDisposedException) { } await write; }
@@ -202,5 +205,15 @@ public sealed class Relay : IDisposable
         return (kind, body);
     }
 
-    public void Dispose() { _end.Cancel(); Up = false; }
+    public void Dispose()
+    {
+        lock (_outGate)
+        {
+            _closing = true;
+            if (!Up) { _end.Cancel(); return; }
+            Up = false;
+            if (_news.CurrentCount == 0) _news.Release();
+        }
+        _end.CancelAfter(2000);
+    }
 }

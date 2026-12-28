@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        on: [macos-15, macos-15-intel] # an Apple chip and an Intel one
+        on: [macos-26, macos-15-intel] # an Apple chip and an Intel one
     runs-on: ${{ matrix.on }}
     timeout-minutes: 25
     steps:
@@ -75,7 +75,7 @@ jobs:
           sh tools/mac.sh out/mac & dotnet build tests/Raptra.Mac.Tests -c Debug -o out/tests --nologo -v q; wait
           cp out/mac/libraptra.dylib out/tests/; mkdir -p out/seen
       - name: The iPhone
-        run: SHOTS=$PWD/out/seen RAPTRA_TESTS=$PWD/out/tests/Raptra.Mac.Tests node --test --test-reporter=spec web/tests/iphone.test.mjs
+        run: sudo safaridriver --enable; SHOTS=$PWD/out/seen RAPTRA_TESTS=$PWD/out/tests/Raptra.Mac.Tests node --test --test-reporter=spec web/tests/iphone.test.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

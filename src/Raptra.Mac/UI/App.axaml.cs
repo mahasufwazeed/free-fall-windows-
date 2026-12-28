@@ -28,6 +28,7 @@ public partial class App : Avalonia.Application
         AppDomain.CurrentDomain.UnhandledException += (_, x) => { Log.Write($"crash: {x.ExceptionObject}"); LastEnd.Say($"a crash ({x.ExceptionObject.GetType().Name})"); _app?.LeaveLocked(); };
         TaskScheduler.UnobservedTaskException += (_, x) => { Log.Write($"task: {x.Exception.InnerException?.Message}"); x.SetObserved(); };
 
+        Log.Write($"accessibility: {Lib.AxOwn()}");
         LastEnd.Begin(Log.AppVersion, null);
         _app = new AppState();
         Skin.Apply(_app.S.Theme);

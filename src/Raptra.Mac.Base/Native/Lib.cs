@@ -65,6 +65,7 @@ static unsafe partial class Lib
     [LibraryImport(Name, EntryPoint = "raptra_ax_free")] public static partial void AxFree(long batch);
     [LibraryImport(Name, EntryPoint = "raptra_ax_secrets")] private static partial nint axSecrets(int pid, uint window);
     public static JsonElement? AxSecrets(int pid, uint window) => Json(axSecrets(pid, window));
+    [LibraryImport(Name, EntryPoint = "raptra_ax_own")] public static partial int AxOwn();
     /// These answer with macOS' own error, 0 when it worked.
     [LibraryImport(Name, EntryPoint = "raptra_ax_do", StringMarshalling = StringMarshalling.Utf8)] public static partial int AxDo(long node, string action);
     [LibraryImport(Name, EntryPoint = "raptra_ax_set", StringMarshalling = StringMarshalling.Utf8)] public static partial int AxSet(long node, string attribute, int on);
