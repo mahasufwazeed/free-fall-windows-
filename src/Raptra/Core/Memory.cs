@@ -380,7 +380,7 @@ public sealed partial class Memory : IDisposable
         lock (_gate)
         {
             said = [.. _notes.Where(n => n.Live && n.At > since).OrderByDescending(n => n.At).Take(6)];
-            last = [.. _notes.Where(n => n.Kind == "task" && !Thin(n)).OrderByDescending(n => n.At).Take(14)];
+            last = [.. _notes.Where(n => n.Kind == "task").OrderByDescending(n => n.At).Where(n => !Thin(n)).Take(14)]; // the newest first: to judge all of them takes long
         }
         // In the order it was said, or "and then the other one" makes no sense.
         Part("Said last in the live conversation, oldest first:", said.Except(like).OrderBy(n => n.At).Select(n => $"{Short(n.Text, 160)}{(n.Result is { } r ? $" → {Short(r, 160)}" : "")} ({n.At.ToLocalTime():yyyy-MM-dd HH:mm})"), most * 30 / 100);
