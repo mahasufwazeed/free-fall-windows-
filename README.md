@@ -36,7 +36,7 @@
 | --- | --- | --- |
 | **Get it** | Nothing to download. On the PC: Settings > Phone > **Connect a phone** > **iPhone**, then point the camera at the code | [**Raptra-Mac-Apple.zip**](../../releases/latest/download/Raptra-Mac-Apple.zip) for M1 or newer, [**Raptra-Mac-Intel.zip**](../../releases/latest/download/Raptra-Mac-Intel.zip) for older ones |
 | **Needs** | iOS 16.4 or newer, and Raptra on your PC | macOS 14 or newer |
-| **Good to know** | A page on your home screen, not an app from the App Store. It works while it is open. [More](docs/iphone.md) | Tested on GitHub's Macs only, and not registered with Apple: allow it once under *Privacy & Security*. [More](docs/mac.md) |
+| **Good to know** | A page on your home screen, not an app from the App Store. It works while it is open. [More](docs/iphone.md) | Tested on GitHub's Macs and tried on one M4, and not registered with Apple: allow it once under *Privacy & Security*. [More](docs/mac.md) |
 
 <details>
 <summary><b>Check a download, update, remove</b></summary>
