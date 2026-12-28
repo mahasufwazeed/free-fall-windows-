@@ -253,7 +253,8 @@ private fun Remote(app: App) {
                 Title(pc.name, 20.sp, lines = 1)
                 Note(when {
                     app.line == Link.Line.NoNet -> "No connection. Is the phone online?"
-                    app.line == Link.Line.Silent -> "The PC does not answer. Is it on and awake?"
+                    app.line == Link.Line.Silent && app.store.hotspot -> "The PC does not answer. It was online through a phone's hotspot: when that phone leaves, it is offline."
+                    app.line == Link.Line.Silent -> "The PC does not answer. Is it on, awake and online?"
                     !here -> "Finding it"
                     s?.on("locked") == true -> "Linked. The PC is locked"
                     s?.on("ready") == false -> "Linked. Raptra is starting there"

@@ -145,27 +145,42 @@ public sealed record PairCode(byte[] Secret, string Pc, string Relays)
 }
 
 /// Where the two meet. "host:port" is TLS; "tcp://host:port" is not, for a relay at home (the packets are sealed anyway).
-public sealed record RelayAddress(string Host, int Port, bool Tls, string? User, string? Password)
+/// "wss://host/path": the same inside a web socket.
+public sealed record RelayAddress(string Host, int Port, bool Tls, string? User, string? Password, string? Web = null)
 {
     /// Two of them, run by different companies, free and without an account. Both are used at once, so one may be down.
     public const string Usual = "broker.emqx.io:8883, broker.hivemq.com:8883";
+    /// Many guest, company and mobile networks let nothing through but web pages, which is port 443. These two free ones can be
+    /// reached there. The PC listens at them, too; a phone goes there only when it does not find its PC at the usual ones.
+    public const string Spare = "wss://public:public@public.cloud.shiftr.io/mqtt, wss://demo@demo.tbmq.io/mqtt";
 
-    public static List<RelayAddress> All(string? text)
+    /// The ways into this relay, the usual one first. `Web`: through a web socket at this path.
+    public IReadOnlyList<(int Port, string? Web)> Doors => (Web, Port, Host.ToLowerInvariant()) switch
+    {
+        (null, 8883, "broker.emqx.io") => [(8883, null), (8084, "/mqtt")],
+        (null, 8883, "broker.hivemq.com") => [(8883, null), (8884, "/mqtt")],
+        _ => [(Port, Web)],
+    };
+
+    /// `spare`: also the ones for networks that let little through. Never beside a relay of the user's own.
+    public static List<RelayAddress> All(string? text, bool spare = false)
     {
         var o = new List<RelayAddress>();
-        foreach (var part in (string.IsNullOrWhiteSpace(text) ? Usual : text).Split([',', ' ', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) if (Read(part) is { } r && !o.Contains(r)) o.Add(r);
+        foreach (var part in (string.IsNullOrWhiteSpace(text) ? spare ? $"{Usual}, {Spare}" : Usual : text).Split([',', ' ', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) if (Read(part) is { } r && !o.Contains(r)) o.Add(r);
         return o;
     }
     public static RelayAddress? Read(string s)
     {
-        var tls = !s.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase);
-        if (s.IndexOf("://", StringComparison.Ordinal) is > 0 and var i) s = s[(i + 3)..];
-        string? user = null, password = null;
+        var scheme = s.IndexOf("://", StringComparison.Ordinal) is > 0 and var i ? s[..i].ToLowerInvariant() : "";
+        if (scheme.Length > 0) s = s[(scheme.Length + 3)..];
+        var (tls, web) = (scheme is not ("tcp" or "ws"), scheme is "ws" or "wss");
+        string? user = null, password = null, path = null;
         if (s.LastIndexOf('@') is >= 0 and var at) { var who = s[..at].Split(':', 2); (user, password, s) = (Uri.UnescapeDataString(who[0]), who.Length > 1 ? Uri.UnescapeDataString(who[1]) : null, s[(at + 1)..]); }
+        if (web) { var slash = s.IndexOf('/'); path = slash >= 0 && slash < s.Length - 1 ? s[slash..] : "/mqtt"; if (slash >= 0) s = s[..slash]; }
         var c = s.TrimEnd('/').Split(':');
-        var port = tls ? 8883 : 1883;
+        var port = web ? tls ? 443 : 80 : tls ? 8883 : 1883;
         if (c.Length > 2 || c[0].Length == 0 || Uri.CheckHostName(c[0]) == UriHostNameType.Unknown || (c.Length == 2 && (!int.TryParse(c[1], out port) || port is < 1 or > 65535))) return null;
-        return new(c[0], port, tls, user, password);
+        return new(c[0], port, tls, user, password, path);
     }
     public override string ToString() => $"{Host}:{Port}"; // never the password
 }

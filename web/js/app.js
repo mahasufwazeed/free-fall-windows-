@@ -6,7 +6,7 @@ import { Live } from './live.js'
 import { Order } from './order.js'
 import { Speak } from './speak.js'
 import { Tongue } from './tongue.js'
-import { Link, Secret, fromBase64, readCode, relays } from './wire.js'
+import { Link, Secret, fromBase64, readCode, everyRelay as relays } from './wire.js'
 import { chime, wake } from './audio.js'
 import * as kept from './store.js'
 const { store } = kept
@@ -220,7 +220,7 @@ async function linkTo(code) {
   ui.joinProblem = null
   const mine = pairing = new Link({ secret, relays: p.relays }, phone, {}), on = f => (...a) => { if (pairing === mine) { f(...a); changed() } }
   mine.told = {
-    line: on(now => { ui.joinProblem = now === 'nonet' ? 'No connection to the internet, or this network blocks it.' : now === 'silent' ? 'The PC does not answer. The code may be too old: make a new one.' : null }),
+    line: on(now => { ui.joinProblem = now === 'nonet' ? 'No connection to the internet, or this network blocks it.' : now === 'silent' ? 'The PC does not answer. Is it online? The code may also be too old: make a new one.' : null }),
     digits: on(d => { ui.digits = d }),
     said: on(async o => {
       if (o.t === 'refused') { cancelJoin(); ui.joinProblem = 'It was refused on the PC.'; return }
@@ -319,7 +319,7 @@ function joinPage() {
 function remote() {
   const s = ui.state, on = here(), q = s?.question, busy = on && s.busy, task = s?.task, done = task?.ended, pc = ui.pc.name, asks = s?.asks || ''
   const mood = order.on ? 'listening' : !on || q || asks || s.locked || s.ready === false ? 'waiting' : busy || ui.sending || order.waits ? 'working' : done ? (task.landed ? 'done' : 'trouble') : 'ready'
-  const line = ui.line === 'nonet' ? 'No connection. Is the phone online?' : ui.line === 'silent' ? 'The PC does not answer. Is it on and awake?' : !on ? 'Finding it' : s.locked ? 'Linked. The PC is locked' : s.ready === false ? 'Linked. Raptra is starting there' : `Linked · ${stance(s.mode)}`
+  const line = ui.line === 'nonet' ? 'No connection. Is the phone online?' : ui.line === 'silent' ? (s?.hotspot ? 'The PC does not answer. It was online through a phone’s hotspot: when that phone leaves, it is offline.' : 'The PC does not answer. Is it on, awake and online?') : !on ? 'Finding it' : s.locked ? 'Linked. The PC is locked' : s.ready === false ? 'Linked. Raptra is starting there' : `Linked · ${stance(s.mode)}`
   const send = () => { const t = ui.text; if (!t.trim()) return; sent(); ask(t) }
   const answered = s?.answer && !asks, trouble = s?.trouble && s.trouble !== task?.problem && s.trouble
   return h('div.page.remote', { key: 'remote' },

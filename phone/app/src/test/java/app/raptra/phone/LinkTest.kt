@@ -56,4 +56,69 @@ class LinkTest {
         assertEquals(RelayAddress("192.168.1.5", 1883, false, null, null), RelayAddress.read("tcp://192.168.1.5"))
         assertNull(RelayAddress.read("host:99999"))
     }
+
+    @Test fun waysThroughNetworksThatLetLittleThrough() {
+        assertTrue(RelayAddress.all("").all { it.doors.size == 2 && it.doors[0] == Door(8883, null) && it.doors[1].web == "/mqtt" })
+        val spare = RelayAddress.spare("")
+        assertTrue("the port of web pages", spare.size == 2 && spare.all { it.tls && it.doors == listOf(Door(443, "/mqtt")) })
+        assertEquals(listOf("public" to "public", "demo" to null), spare.map { it.user to it.password })
+        assertTrue("never beside a relay of one's own", RelayAddress.spare("me@home.example.com:8883").isEmpty())
+        assertEquals(RelayAddress("x.example.com", 9443, true, "a", "b@c", "/way/in"), RelayAddress.read("wss://a:b%40c@x.example.com:9443/way/in"))
+        assertEquals(RelayAddress("127.0.0.1", 81, false, null, null, "/mqtt"), RelayAddress.read("ws://127.0.0.1:81"))
+    }
+
+    /** A web socket as a relay answers it: sizes of all three kinds, a ping in between, and a page to sign in on instead. */
+    @Test fun webSocket() {
+        val server = java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress())
+        val echoed = java.util.concurrent.LinkedBlockingQueue<Int>()
+        kotlin.concurrent.thread(isDaemon = true) {
+            for (round in 0..1) server.accept().use { c ->
+                val i = java.io.DataInputStream(c.getInputStream())
+                val o = c.getOutputStream()
+                var head = ""
+                while (!head.endsWith("\r\n\r\n")) head += i.readByte().toInt().toChar()
+                if (round == 1) { o.write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".toByteArray()); return@use }
+                val key = Regex("(?i)sec-websocket-key: (\\S+)").find(head)!!.groupValues[1]
+                val yes = java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-1").digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray()))
+                o.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nsec-websocket-accept: $yes\r\n\r\n".toByteArray())
+                try {
+                    while (true) {
+                        val kind = i.readUnsignedByte() and 15
+                        val short = i.readUnsignedByte()
+                        assertTrue("a phone's frames are masked", short and 128 != 0)
+                        val n = when (short and 127) { 126 -> i.readUnsignedShort(); 127 -> i.readLong().toInt(); else -> short and 127 }
+                        val mask = ByteArray(4).also { i.readFully(it) }
+                        val body = ByteArray(n).also { i.readFully(it) }
+                        for (k in body.indices) body[k] = (body[k].toInt() xor mask[k and 3].toInt()).toByte()
+                        echoed.add(kind)
+                        if (kind != 2) continue
+                        o.write(byteArrayOf(0x89.toByte(), 1, 7)) // a ping, and the answer in two pieces
+                        val half = n / 2
+                        for ((at, end) in listOf(0 to half, half to n)) {
+                            val m = end - at
+                            o.write((if (at == 0) 2 else 0) or (if (end == n) 0x80 else 0))
+                            when { m < 126 -> o.write(m); m < 65536 -> { o.write(126); o.write(m shr 8); o.write(m) }; else -> { o.write(127); o.write(ByteArray(4)); for (s in listOf(24, 16, 8, 0)) o.write(m shr s) } }
+                            o.write(body, at, m)
+                        }
+                    }
+                } catch (_: java.io.IOException) { }
+            }
+        }
+        java.net.Socket(server.inetAddress, server.localPort).use { s ->
+            s.soTimeout = 5000
+            val w = Web(s, "x", "/mqtt")
+            val input = java.io.DataInputStream(w.input)
+            for (n in listOf(2, 125, 126, 300, 65_535, 65_536, 200_000)) {
+                val sent = kotlin.random.Random(n).nextBytes(n)
+                w.output.write(sent)
+                assertArrayEquals("$n bytes", sent, ByteArray(n).also { input.readFully(it) })
+            }
+            assertTrue("pings are answered", generateSequence { echoed.poll(200, java.util.concurrent.TimeUnit.MILLISECONDS) }.count { it == 10 } >= 6)
+        }
+        java.net.Socket(server.inetAddress, server.localPort).use { s ->
+            s.soTimeout = 5000
+            assertTrue("a page to sign in on is no relay", runCatching { Web(s, "x", "/mqtt") }.exceptionOrNull() is java.io.IOException)
+        }
+        server.close()
+    }
 }

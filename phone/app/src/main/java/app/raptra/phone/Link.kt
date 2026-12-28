@@ -66,7 +66,12 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
 
     private val work = Executors.newSingleThreadScheduledExecutor { Thread(it, "link").apply { isDaemon = true } }
     private val to = Crypto.topic(pc.secret, "pc")
-    private val relays: List<Relay>
+    @Volatile private var relays: List<Relay>
+    /** When each relay last brought something from the PC. */
+    private val brought = HashMap<Relay, Long>()
+    private var spares = false
+    /** The phone came into another network. */
+    @Volatile private var moved = 0L
     private val hellos = ArrayDeque<Crypto.Hello>()
     private var session: Session? = null
     private var began = now()
@@ -80,9 +85,15 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
     private var over = false
 
     init {
-        val topic = Crypto.topic(pc.secret, "phone")
-        relays = RelayAddress.all(pc.relays).map { a -> Relay(a, topic, { b -> later { got(b) } }, { later { if (up()) { helloAt = 0; pingAt = 0 }; look() } }) }
+        relays = emptyList()
+        relays = RelayAddress.all(pc.relays).map { relay(it) }
         work.scheduleWithFixedDelay({ try { look() } catch (e: RuntimeException) { Log.w("Raptra", "look", e) } }, 200, 500, TimeUnit.MILLISECONDS)
+    }
+
+    private fun relay(a: RelayAddress): Relay {
+        lateinit var r: Relay
+        r = Relay(a, Crypto.topic(pc.secret, "phone"), { b -> later { if (got(b)) brought[r] = now() } }, { later { if (up()) { helloAt = 0; pingAt = 0 }; look() } })
+        return r
     }
 
     private fun now() = System.nanoTime() / 1_000_000
@@ -100,10 +111,15 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
     /** This piece of the live view is on the screen. Sent once: the next one says it again. */
     fun seen(n: Long, missing: Boolean) = later { session?.let { post(it, buildJsonObject { put("t", "seen"); put("n", n); if (missing) put("whole", true) }, if (missing) null else "seen") } }
 
-    /** What the microphone hears, for the Live model. Over every relay: the PC takes each piece once. */
-    fun sound(p: Piece) = later { session?.let { out(it.pack(p.bytes()), true) } }
+    /** What the microphone hears, for the Live model. Over two relays: the PC takes each piece once. */
+    fun sound(p: Piece) = later {
+        val s = session ?: return@later
+        val packet = s.pack(p.bytes())
+        // Two ways are enough, those over which the PC answered last.
+        for (r in relays.filter { it.up }.sortedByDescending { brought[it] ?: 0 }.take(2)) r.send(to, packet, true)
+    }
 
-    fun again() { thread(isDaemon = true) { relays.forEach { it.again() } } }
+    fun again() { moved = now(); thread(isDaemon = true) { relays.forEach { it.again() } } }
 
     fun end() {
         later {
@@ -122,6 +138,12 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
         if (over) return
         val t = now()
         val s = session
+        // Not found at the usual relays: this network or the PC's lets only web pages through. Then the two meet at the others.
+        val since = maxOf(began, moved)
+        if (!spares && (heard < since && t - since > 4000 || t - maxOf(heard, since) > 15_000)) {
+            spares = true
+            relays = relays + RelayAddress.spare(pc.relays).map { relay(it) }
+        }
         if (up()) {
             if (s == null || t - heard > GONE) {
                 if (t - helloAt > 3500 || helloAt == 0L) {
@@ -142,19 +164,20 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
         for (w in old) { waiting.remove(w.what.text("id")); told.lost(w.what) }
         val l = when {
             s != null && t - heard < GONE && up() -> Line.Here
-            !up() -> if (t - began > 6000) Line.NoNet else Line.Looking
-            t - maxOf(heard, began) > 9000 -> Line.Silent
+            !up() -> if (t - since > 12_000) Line.NoNet else Line.Looking
+            t - maxOf(heard, since) > 14_000 -> Line.Silent
             else -> Line.Looking
         }
         if (l != line) { line = l; told.line(l) }
     }
 
-    private fun got(p: ByteArray) {
-        if (over) return
+    /** True: it is from the PC. */
+    private fun got(p: ByteArray): Boolean {
+        if (over) return false
         if (Crypto.isWelcome(p)) {
-            val (s, _) = hellos.firstNotNullOfOrNull { Crypto.welcomed(pc.secret, it, p) } ?: return
-            if (session?.id.contentEquals(s.id)) return
-            if (session != null && now() - heard < GONE) return // an answer to an older hello
+            val (s, _) = hellos.firstNotNullOfOrNull { Crypto.welcomed(pc.secret, it, p) } ?: return false
+            if (session?.id.contentEquals(s.id)) return true
+            if (session != null && now() - heard < GONE) return true // an answer to an older hello
             session = s
             hellos.clear()
             heard = now()
@@ -163,18 +186,19 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
             for (w in waiting.values) w.sent = 0
             told.digits(Crypto.digits(s))
             look()
-            return
+            return true
         }
-        val plain = session?.unpack(p) ?: return
+        val plain = session?.unpack(p) ?: return false
         heard = now()
         spoke = true
-        if (plain.isEmpty()) return
-        if (plain[0] == 1.toByte()) { told.picture(plain.copyOfRange(1, plain.size)); return }
-        if (plain[0] == 2.toByte()) { told.film(plain); return }
-        if (plain[0] == Piece.MARK) { Piece.read(plain)?.let { told.sound(it) }; return }
-        val o = try { Json.parseToJsonElement(String(plain, 1, plain.size - 1)) as? JsonObject } catch (_: IllegalArgumentException) { null } ?: return
+        if (plain.isEmpty()) return true
+        if (plain[0] == 1.toByte()) { told.picture(plain.copyOfRange(1, plain.size)); return true }
+        if (plain[0] == 2.toByte()) { told.film(plain); return true }
+        if (plain[0] == Piece.MARK) { Piece.read(plain)?.let { told.sound(it) }; return true }
+        val o = try { Json.parseToJsonElement(String(plain, 1, plain.size - 1)) as? JsonObject } catch (_: IllegalArgumentException) { null } ?: return true
         if (o.text("t") == "got") { if (waiting.remove(o.text("id")) != null) told.arrived(o.text("id")) } else told.said(o)
         look()
+        return true
     }
 
     private companion object { const val GONE = 20_000L }

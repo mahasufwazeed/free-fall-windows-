@@ -33,7 +33,7 @@ What each of these does is the same as [on Android](phone.md).
 
 - iOS 16.4 or newer.
 - The PC is on, awake and unlocked, and Raptra is running. *Keep this PC awake* is in Settings > Phone.
-- Both are on the internet. The iPhone uses the ports 8084 and 8884. Some company and hotel networks block them.
+- Both are on the internet, each on whatever network it likes. The iPhone uses the ports 8084 and 8884, and 443 where a network blocks them. A PC that is online through your phone's hotspot is offline as soon as you leave with the phone.
 
 ## What leaves the phone
 
