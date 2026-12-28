@@ -1,9 +1,13 @@
 // The live view: what the phone puts together from the pieces must look like the screen.
 using System.Buffers.Binary;
 using System.IO;
+#if MAC
+using SkiaSharp;
+#else
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+#endif
 using Raptra.Native;
 
 namespace Raptra.Tests;
@@ -26,6 +30,18 @@ static unsafe class Live
             for (var i = 0; i < Parts; i++)
             {
                 int x = Two(at), y = Two(at + 2), w = Two(at + 4), h = Two(at + 6), n = (int)BinaryPrimitives.ReadUInt32BigEndian(p.AsSpan(at + 8));
+#if MAC
+                using var small = SKBitmap.Decode(p.AsSpan(at + 12, n));
+                var jpeg = small;
+                if (small.Width != w || small.Height != h)
+                {
+                    if (!Soft || small.Width > w || Math.Abs(small.Width / (double)w - small.Height / (double)h) > 0.05) throw new InvalidDataException($"a piece of {w}x{h} is {small.Width}x{small.Height}");
+                    jpeg = small.Resize(new SKImageInfo(w, h, SKColorType.Bgra8888), new SKSamplingOptions(SKFilterMode.Linear));
+                    Stretched++;
+                }
+                for (var r = 0; r < h; r++) for (var c = 0; c < w; c++) { var q = jpeg.GetPixel(c, r); var to = ((y + r) * W + x + c) * 4; (Bits[to], Bits[to + 1], Bits[to + 2]) = (q.Blue, q.Green, q.Red); }
+                if (!ReferenceEquals(jpeg, small)) jpeg.Dispose();
+#else
                 var jpeg = new FormatConvertedBitmap(new JpegBitmapDecoder(new MemoryStream(p, at + 12, n), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0], PixelFormats.Bgr32, null, 0);
                 if (jpeg.PixelWidth != w || jpeg.PixelHeight != h)
                 {
@@ -36,6 +52,7 @@ static unsafe class Live
                     w = Math.Min(w, jpeg.PixelWidth); h = Math.Min(h, jpeg.PixelHeight);
                 }
                 jpeg.CopyPixels(new Int32Rect(0, 0, w, h), Bits, W * 4, (y * W + x) * 4);
+#endif
                 Area += w * h;
                 at += 12 + n;
             }

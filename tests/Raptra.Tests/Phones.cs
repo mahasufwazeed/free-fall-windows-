@@ -142,6 +142,8 @@ sealed class CodePhone : IDisposable
         Ping();
         return true;
     }
+    /// After the PC was started again: the same hello, as the app says it when nobody answers.
+    public void Again() { Session = null; _relay.Send(Out, _hello); Until(() => Session is not null, 2); if (Session is not null) Ping(); }
     public void Sound(SoundPiece p) { for (var i = 0; i < 2; i++) _relay.Send(Out, Session!.Pack(p.ToBytes())); }
     public void Ping() => Say(new() { ["t"] = "ping" });
     public byte[] Say(JsonObject o) { var p = Session!.Pack([0, .. Encoding.UTF8.GetBytes(o.ToJsonString())]); _relay.Send(Out, p); return p; }
@@ -249,12 +251,18 @@ static class Phones
         var tick = 0;
         (PixelCanvas?, int, int) Screen(int edge, bool must)
         {
+#if MAC
+            var c = new PixelCanvas(1280, 720);
+            var (w, h) = (c.W, c.H);
+            Live.Page(c, 5);
+#else
             var from = new System.Windows.Media.Imaging.BitmapImage(new Uri(Path.GetFullPath(picture!)));
             var bits = new System.Windows.Media.Imaging.FormatConvertedBitmap(from, System.Windows.Media.PixelFormats.Bgr32, null, 0);
             int w = Math.Max(1280, bits.PixelWidth), h = Math.Max(720, bits.PixelHeight);
             var c = new PixelCanvas(w, h);
             Live.Fill(c, 0, 0, w, h, 0x604020);
             unsafe { bits.CopyPixels(new System.Windows.Int32Rect(0, 0, bits.PixelWidth, bits.PixelHeight), (nint)(c.Bits + (((h - bits.PixelHeight) / 2) * w + (w - bits.PixelWidth) / 2) * 4), w * h * 4 - (((h - bits.PixelHeight) / 2) * w + (w - bits.PixelWidth) / 2) * 4, w * 4); }
+#endif
             var busy = Now().Contains("\"busy\":true");
             var t = busy ? ++tick : tick;
             Live.Fill(c, 40 + t * 6 % (w - 120), h - 60, 40, 40, 0x20A0FF);

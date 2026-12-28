@@ -117,7 +117,7 @@ static partial class Native
         hooks.Input += (_, tag, _, _) => { if (tag == Arbiter.EventTag) Interlocked.Increment(ref seen); else Interlocked.Increment(ref hands); };
         var hand = new InputPoster();
         var map = new Mapping(new RectD(0, 0, 2000, 2000), 2000, 2000);
-        void Do(string line) => hand.Drive(Planner.Plan(LineParser.Parse(Host.Chord(line)), map), (_, _) => true, _ => true);
+        void Do(string line) => hand.Drive(Planner.Plan(LineParser.Parse(line), map), (_, _) => true, _ => true);
         // GitHub's Mac has a question of its own in the middle of the screen: below it there is room.
         Desktop.Do(win.Hwnd, Lib.Move.Frame, new(60, 400, 600, 280));
         True(() => WindowList.All().FirstOrDefault(w => w.Hwnd == win.Hwnd)?.Rect is { Y: > 390 and < 410 } r && (win = win with { Rect = r }) is not null);

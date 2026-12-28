@@ -15,6 +15,8 @@ sealed unsafe class PixelCanvas : IDisposable
     readonly nint _p;
 
     public PixelCanvas(nint bits, int w, int h) { (_p, W, H) = (bits, w, h); Bits = (byte*)bits; }
+    /// An empty one. Its memory comes from where the library frees it.
+    public PixelCanvas(int w, int h) : this((nint)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)w * (nuint)h * 4), w, h) { }
 
     public void Black(int x, int y, int w, int h)
     {

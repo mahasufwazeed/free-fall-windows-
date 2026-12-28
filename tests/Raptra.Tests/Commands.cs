@@ -1,5 +1,7 @@
 using System.IO;
+#if !MAC
 using System.Windows;
+#endif
 using Raptra.Core;
 using Raptra.Native;
 
@@ -78,6 +80,7 @@ static class Commands
         check("a control's name as it is said", Quick.Plain("&Save as…\tCtrl+S") == "save as" && Quick.Plain("Paste (Ctrl+V)") == "paste" && Quick.Plain("+ New") == "new", $"{Quick.Plain("&Save as…\tCtrl+S")}|{Quick.Plain("Paste (Ctrl+V)")}|{Quick.Plain("+ New")}");
     }
 
+#if !MAC
     /// The real Windows controls, on a window of our own. Sound and brightness end as they were.
     public static void Pc(Action<string, bool, object?> check)
     {
@@ -147,4 +150,5 @@ static class Commands
         // Names that leave no doubt
         check("knows apps by their names", Opener.Known("notepad") is { } np && np.Contains("otepad", StringComparison.OrdinalIgnoreCase) && Opener.Known("youtube") is not null && Opener.Known("github.com/a") == "https://github.com/a" && Opener.Known("the thing from yesterday") is null, $"{Opener.Known("notepad")} / {Opener.Known("youtube")} / {Opener.Known("the thing from yesterday")}");
     }
+#endif
 }
