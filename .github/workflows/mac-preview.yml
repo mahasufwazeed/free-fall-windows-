@@ -32,6 +32,16 @@ jobs:
       - name: The windows
         if: always()
         run: perl -e 'alarm 200; exec @ARGV' out/tests/Raptra.Mac.Tests looks out/seen/windows; rm -rf out/seen/windows/data
+      - name: The app, with its brain
+        if: always()
+        run: sh tools/mac_app.sh out/mac
+      - name: A first start
+        if: always()
+        run: |
+          export RAPTRA_DATA=$PWD/out/data RAPTRA_VAULT=RaptraTest RAPTRA_PC=pretend
+          out/mac/Raptra.app/Contents/MacOS/Raptra > out/seen/app.txt 2>&1 &
+          sleep 15; screencapture -x out/seen/first-start.png; ps ax -o pid,rss,command | grep -v grep | grep Raptra.app
+          kill %1; sleep 2; cat out/seen/app.txt; cat out/data/*.log | tail -60
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>app.raptra.mac</string>
+  <key>CFBundleName</key><string>Raptra</string>
+  <key>CFBundleDisplayName</key><string>Raptra</string>
+  <key>CFBundleExecutable</key><string>Raptra</string>
+  <key>CFBundleIconFile</key><string>raptra</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleShortVersionString</key><string>VERSION</string>
+  <key>CFBundleVersion</key><string>VERSION</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+  <!-- In the menu bar, not in the Dock. -->
+  <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSHumanReadableCopyright</key><string>Raptra contributors, parts by the Freefall contributors. MIT License.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Raptra listens while you hold the talk key, during a live conversation, and for its name if you switch that on.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>macOS writes down what you say, so that Raptra can read it.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Raptra asks System Events to restart, shut down or sign out when you tell it to.</string>
+</dict>
+</plist>

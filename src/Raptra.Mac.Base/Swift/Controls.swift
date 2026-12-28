@@ -27,7 +27,7 @@ func windowElement(_ pid: Int32, _ window: UInt32) -> AXUIElement? {
     let app = appElement(pid)
     for w in elements(value(app, kAXWindowsAttribute)) { var id: CGWindowID = 0; if axWindowNumber(w, &id) == .success, id == window { return w } }
     // An open menu or a panel is not in that list. What lies in its middle belongs to it.
-    guard let info = (CGWindowListCopyWindowInfo(.optionIncludingWindow, window) as? [[String: Any]])?.first, let b = info[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b) else { return nil }
+    guard let info = about(window), let b = info[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b) else { return nil }
     var hit: AXUIElement?
     guard AXUIElementCopyElementAtPosition(app, Float(r.midX), Float(r.midY), &hit) == .success, var e = hit else { return nil }
     for _ in 0..<30 {

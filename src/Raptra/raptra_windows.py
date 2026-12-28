@@ -1,4 +1,4 @@
-"""Starts the Raptra brain for the Windows app.
+"""Starts the Raptra brain for the Windows app, and for the Mac one.
 
 The brain is used as it is. Its instructions to the model list the `open "Name"`
 command for the Mac app only, and tell a Windows model to press the Windows key,
@@ -9,7 +9,9 @@ nothing is replaced and it runs as usual.
 Small models that run on the PC itself (Ollama) often repeat a click that already
 worked, which unticks a box or sends twice. They get one more line after each step.
 
-What Live and the brain's questions need on Windows is in raptra_windows_live.py, long tasks are in
+On a Mac the brain has the line for `open` already. There it only learns what else Raptra can do with it.
+
+What Live and the brain's questions need is in raptra_windows_live.py, long tasks are in
 raptra_windows_agent.py. The user is answered in the language they ask in: raptra_windows_tongue.py.
 """
 
@@ -23,6 +25,8 @@ OPEN_LINES = """- To open an app, a folder or a website, or to switch to an app,
 - Prefer keyboard shortcuts inside an app: ctrl+l focuses a browser address bar, ctrl+t opens a new tab, ctrl+n a new window or document.
 - To pick several items of a list: click the first, then hold ctrl, click each other one, release ctrl.
 - Look at a tick box before you click it, and click only when its state must change. The note after a click says its new state ("Agree" is now checked): then it is done, do not click it again."""
+
+MAC_KEYS = "- Prefer keyboard shortcuts inside an app: cmd+l"
 
 DONE_LINE = (
     "The confirmed commands above have already run. If they did what the task asks, "
@@ -66,16 +70,29 @@ def on_this_pc(argv):
     return any(a.startswith("ollama:") for a in argv)
 
 
+def on_a_mac(text):
+    """Our own sentences to the model, for a Mac."""
+    for windows, mac in (("The PC's", "The Mac's"), ("the PC's", "the Mac's"), ("Windows PC", "Mac"), ("the PC", "the Mac"), ("the Start menu", "Spotlight"), ("Windows reports", "macOS reports"), ('"Notepad"', '"TextEdit"'), ("ctrl", "cmd")):
+        text = text.replace(windows, mac)
+    return text
+
+
 def teach(small=False):
     from freefall.brain import loop, prompt
     from freefall.platforms import resolve_platform
+
+    own_lines = "\n".join(l for l in OPEN_LINES.splitlines() if not l.startswith(("- To open an app", "- Prefer keyboard")))
 
     original = prompt.system_prompt
     commands = prompt.OPEN_COMMAND_LINE.replace('"Safari"', '"Notepad"').replace("cmd+v", "ctrl+v")
 
     def system_prompt(*args, **kw):
         text = original(*args, **kw)
-        if kw.get("app_client") and not kw.get("guide") and resolve_platform(kw.get("platform")) == "windows":
+        here = resolve_platform(kw.get("platform"))
+        if kw.get("app_client") and not kw.get("guide") and here == "macos" and MAC_KEYS in text:
+            # The first line of ours is about `open`, which the brain has said here in its own words.
+            text = text.replace(MAC_KEYS, on_a_mac(own_lines) + "\n" + MAC_KEYS, 1)
+        if kw.get("app_client") and not kw.get("guide") and here == "windows":
             if START_LINE in text and "wait MS " in text and commands not in text:
                 text = text.replace(START_LINE, OPEN_LINES).replace("wait MS ", commands + "wait MS ", 1)
         return text

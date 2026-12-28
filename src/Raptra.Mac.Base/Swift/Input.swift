@@ -52,9 +52,11 @@ func post(_ e: CGEvent, _ pid: Int32, _ window: UInt32, _ tag: Int64) -> Int32 {
 
 @_cdecl("raptra_text") public func raptraText(_ s: UnsafePointer<UInt16>, _ n: Int32, _ pid: Int32, _ tag: Int64) -> Int32 {
     var ok: Int32 = 1
+    // A letter that is on the keyboard goes out as its key, with Shift where a hand would hold it: some apps look at that.
+    let found = n == 1 ? raptraLayout(s[0]) : -1, key = max(0, found)
     for down in [true, false] where ok == 1 {
-        guard let e = CGEvent(keyboardEventSource: hands, virtualKey: 0, keyDown: down) else { return 0 }
-        e.flags = []
+        guard let e = CGEvent(keyboardEventSource: hands, virtualKey: UInt16(key & 0xFFFF), keyDown: down) else { return 0 }
+        e.flags = key & 0x10000 != 0 ? .maskShift : []
         e.keyboardSetUnicodeString(stringLength: Int(n), unicodeString: s)
         ok = post(e, pid, 0, tag)
     }

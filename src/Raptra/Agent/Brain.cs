@@ -27,15 +27,19 @@ public sealed class BrainProcess : IDisposable
     {
         foreach (var p in (string?[])[
             Environment.GetEnvironmentVariable("RAPTRA_BRAIN_PYTHON"),
+#if MAC
+            Path.Combine(Host.Files, "brain", "python", "bin", "python3")])
+#else
             Path.Combine(AppContext.BaseDirectory, "brain", "python", "python.exe"),
             Path.Combine(AppContext.BaseDirectory, "..", "brain", "python", "python.exe"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Freefall", "brain", "python", "python.exe")])
+#endif
             if (!string.IsNullOrEmpty(p) && File.Exists(p)) return Path.GetFullPath(p);
         return null;
     }
 
-    /// The brain through our start file, which tells the model what this app can do on Windows.
-    static string[] Entry => Path.Combine(AppContext.BaseDirectory, "raptra_windows.py") is var f && File.Exists(f) ? [f] : ["-m", "freefall.cli"];
+    /// The brain through our start file, which tells the model what this app can do.
+    static string[] Entry => Path.Combine(Host.Files, "raptra_windows.py") is var f && File.Exists(f) ? [f] : ["-m", "freefall.cli"];
 
     static bool Free(int port)
     {
@@ -46,7 +50,7 @@ public sealed class BrainProcess : IDisposable
     public static void Warm()
     {
         if (Python() is not { } python) return;
-        using var p = Process.Start(new ProcessStartInfo(python, ["-I", "-B", "-X", "utf8", .. Entry, "serve", "--help"]) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, WorkingDirectory = AppContext.BaseDirectory });
+        using var p = Process.Start(new ProcessStartInfo(python, ["-I", "-B", "-X", "utf8", .. Entry, "serve", "--help"]) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, WorkingDirectory = Host.Files });
         p?.StandardOutput.ReadToEnd();
         p?.WaitForExit(20_000);
     }

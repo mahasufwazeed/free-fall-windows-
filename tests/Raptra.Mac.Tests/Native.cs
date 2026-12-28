@@ -127,8 +127,8 @@ static partial class Native
         Lib.Cursor(out var px, out var py);
         check("the pointer is where the click went", Math.Abs(px - cx) <= 1 && Math.Abs(py - cy) <= 1, $"{px},{py} wanted {cx},{cy}");
         Do("press cmd+a");
-        Do("type \"Hand: äöü தமிழ் 😀 a+b\"");
-        check("typed text arrives whole", True(() => Uia.ValueOf(field) == "Hand: äöü தமிழ் 😀 a+b"), Uia.ValueOf(field));
+        Do("type \"Hand: äöü தமிழ் 😀 a+b Two\"");
+        check("typed text arrives whole", True(() => Uia.ValueOf(field) == "Hand: äöü தமிழ் 😀 a+b Two"), Uia.ValueOf(field));
         Do("press cmd+z");
         check("a shortcut works", True(() => Uia.ValueOf(field)?.StartsWith("written") == true), Uia.ValueOf(field));
         Thread.Sleep(200);
@@ -156,7 +156,7 @@ static partial class Native
         True(() => WindowList.Front()?.Pid != win.Pid);
         InputPoster.BackgroundKeys(Planner.Plan(LineParser.Parse("type \"behind\""), map), win.Hwnd);
         check("keys reach an app behind the others", True(() => Uia.ValueOf(field) == "behind", 3000), Uia.ValueOf(field));
-        check("minimised", SystemControl.Run(new Quick(Raptra.Core.Do.Minimise), win.Hwnd).Length > 0 && True(() => Desktop.IsIconic(win.Hwnd)), null);
+        check("minimised", SystemControl.Run(new Quick(Raptra.Core.Do.Minimise), win.Hwnd).Length > 0 && True(() => Desktop.IsIconic(win.Hwnd)), $"{win.Pid} runs {Processes.StartTime(win.Pid) is not null}, window {win.Hwnd} of {Lib.WindowPid((uint)win.Hwnd)}: " + string.Join(" | ", WindowList.All().Where(w => w.Pid == win.Pid).Select(w => $"{w.Hwnd} {w.Title} {w.Rect.W}x{w.Rect.H} shown {w.OnScreen} iconic {Desktop.IsIconic(w.Hwnd)}")));
         check("and back", SystemControl.Run(new Quick(Raptra.Core.Do.Restore), win.Hwnd).Length > 0 && True(() => !Desktop.IsIconic(win.Hwnd) && WindowList.All().Any(w => w.Hwnd == win.Hwnd && w.OnScreen)), null);
         Uia.SetValue(field, "");
         check("the app closes", SystemControl.CloseApp("TextEdit").Length > 0, null);

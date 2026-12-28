@@ -1,3 +1,5 @@
+using System.IO;
+
 namespace Raptra.Core;
 
 /// Which computer this is. Almost everything is the same on both; what is not asks here.
@@ -6,6 +8,9 @@ public static class Host
     /// Tests set it, to try the words and the keys of a Mac on Windows.
     public static bool Mac { get; set; } = OperatingSystem.IsMacOS();
     public static string Wire => Mac ? "macos" : "windows";
+
+    /// Where Raptra's own files are. In a Mac app only programs lie next to the program; the rest is in "Resources".
+    public static readonly string Files = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Resources")) is var r && OperatingSystem.IsMacOS() && Directory.Exists(Path.Combine(r, "brain")) ? r : AppContext.BaseDirectory;
 
     /// The same sentence for a Mac. The texts are written for a PC with Windows.
     public static string Here(string s)

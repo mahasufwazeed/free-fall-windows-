@@ -78,8 +78,15 @@ func flipped(_ r: CGRect) -> CGRect {
 
 @_cdecl("raptra_front") public func raptraFront() -> Int32 { NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0 }
 
+/// One window, also when it is minimised: then only the list of all windows has it.
+func about(_ window: UInt32) -> [String: Any]? {
+    guard window != 0 else { return nil }
+    if let w = (CGWindowListCopyWindowInfo(.optionIncludingWindow, window) as? [[String: Any]])?.first { return w }
+    return (CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]])?.first { ($0[kCGWindowNumber as String] as? Int) == Int(window) }
+}
+
 @_cdecl("raptra_window_pid") public func raptraWindowPid(_ window: UInt32) -> Int32 {
-    guard window != 0, let w = (CGWindowListCopyWindowInfo(.optionIncludingWindow, window) as? [[String: Any]])?.first else { return 0 }
+    guard let w = about(window) else { return 0 }
     return Int32(w[kCGWindowOwnerPID as String] as? Int ?? 0)
 }
 
