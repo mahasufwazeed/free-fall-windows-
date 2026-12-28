@@ -11,7 +11,7 @@ public static class Describe
         "pageup" => "Page Up", "pagedown" => "Page Down", "home" => "Home", "end" => "End",
         var s => s.Length == 1 ? s.ToUpperInvariant() : char.ToUpperInvariant(s[0]) + s[1..],
     };
-    static string Chord(IEnumerable<string> keys) => string.Join("+", keys.Select(KeyName));
+    static string Chord(IEnumerable<string> keys) => Host.Keys(string.Join("+", keys.Select(KeyName)));
 
     public static string Line(string raw)
     {

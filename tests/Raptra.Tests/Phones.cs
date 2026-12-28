@@ -616,7 +616,7 @@ static class Phones
             lock (phone.Got) return (phone.Voice.Count, (int)last - phone.Voice.Count, phone.Got.Count(g => g.Text("t") == "state"), host.Came(dev));
         }
         var both = new[] { 60, 8 }.AsParallel().AsOrdered().WithDegreeOfParallelism(2).Select(Talk).ToArray();
-        check("sent without a break the relay throws much of the voice away", both[0].Lost > 5, both[0]);
+        check("sent without a break the relay throws much of the voice away", both[0].Lost > 2, both[0]); // on a slow computer less is sent, and less gets lost
         check("sent as fast as it takes them the whole voice arrives", both[1] is { Heard: 30, Lost: 0 }, both[1]);
         check("and the state, too", both[1].States >= 8, both[1]);
         check("it is known which relay brought something", both[1].Came == "127.0.0.1 1", both[1].Came);

@@ -147,7 +147,7 @@ static class Whole
                     check($"{mode}: “click save” on the phone clicks it, without a model", Until(() => Saw("click save"), 8) && model.Requests.Count == 0, string.Join(" / ", New()) + Log());
 
                     Until(Ended, 4);
-                    model.Play($"click {At("Name")}\npress cmd+a\ntype \"From the phone, வணக்கம்\"\ndone \"The name is in\"\n"); Front();
+                    model.Play($"click {At("Name")}\npress cmd+a\ntype \"From the phone, வணக்கம்\"\n---\nsay \"The name is in\"\ndone \"ok\"\n"); Front();
                     ph.Do("write something into the name field for me please");
                     check($"{mode}: the model writes into a field", Until(() => Saw("name From the phone, வணக்கம்"), 20), string.Join(" / ", New()) + Log(14));
                     check($"{mode}: and the phone hears the answer", Until(() => Ended() && S().ToString().Contains("The name is in"), 12), S().ToString());
@@ -224,7 +224,7 @@ static class Whole
             check("no window failed", !Log(9000).Contains(" ui: ") && !Log(9000).Contains(" crash: "), string.Join("\n", Log(9000).Split('\n').Where(l => l.Contains(" ui: ") || l.Contains(" crash: "))));
             Console.WriteLine($"     memory: {Shell("/bin/ps", "-o", "rss=", "-p", $"{_p!.Id}").Trim()} KB");
             Say("leave");
-            check("the phone leaves", Until(() => relay.Clients <= 1, 6), relay.Clients);
+            check("the phone leaves, and the Mac closes its line", Until(() => relay.Clients == 2, 6), relay.Clients); // the two of the phone itself
             check("it ends", Stop(), Log());
         }
         finally

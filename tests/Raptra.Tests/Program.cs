@@ -91,8 +91,10 @@ Check("other scripts' digits and spaces", LineParser.Parse("click\u3000\uff11\uf
 Check("never locks or signs out", Keys.IsSessionChord(["win", "l"]) && Keys.IsSessionChord(["ctrl", "alt", "delete"]) && Keys.IsSessionChord(["command", "l"]) && Keys.IsSessionChord(["rightctrl", "alt", "del"]) && !Keys.IsSessionChord(["ctrl", "l"]));
 Host.Mac = true;
 Check("nor on a Mac", Keys.IsSessionChord(["ctrl", "cmd", "q"]) && Keys.IsSessionChord(["cmd", "shift", "q"]) && Keys.IsSessionChord(["option", "shift", "command", "q"]) && !Keys.IsSessionChord(["cmd", "q"]) && !Keys.IsSessionChord(["cmd", "c"]) && !Keys.IsSessionChord(["ctrl", "q"]));
+Check("cmd is for the app there, and is called Command", new[] { "press cmd+a", "press cmd+shift+z", "press ctrl+a" }.All(l => Raptra.Agent.Executor.NotForAnApp(LineParser.Parse(l)) is null) && new[] { "press cmd+tab", "press cmd+space" }.All(l => Raptra.Agent.Executor.NotForAnApp(LineParser.Parse(l)) is not null) && Describe.Line("press cmd+a") == "Press Command+A" && Describe.Line("press option+left") == "Press Option+Left", Describe.Line("press cmd+a"));
 Check("a Mac looks for its own file", Updates.Program.StartsWith("Raptra-Mac-") && Updates.Program.EndsWith(".zip"), Updates.Program);
 Host.Mac = false;
+Check("on Windows it belongs to the PC", Raptra.Agent.Executor.NotForAnApp(LineParser.Parse("press win+r")) is not null && Raptra.Agent.Executor.NotForAnApp(LineParser.Parse("press ctrl+a")) is null && Describe.Line("press win+r") == "Press Win+R");
 #if !MAC
 Check("shortcut text", Raptra.UI.Tray.Parse("Ctrl+Shift+Space") is { Mods: 6, Vk: 0x20 }, Raptra.UI.Tray.Parse("Ctrl+Shift+Space"));
 #endif
