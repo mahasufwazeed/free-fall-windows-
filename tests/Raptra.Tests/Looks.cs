@@ -102,7 +102,7 @@ static class Looks
             Now(Assist.Off, "", ""); Settle(600);
 
             var set = new SettingsWindow(app);
-            foreach (var page in (string[])["General", "Voice", "Models", "Workflows", "Memory", "Phone", "Safety", "Shortcuts", "Privacy", "About"]) { set.Go(page); Shoot(set, "settings-" + page, page is "Models" ? 1800 : page is "Voice" or "Privacy" ? 900 : 150); }
+            foreach (var page in (string[])["General", "Voice", "Models", "Workflows", "Memory", "Contacts", "Phone", "Safety", "Shortcuts", "Privacy", "About"]) { set.Go(page); Shoot(set, "settings-" + page, page is "Models" ? 1800 : page is "Voice" or "Privacy" ? 900 : 150); }
             // The page About, from the question to the finished download
             var installed = Path.Combine(AppContext.BaseDirectory, "raptra-files.txt");
             File.WriteAllText(installed, "");
