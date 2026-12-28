@@ -115,8 +115,9 @@ static partial class Native
                 Thread.Sleep(i % 4 * 25);
                 Do("press cmd+a");
                 Thread.Sleep(i % 3 * 20);
+                var held = Lib.Flags();
                 Do($"type \"New {i} வண\"");
-                if (!True(() => Uia.ValueOf(field) == $"New {i} வண", 1500)) lost.Add($"round {i}: “{Uia.ValueOf(field)}”, in front {WindowList.Front()?.Title}, got\n" + string.Join("\n", File.ReadAllLines(log).Skip(from)));
+                if (!True(() => Uia.ValueOf(field) == $"New {i} வண", 1500)) lost.Add($"round {i}: “{Uia.ValueOf(field)}”, in front {(WindowList.Front() is { } f ? Processes.Name(f.Pid) : "nobody")}, held {held:x}, got\n" + string.Join("\n", File.ReadAllLines(log).Skip(from)));
             }
             check("a shortcut and text behind it, 40 times", lost.Count == 0, $"{lost.Count} lost\n{string.Join("\n", lost.Take(3))}");
         }
