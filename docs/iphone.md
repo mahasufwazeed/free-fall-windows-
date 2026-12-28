@@ -40,17 +40,12 @@ What each of these does is the same as [on Android](phone.md).
 - **Everything else** goes encrypted through the same relays as [on Android](phone.md#how-they-find-each-other). They see that something is sent, how much, when and from which address, never what.
 - The secret of the link is kept by the browser in a form that not even this page can read out. **Cut the link** in its settings, or **Remove** in Settings > Phone on the PC, ends it.
 
-## Native iOS preview (personal installation)
+## As a real app, for people with a Mac
 
-The native target in `ios/Raptra.xcodeproj` bundles the same companion interface and encrypted protocol, so it does not need the web page to be deployed to use it. It runs on iOS/iPadOS 16.4 or later.
+The folder [`ios`](../ios) holds the same Raptra as an app of its own, with a scanner for the code and a place among your apps. It is not in the App Store: to put it on your iPhone you need a Mac with Xcode and an Apple account. The page above does the same without either.
 
-On a Mac with Xcode installed:
+1. On a Mac with Xcode, open `ios/Raptra.xcodeproj`. Select the target **Raptra**, then **Signing & Capabilities**, and choose your own team. If Xcode asks for it, change the bundle identifier.
+2. Connect the iPhone, trust the Mac, choose the iPhone at the top and press **Run**. iOS asks once for its Developer Mode.
+3. On the PC or Mac: Settings > Phone > **Connect a phone** > **iPhone**. On the iPhone: **Scan the code**, tap **Link**, compare the four digits, and allow it.
 
-1. Open `ios/Raptra.xcodeproj` in Xcode, select the **Raptra** target under **Signing & Capabilities**, and select your own development team. If needed change its bundle identifier to one available to your team.
-2. Connect and unlock your iPhone, trust the Mac, select the iPhone as the run destination, and press Run. Enable Developer Mode on the iPhone if prompted.
-3. In Raptra on Mac, open Settings > Phone > Connect a phone > iPhone. On the iPhone, open Raptra and choose **Scan the code** (or paste the code).
-4. Tap **Link**, compare the four digits on both screens, and approve on the Mac.
-
-The native app is still a preview. The unsigned device build from CI is **not** an installable signed IPA; signing with your Apple account is required on your own iPhone. Simulator builds cannot run on a physical device. Camera, real microphone/audio, background behavior, and the permissions on an actual Mac/iPhone must be checked on your devices. iOS does not allow this companion to freely control other iPhone apps or to listen continuously in the background.
-
-The camera scans only the pairing code, without sending any frame. The bundled web assets are served on a loopback-only interface; WebKit keeps the pairing keys on the device. The existing relay and approval safeguards remain unchanged.
+Needs iOS 16.4 or newer. The camera looks only for the code, and no picture is kept or sent. The microphone is used while you talk to Raptra. It has been tested on simulated iPhones only: the camera, the microphone and the loudspeaker of a real one have not been tried yet.
