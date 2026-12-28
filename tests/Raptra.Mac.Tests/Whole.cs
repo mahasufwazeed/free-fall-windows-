@@ -101,11 +101,15 @@ static class Whole
             if (code.IndexOf("&n=") < 0) return;
             var secret = PairCode.Bytes(code[(code.IndexOf("s=") + 2)..code.IndexOf("&n=")]);
             if (secret is null) return;
-            using var ph = new CodePhone(relay.Address, secret, "Test iPhone");
-            var joined = Task.Run(() => ph.Join(25));
+            using var guest = new CodePhone(relay.Address, secret, "Test iPhone");
+            var joined = Task.Run(() => guest.Join(25));
             check("the Mac asks before it lets a phone in", Until(() => Parts().Any(n => n.Name.Contains("Let “Test iPhone” control this Mac?")), 10), Words());
             Look("app-asks");
-            check("Allow lets it in", Push("Allow") && joined.Wait(26_000) && joined.Result, Log());
+            check("Allow lets it in", Push("Allow") && joined.Wait(26_000) && joined.Result && Until(() => guest.Last("paired") is not null, 6), Log());
+            // From now on with a secret of its own, as the app does it
+            if (guest.Last("paired") is not { } paired || PairCode.Bytes(paired.Text("secret")) is not { } own) return;
+            using var ph = new CodePhone(relay.Address, own, "Test iPhone");
+            check("it comes back with a secret of its own", ph.Join(8), Log());
 
             JsonElement S() { ph.Ping(); return ph.Last("state") ?? default; }
             string Line(string part, string name) => S() is { ValueKind: JsonValueKind.Object } st && st.TryGetProperty(part, out var x) && x.ValueKind == JsonValueKind.Object ? x.Text(name) : "";

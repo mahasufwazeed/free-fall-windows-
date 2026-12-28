@@ -105,8 +105,8 @@ static class Looks
             if (only.Length < 2) bad += Aloud(set);
             foreach (var page in (string[])["General", "Voice", "Models", "Workflows", "Memory", "Contacts", "Phone", "Safety", "Shortcuts", "Privacy", "About"])
                 try { set.Go(page); Shoot(set, "settings-" + page); } catch (Exception e) { bad++; Console.WriteLine($"FAIL settings-{page}: {e}"); }
-            set.Go("Phone");
             app.Phones.StartPairing("tcp://127.0.0.1:1");
+            set.Go("Phone");
             Settle(500);
             Shoot(set, "settings-Phone-code");
             app.Phones.StopPairing();

@@ -50,6 +50,15 @@ jobs:
       - name: The app and a phone
         if: always()
         run: perl -e 'alarm 420; exec @ARGV' out/tests/Raptra.Mac.Tests app out/mac/Raptra.app out/seen/app
+      - name: The packed app # unpacked again, as a person would
+        run: |
+          mkdir out/again && ditto -x -k out/mac/Raptra-Mac-*.zip out/again && codesign --verify --strict --deep out/again/Raptra.app
+          diff -r out/again/Raptra.app out/mac/Raptra.app; shasum -a 256 out/mac/Raptra-Mac-*.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ matrix.on }}
+          path: out/mac/Raptra-Mac-*.zip
+          compression-level: 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -59,13 +68,13 @@ jobs:
             out/mac/*.txt
           if-no-files-found: ignore
   iphone: # The web app in Safari on a simulated iPhone, linked to the PC's own code
-    runs-on: macos-15-intel
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Switch an iPhone on # takes minutes, so it does that beside the rest
         run: |
-          id=$(xcrun simctl list devices available -j | jq -r '[.devices|to_entries[]|select(.key|contains("iOS-18"))|.value[]|select(.name=="iPhone 16")][-1].udid')
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices|to_entries[]|select(.key|contains("iOS"))|.value[]|select(.name|test("^iPhone 1[67]$"))][-1].udid')
           echo "IPHONE_ID=$id" >> $GITHUB_ENV; nohup xcrun simctl boot $id > /dev/null 2>&1 &
       - uses: actions/setup-dotnet@v4
         with:

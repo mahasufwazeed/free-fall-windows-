@@ -51,7 +51,9 @@ before(async () => {
   address = `http://localhost:${port + 1}/`
   hash = '#' + host.code.replace(/^raptra:\/\/pair\?/, '')
   for (let i = 0; i < 120; i++) { try { await ask('GET', '/status'); break } catch (e) { if (i === 119) throw e; await wait(500) } }
-  session = (await ask('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'safari', platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': phone.udid } } })).sessionId
+  // Safari's first start takes longer than its driver waits, so it is opened before, and asked more than once.
+  try { simctl('openurl', phone.udid, address); await wait(20_000); shot('safari') } catch (e) { console.log(`opening Safari: ${e.message}`) }
+  for (let i = 1; !session; i++) try { session = (await ask('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'safari', platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': phone.udid } } })).sessionId } catch (e) { console.log(`try ${i}: ${e.message}`); if (i === 6) throw e; await wait(5000) }
 }, { timeout: 900_000 })
 after(async () => {
   host?.end(); server?.close()
