@@ -2,7 +2,7 @@
 name: Mac preview
 on:
   push:
-    branches: [next, feat/apple-platforms]
+    branches: [next]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,7 +15,6 @@ jobs:
     runs-on: ${{ matrix.on }}
     concurrency: # a newer push waits for the machine and does not take it away from a test that runs
       group: mac-${{ github.ref_name }}-${{ matrix.on }}
-      cancel-in-progress: ${{ github.ref_name == 'feat/apple-platforms' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -75,7 +74,7 @@ jobs:
             out/seen
             out/mac/*.txt
           if-no-files-found: ignore
-  iphone: # The web app in Safari on a simulated iPhone, linked to the PC's own code
+  iphone: # The app of ios/ and the page in Safari on a simulated iPhone, linked to the PC's own code
     strategy:
       fail-fast: false
       matrix:
@@ -83,23 +82,39 @@ jobs:
     runs-on: ${{ matrix.on }}
     concurrency:
       group: iphone-${{ github.ref_name }}-${{ matrix.on }}-${{ matrix.ios }}
-      cancel-in-progress: ${{ github.ref_name == 'feat/apple-platforms' }}
-    timeout-minutes: 55
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 11.0.x
-      - name: The other side # first: an iPhone that starts leaves an Intel Mac no time for anything else
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The other side # first: an iPhone that starts leaves a Mac little time for anything else
+        id: other
         run: |
-          sh tools/mac.sh out/mac & dotnet build tests/Raptra.Mac.Tests -c Debug -o out/tests --nologo -v q; wait
+          sh tools/mac.sh out/mac
+          dotnet build tests/Raptra.Mac.Tests -c Debug -o out/tests --nologo -v q
           cp out/mac/libraptra.dylib out/tests/; mkdir -p out/seen
-      - name: Switch an iPhone on
+      - name: The app for a real iPhone, not signed
         run: |
-          id=$(xcrun simctl list devices available -j | jq -r '[.devices|to_entries[]|select(.key|contains("${{ matrix.ios }}"))|.value[]|select(.name|test("^iPhone 1[67]$"))][-1].udid')
-          echo "IPHONE_ID=$id" >> $GITHUB_ENV; xcrun simctl boot $id
-      - name: The iPhone
-        run: sudo safaridriver --enable; SHOTS=$PWD/out/seen RAPTRA_TESTS=$PWD/out/tests/Raptra.Mac.Tests node --test --test-reporter=spec web/tests/iphone.test.mjs
+          xcodebuild -version
+          plutil -lint ios/Raptra/Info.plist ios/Raptra.xcodeproj/project.pbxproj
+          xcodebuild -quiet -project ios/Raptra.xcodeproj -scheme Raptra -configuration Release -destination 'generic/platform=iOS' -derivedDataPath out/ios-device CODE_SIGNING_ALLOWED=NO build
+      - name: Switch an iPhone on
+        id: phone
+        if: ${{ !cancelled() && steps.other.outcome == 'success' }}
+        run: |
+          id=$(xcrun simctl list devices available -j | jq -er '[.devices|to_entries[]|select(.key|contains("${{ matrix.ios }}"))|.value[]|select(.name|test("^iPhone 1[67]$"))][-1].udid')
+          echo "IPHONE_ID=$id" >> $GITHUB_ENV; xcrun simctl boot $id; xcrun simctl bootstatus $id -b
+          xcrun simctl spawn $id defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+      - name: With a finger and its keyboard, the app and the page in Safari
+        if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
+        run: SHOTS=$PWD/out/seen RAPTRA_TESTS=$PWD/out/tests/Raptra.Mac.Tests node tools/ios_test.mjs
+      - name: Inside the page in Safari
+        if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
+        run: sudo safaridriver --enable; SHOTS=$PWD/out/seen RAPTRA_TESTS=$PWD/out/tests/Raptra.Mac.Tests perl -e 'alarm 900; exec @ARGV' node --test --test-reporter=spec web/tests/iphone.test.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -118,6 +133,7 @@ jobs:
       - run: node --test web/tests/parts.test.mjs
       - run: python3 tests/apple_packaging.py -v
       - run: for f in web/js/*.js tools/ios_test.mjs; do node --check "$f"; done
+
   companion-browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -129,59 +145,3 @@ jobs:
       - run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.56.1
       - run: npx --no-install playwright install --with-deps chromium webkit
       - run: node --test web/tests/companion.test.mjs
-  ios-native:
-    concurrency:
-      group: ios-native-${{ github.ref_name }}-${{ matrix.on }}-${{ matrix.ios }}
-      cancel-in-progress: ${{ github.ref_name == 'feat/apple-platforms' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: [{ on: macos-26, ios: iOS-26 }, { on: macos-15, ios: iOS-18 }]
-    runs-on: ${{ matrix.on }}
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 11.0.x
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Build unsigned iOS device app
-        id: device
-        run: |
-          xcodebuild -version
-          plutil -lint ios/Raptra/Info.plist ios/Raptra.xcodeproj/project.pbxproj
-          xcodebuild -project ios/Raptra.xcodeproj -scheme Raptra -configuration Release -destination 'generic/platform=iOS' -derivedDataPath out/ios-device CODE_SIGNING_ALLOWED=NO build
-          mkdir -p out/ios-artifacts
-          ditto -c -k --keepParent out/ios-device/Build/Products/Release-iphoneos/Raptra.app out/ios-artifacts/Raptra-iOS-unsigned-device.zip
-      - name: Prepare the test PC
-        run: |
-          sh tools/mac.sh out/mac
-          dotnet build tests/Raptra.Mac.Tests -c Debug -o out/tests --nologo -v q
-          cp out/mac/libraptra.dylib out/tests/
-      - name: Boot iPhone
-        run: |
-          id=$(xcrun simctl list devices available -j | jq -er '[.devices|to_entries[]|select(.key|contains("${{ matrix.ios }}"))|.value[]|select(.name|startswith("iPhone"))][-1].udid')
-          echo "IPHONE_ID=$id" >> "$GITHUB_ENV"
-          xcrun simctl boot "$id"
-          xcrun simctl bootstatus "$id" -b
-      - name: Native iOS pairing and safety test
-        env:
-          RAPTRA_TESTS: ${{ github.workspace }}/out/tests/Raptra.Mac.Tests
-        run: node tools/ios_test.mjs
-      - name: Package simulator app
-        if: always()
-        run: |
-          if test -d out/ios-native/Build/Products/Debug-iphonesimulator/Raptra.app; then
-            mkdir -p out/ios-artifacts
-            ditto -c -k --keepParent out/ios-native/Build/Products/Debug-iphonesimulator/Raptra.app out/ios-artifacts/Raptra-iOS-simulator.zip
-          fi
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ios-native-${{ matrix.on }}-${{ matrix.ios }}
-          path: |
-            out/ios-artifacts/*.zip
-            out/ios-native-tests.xcresult
-          if-no-files-found: ignore

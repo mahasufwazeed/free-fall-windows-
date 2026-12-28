@@ -316,7 +316,7 @@ function joinPage() {
   )), h('div.base', {}, ui.joinProblem && note(ui.joinProblem, 'bad'),
     offered && !home && act(`Link ${name}`, () => join(offered), '.main.high'),
     offered && home && [act('Link it here in Safari instead', () => join(offered), '.high'), say(ui.copied ? 'Copied. Paste it in Raptra' : 'Raptra is there already? Copy the code', async () => { try { await navigator.clipboard.writeText(offered); ui.copied = true } catch { ui.joinProblem = 'It could not be copied.' } changed() }, '.soft')],
-    ui.typing ? [h('label.field.cut', {}, h('input', { placeholder: 'https://…#s=…', 'aria-label': 'Code', value: ui.code, autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'go', oninput: e => { ui.code = e.target.value; changed() }, onkeydown: e => { if (e.key === 'Enter') { e.target.blur(); join(ui.code) } } })), h('div.pair', {}, act('Paste', paste), act('Connect', () => join(ui.code), '.main', { disabled: !ui.code.trim() }))]
+    ui.typing ? [h('label.field.cut', {}, h('input', { placeholder: 'https://…#s=…', 'aria-label': 'Code', value: ui.code, autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'go', oninput: e => { ui.code = e.target.value; changed() }, onkeydown: e => { if (e.key === 'Enter') { e.target.blur(); join(ui.code) } } })), h('div.pair', {}, act('Paste', paste), act('Connect', () => join(ui.code), '.main', { disabled: !ui.code.trim() }))]
       : offered ? null : [native && act('Scan the code', () => webkit.messageHandlers.raptraNative.postMessage('scan'), '.main.high'), act('Paste the code', () => { ui.typing = true; changed(); if (!native) paste() }, native ? '.high' : '.main.high')]))
 }
 

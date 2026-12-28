@@ -29,6 +29,7 @@ final class CompanionController: UIViewController, WKNavigationDelegate, WKUIDel
     private var web: WKWebView!
     private var server: LocalWeb?
     private let status = UILabel()
+    private var loaded = false, tries = 0
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -58,27 +59,43 @@ final class CompanionController: UIViewController, WKNavigationDelegate, WKUIDel
             status.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
             status.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24)
         ])
+        NotificationCenter.default.addObserver(self, selector: #selector(back), name: UIApplication.willEnterForegroundNotification, object: nil)
+        serve()
+    }
+
+    /// Hands the page to the web view. iOS may close this little server while the app sleeps: a page that is on the
+    /// screen works on without it, and a page that has to be loaded again gets a new one.
+    private func serve() {
         guard let root = Bundle.main.resourceURL?.appendingPathComponent("Web") else { fail("Companion files are missing."); return }
+        server?.stop()
         do {
-            server = try LocalWeb(root: root)
-            server?.start { [weak self] result in
+            let next = try LocalWeb(root: root)
+            server = next
+            next.start { [weak self, weak next] result in
+                guard let self, let next, self.server === next else { return }
                 switch result {
-                case .success: self?.web.load(URLRequest(url: LocalWeb.origin))
-                case .failure: self?.fail("Cannot start the companion. Quit Raptra and open it again.")
+                case .success: if !self.loaded { self.web.load(URLRequest(url: LocalWeb.origin)) }
+                case .failure: self.server = nil; if !self.loaded { self.again("Cannot start the companion. Quit Raptra and open it again.") }
                 }
             }
-        } catch { fail("Cannot start the companion. Quit Raptra and open it again.") }
+        } catch { server = nil; if !loaded { again("Cannot start the companion. Quit Raptra and open it again.") } }
     }
+    private func again(_ message: String) {
+        guard tries < 5 else { fail(message); return }
+        tries += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in if let self, !self.loaded { self.serve() } }
+    }
+    @objc private func back() { if !loaded { tries = 0; serve() } }
 
     private func trusted(_ url: URL?) -> Bool {
         url?.scheme == "http" && url?.host == "127.0.0.1" && url?.port == Int(LocalWeb.port)
     }
 
     private func fail(_ message: String) { status.text = message; status.isHidden = false }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { status.isHidden = true }
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fail("The companion could not load. Quit and open Raptra again.") }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { fail("The companion could not load. Quit and open Raptra again.") }
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.load(URLRequest(url: LocalWeb.origin)) }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded = true; tries = 0; status.isHidden = true }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { again("The companion could not load. Quit and open Raptra again.") }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { again("The companion could not load. Quit and open Raptra again.") }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { loaded = false; serve() }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         decisionHandler(trusted(navigationAction.request.url) && navigationAction.targetFrame?.isMainFrame == true ? .allow : .cancel)
@@ -86,7 +103,7 @@ final class CompanionController: UIViewController, WKNavigationDelegate, WKUIDel
 
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
         let allowed = origin.protocol == "http" && origin.host == "127.0.0.1" && origin.port == Int(LocalWeb.port) && frame.isMainFrame && type == .microphone
-        decisionHandler(allowed ? .prompt : .deny)
+        decisionHandler(allowed ? .grant : .deny) // iOS itself asks for the microphone; once is enough
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {

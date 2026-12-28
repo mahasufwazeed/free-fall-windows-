@@ -90,25 +90,6 @@ static partial class Native
         Console.WriteLine($"     settings: {SystemControl.Run(new Quick(Do.Battery), 0)} | {SystemControl.Run(new Quick(Do.Network), 0)}");
     }
 
-    /// For the web app in the simulator: a tap as a person makes it, not as a test driver does.
-    public static int Finger(double x, double y)
-    {
-        try
-        {
-            var win = Until(() => WindowList.All().FirstOrDefault(w => w.OnScreen && !w.Tool && Processes.Name(w.Pid) == "Simulator" && w.Rect is { W: > 150, H: > 300 }), 20000);
-            if (win is null) { Console.WriteLine("the simulator has no window: " + string.Join(" | ", WindowList.All().Where(w => w.OnScreen).Select(w => $"{Processes.Name(w.Pid)} {w.Rect}"))); return 1; }
-            Desktop.Activate(win.Hwnd);
-            Thread.Sleep(400);
-            var screen = new Uia().Window(win.Hwnd) is { } root ? All(root).FirstOrDefault(n => n.Class == "iOSContentGroup") : null;
-            if (screen is null) { Console.WriteLine($"no screen of an iPhone in {win.Rect}"); return 1; }
-            var (px, py) = ((int)Math.Round(screen.Rect.X + screen.Rect.W * x), (int)Math.Round(screen.Rect.Y + screen.Rect.H * y));
-            new InputPoster().Drive(Planner.Plan(LineParser.Parse($"click {px} {py}"), new Mapping(new RectD(0, 0, 4000, 4000), 4000, 4000)), (_, _) => true, _ => true);
-            Console.WriteLine($"a finger at {px},{py}, on a screen at {screen.Rect}, window {win.Rect}");
-            return 0;
-        }
-        catch (Exception e) { Console.WriteLine(e.Message); return 1; }
-    }
-
     /// The real keyboard, many times: a shortcut, and text right behind it. None of it may get lost.
     static void Often(Action<string, bool, object?> check, string folder)
     {

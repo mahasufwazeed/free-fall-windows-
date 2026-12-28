@@ -26,6 +26,7 @@ final class LocalWeb {
         self.root = root
         let options = NWParameters.tcp
         options.requiredInterfaceType = .loopback
+        options.allowLocalEndpointReuse = true // the one before may still be closing
         options.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: Self.port)!)
         listener = try NWListener(using: options)
     }
@@ -87,5 +88,6 @@ final class LocalWeb {
         connection.send(content: bytes, completion: .contentProcessed { _ in connection.cancel() })
     }
 
+    func stop() { listener.cancel() }
     deinit { listener.cancel() }
 }

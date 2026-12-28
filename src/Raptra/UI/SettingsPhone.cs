@@ -35,7 +35,7 @@ public sealed partial class SettingsWindow
                 var left = Ui.Text("", "Note", new(0, 0, 0, 12));
                 _left = () => left.Text = $"Good for {Math.Max(0, (int)p.PairLeft.TotalMinutes)}:{Math.Max(0, p.PairLeft.Seconds):00} more minutes, and for one phone.";
                 _left();
-                var words = Ui.Column(Ui.Text("Scan this with the phone", "Strong", new(0, 6, 0, 8)), Ui.Text(_iphone ? "1.  In Raptra for iOS, tap “Scan the code”. Or point the iPhone camera at it to open the web companion.\n2.  If using Safari, add Raptra to the Home Screen.\n3.  Tap “Link”, compare the four digits, and allow it here." : "1.  Open Raptra on the phone.\n2.  Tap “Scan the code”.\n3.  Allow it here.", "Note", new(0, 0, 0, 10)), left, Ui.Row(copy, stop));
+                var words = Ui.Column(Ui.Text("Scan this with the phone", "Strong", new(0, 6, 0, 8)), Ui.Text(_iphone ? "1.  Point the camera of the iPhone at it, and open the page.\n2.  Tap Share (on newer iPhones inside •••), then “Add to Home Screen”.\n3.  Open Raptra there, tap “Link”, compare the four digits, and allow it here." : "1.  Open Raptra on the phone.\n2.  Tap “Scan the code”.\n3.  Allow it here.", "Note", new(0, 0, 0, 10)), left, Ui.Row(copy, stop));
                 DockPanel.SetDock(white, Dock.Left);
                 c.Children.Add(new DockPanel { Children = { white, words } });
                 break;
@@ -51,7 +51,7 @@ public sealed partial class SettingsWindow
                 var why = p.Pairing switch
                 {
                     PhoneHost.Pair.Late => "Nobody used the code in time. You can make a new one.", PhoneHost.Pair.Refused => "That phone was refused. The code is worth nothing any more.", PhoneHost.Pair.Joined => "Connected. You can put the phone in your pocket: it works from anywhere.",
-                    _ => "Say or type on the phone what this PC should do, at home or on the way. Use Raptra for Android, Raptra for iOS, or the iPhone web companion.",
+                    _ => "Say or type on the phone what this PC should do, at home or on the way. Android needs the app Raptra for Android. An iPhone needs nothing from the App Store.",
                 };
                 var add = Ui.Button(S.Phones.Count == 0 ? "Connect a phone" : "Add a phone", () => { p.StartPairing(S.PhoneRelay); Fill(); }, S.Phones.Count == 0 ? "Primary" : "ButtonBase");
                 Add(c, Row(S.Phones.Count == 0 ? "Your phone as a remote control" : "Another phone", why, add));
@@ -82,11 +82,11 @@ public sealed partial class SettingsWindow
         Add(k, Row("Display, keyboard and mouse", "Both at the same time. The phone has the same button.", Ui.Button("Lock both", () => Lock(true, true), S.Phones.Count > 0 ? "Primary" : "ButtonBase")));
         Add(k, Row("Display", "Blurs it for whoever is at the PC. Your phone sees it clearly.", Ui.Button("Lock the display", () => Lock(true, false))));
         Add(k, Row("Keyboard and mouse", "They do nothing at the PC. Your phone works on.", Ui.Button("Lock keyboard and mouse", () => Lock(false, true))));
-        #if MAC
+#if MAC
         k.Children.Add(Ui.Text("To unlock: tap on the phone. Or here press Control+Command+Q to lock the Mac, then sign in again. The locks are off after restarting the Mac.", "Note", new(2, 8, 0, 0)));
-        #else
+#else
         k.Children.Add(Ui.Text("To unlock: tap on the phone. Or here press Ctrl+Alt+Del, choose “Lock”, and sign in to Windows. Windows keeps this way open for you, whatever happens to Raptra or the phone. When the PC restarts, the locks are off.", "Note", new(2, 8, 0, 0)));
-        #endif
+#endif
 
         var w = Section("The link");
         if (_app.OnHotspot) Add(w, Row("This PC is on a phone's hotspot", "So it seems. When that phone leaves, this PC is offline, and nobody can reach it from afar. To use it on the way, leave it on a Wi-Fi that stays, or on a cable.", null));

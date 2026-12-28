@@ -10,7 +10,7 @@ Raptra.Tests.Pictures.SetProcessDpiAwarenessContext(-4); // real pixels, as the 
 if (Environment.GetEnvironmentVariable("RAPTRA_VAULT") is null) Environment.SetEnvironmentVariable("RAPTRA_VAULT", "RaptraTest"); // never the user's own keys
 if (Environment.GetEnvironmentVariable("RAPTRA_DATA") is null) Environment.SetEnvironmentVariable("RAPTRA_DATA", Path.Combine(Path.GetTempPath(), "raptra-tests-" + Environment.ProcessId)); // nor their log, in any of these
 #if MAC
-if (args is ["native" or "looks" or "app", ..] or ["finger", _, _]) return Raptra.Mac.Tests.Start.Run(args);
+if (args is ["native" or "looks" or "app", ..]) return Raptra.Mac.Tests.Start.Run(args);
 Host.Mac = false; // these ask for the words of Windows
 #else
 if (args is ["fixture", ..]) return Raptra.Tests.Fixture.Run(args[1..]);

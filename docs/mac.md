@@ -31,7 +31,7 @@ The same deck, the same stances, the same questions before anything risky, and t
 
 ## Personal development build
 
-From the Apple-platform preview branch, on a Mac with Xcode Command Line Tools, Python 3.11+ and the .NET 11 SDK:
+On a Mac with Xcode Command Line Tools, Python 3.11+ and the .NET 11 SDK:
 
 ```sh
 sh tools/mac.sh out/mac
