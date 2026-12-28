@@ -35,7 +35,7 @@ public sealed partial class SettingsWindow
                 var left = Ui.Text("", "Note", new(0, 0, 0, 12));
                 _left = () => left.Text = $"Good for {Math.Max(0, (int)p.PairLeft.TotalMinutes)}:{Math.Max(0, p.PairLeft.Seconds):00} more minutes, and for one phone.";
                 _left();
-                var words = Ui.Column(Ui.Text("Scan this with the phone", "Strong", new(0, 6, 0, 8)), Ui.Text(_iphone ? "1.  Point the camera of the iPhone at it, and open the page.\n2.  Tap Share, then “Add to Home Screen”.\n3.  Open Raptra there, tap “Link”, and allow it here." : "1.  Open Raptra on the phone.\n2.  Tap “Scan the code”.\n3.  Allow it here.", "Note", new(0, 0, 0, 10)), left, Ui.Row(copy, stop));
+                var words = Ui.Column(Ui.Text("Scan this with the phone", "Strong", new(0, 6, 0, 8)), Ui.Text(_iphone ? "1.  Point the camera of the iPhone at it, and open the page.\n2.  Tap Share (on newer iPhones inside •••), then “Add to Home Screen”.\n3.  Open Raptra there, tap “Link”, and allow it here." : "1.  Open Raptra on the phone.\n2.  Tap “Scan the code”.\n3.  Allow it here.", "Note", new(0, 0, 0, 10)), left, Ui.Row(copy, stop));
                 DockPanel.SetDock(white, Dock.Left);
                 c.Children.Add(new DockPanel { Children = { white, words } });
                 break;

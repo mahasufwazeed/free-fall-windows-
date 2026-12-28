@@ -39,7 +39,7 @@ public sealed class Curtain : IDisposable
             Lay();
         }
 
-        public void Say(string title, string how) => (_title.Text, _how.Text) = (title, Host.Here(how));
+        public void Say(string title, string how) => (_title.Text, _how.Text) = (Host.Here(title), Host.Here(how));
         public void Lay() => Cover(Display.Bounds);
         public void Draw(byte[] bgrx)
         {

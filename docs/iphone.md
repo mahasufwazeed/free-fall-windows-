@@ -6,7 +6,7 @@ Give the order on your iPhone or iPad, and Raptra strikes on your PC, in the sam
 
 1. On the PC: Settings > Phone > **Connect a phone** > **iPhone**.
 2. Point the camera of the iPhone at the code, and open the page.
-3. Tap **Share**, then **Add to Home Screen**. Raptra now has its own icon and the whole screen.
+3. Tap **Share** (on newer iPhones it is inside **•••**), then **Add to Home Screen**. Raptra now has its own icon and the whole screen.
 4. Open it from there and tap **Link**. Both show the same four digits. Choose **Allow** on the PC.
 
 Without step 3 it works in Safari, too. But Safari forgets the pages you do not visit for a week, and the link with them.

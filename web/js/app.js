@@ -14,6 +14,8 @@ const { store } = kept
 const MOST = 24, SMALL = 48, LARGE = 96
 const phone = /iPad|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android phone' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Browser'
 const apple = phone === 'iPhone' || phone === 'iPad'
+// Safari 26 on an iPhone keeps Share inside its ••• menu.
+const tucked = phone === 'iPhone' && +(/Version\/(\d+)/.exec(navigator.userAgent)?.[1] ?? 0) >= 26
 const inside = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches
 
 // What the screen shows
@@ -300,7 +302,7 @@ function joinPage() {
   return h('div.page', { key: 'join' }, h('div.scroll', {}, h('div.join', {},
     h('div.row', { css: { gap: '18px' } }, raptor(84), h('div', {}, wordmark(26), title('Sees. Dives. Strikes.', 17, '.accent'))),
     h('div', { css: { color: 'var(--ink2)' } }, `Give the order here, and Raptra strikes on your PC, wherever you are. Anything risky waits for your yes on this ${phone === 'Browser' || phone === 'Mac' ? 'screen' : phone}.`),
-    offered && home ? [part('First, to the home screen'), h('div.ways', {}, way('1', h('span.row', { css: { gap: '6px' } }, 'Tap Share', sign('share', 22), 'in Safari')), way('2', 'Choose “Add to Home Screen”'), way('3', `Open Raptra there and link ${name}`)), note('Raptra then has its own icon and the whole screen, and the link to your PC stays. Safari forgets the pages you do not visit for a week.')]
+    offered && home ? [part('First, to the home screen'), h('div.ways', {}, way('1', h('span.row', { css: { gap: '6px' } }, ...tucked ? ['Tap •••, then Share', sign('share', 22)] : ['Tap Share', sign('share', 22), 'in Safari'])), way('2', 'Choose “Add to Home Screen”'), way('3', `Open Raptra there and link ${name}`)), note('Raptra then has its own icon and the whole screen, and the link to your PC stays. Safari forgets the pages you do not visit for a week.')]
       : offered ? [part('Link your PC'), note(`This is the code of ${name}. It works for five minutes.`)]
         : [part('Link your PC'), h('div.ways', {}, way('1', 'Open Raptra on the PC'), way('2', 'Settings, Phone, “Connect a phone”, then iPhone'), way('3', inside ? 'Copy the code there or with the camera, and paste it here' : 'Point the camera of the phone at the code'))],
   )), h('div.base', {}, ui.joinProblem && note(ui.joinProblem, 'bad'),
