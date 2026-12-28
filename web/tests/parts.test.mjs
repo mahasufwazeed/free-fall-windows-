@@ -1,0 +1,117 @@
+// The parts that need nobody else. Run: node --test web/tests/parts.test.mjs
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import * as wire from '../js/wire.js'
+import * as sound from '../js/sound.js'
+import { pieces } from '../js/film.js'
+
+const known = Uint8Array.from({ length: 32 }, (_, i) => i)
+const unhex = s => Uint8Array.from(s.match(/../g), x => parseInt(x, 16))
+
+test('keys as in the standard: RFC 5869, the first example', async () => assert.equal(wire.hex(await wire.derive(new Uint8Array(22).fill(11), unhex('000102030405060708090a0b0c'), unhex('f0f1f2f3f4f5f6f7f8f9'), 42)),
+  '3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865'))
+
+test('the same topics as the PC and Android', async () => {
+  const s = await wire.Secret.of(known)
+  assert.equal(await s.topic('pc'), 'freefall/6bf05ac20326c3192aeae4bc47eb1365')
+  assert.equal(await s.topic('phone'), 'freefall/6be281be44885f9a7603a69ece173c7b')
+  assert.equal(s.mac.extractable || s.prk.extractable, false, 'nobody can read the secret out again')
+})
+
+test('nothing opens twice, changed, or when it is its own', async () => {
+  const a = new Uint8Array(32).fill(1), b = new Uint8Array(32).fill(2), name = new Uint8Array(8)
+  const phone = await wire.Session.of(name, a, b), pc = await wire.Session.of(name, b, a), all = []
+  for (let i = 0; i < 70; i++) all.push(await phone.pack(Uint8Array.of(i)))
+  assert.deepEqual(await pc.unpack(all[5]), Uint8Array.of(5))
+  assert.equal(await pc.unpack(all[5]), null)
+  assert.ok(await pc.unpack(all[2]))
+  const bad = all[9].slice(); bad[20]++
+  assert.equal(await pc.unpack(bad), null)
+  assert.ok(await pc.unpack(all[9]))
+  assert.ok(await pc.unpack(all[69]))
+  assert.equal(await pc.unpack(all[3]), null, 'too old')
+  assert.equal(await phone.unpack(all[10]), null, 'its own')
+  assert.equal(await pc.unpack(new Uint8Array(3)), null)
+  const twice = await Promise.all([pc.unpack(all[60]), pc.unpack(all[60])])
+  assert.equal(twice.filter(Boolean).length, 1, 'both relays bring it at the same moment')
+})
+
+test('codes', () => {
+  const s = Buffer.from(known).toString('base64url')
+  for (const from of ['raptra://pair?', 'https://example.github.io/raptra/#']) {
+    const c = wire.readCode(` ${from}s=${s}&n=B%C3%BCro%20PC&r=me%3Ap%2540ss%40relay.example.com `)
+    assert.equal(c.name, 'Büro PC')
+    assert.deepEqual(c.secret, known)
+    const [r] = wire.relays(c.relays)
+    assert.deepEqual([r.host, r.user, r.password], ['relay.example.com', 'me', 'p@ss'])
+  }
+  for (const no of ['https://example.com', 'raptra://pair?s=abc&n=x', '', '#s=%%%']) assert.equal(wire.readCode(no), null, no)
+})
+
+test('relays: the doors for a web page', () => {
+  assert.deepEqual(wire.relays('').map(r => r.doors[0]), ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'])
+  assert.deepEqual(wire.relays('broker.emqx.io:8883').map(r => r.host), ['broker.emqx.io'])
+  assert.equal(wire.relays('wss://me.example.com:9443/x')[0].doors[0], 'wss://me.example.com:9443/x')
+  assert.ok(wire.relays('home.example.com:8883')[0].doors.every(d => d.startsWith('wss://home.example.com')))
+})
+
+test('the outbox: no faster than the relay takes it, sound first, only the newest state', () => {
+  const o = new wire.Outbox(8), went = []
+  for (let i = 0; i < 20; i++) o.add(`p${i}`, 0)
+  o.add('state 1', 0, false, 'state'); o.add('state 2', 0, false, 'state'); o.add('sound', 0, true)
+  for (let t = 0; t < 1000; t += 10) { const { packet } = o.next(t); if (packet) went.push(packet) }
+  assert.equal(went[0], 'sound')
+  assert.ok(went.length <= 8, `${went.length}`)
+  let states = 0
+  for (let t = 1000; t < 6000; t += 10) { const { packet } = o.next(t); if (packet?.startsWith('state')) { states++; assert.equal(packet, 'state 2') } }
+  assert.equal(states, 1)
+  assert.equal(o.next(6000).wait, -1)
+})
+
+test('sound: a quarter of the size, and still the same', () => {
+  const pcm = Int16Array.from({ length: 6400 }, (_, i) => 9000 * Math.sin(i / 9) + 3000 * Math.sin(i / 2.3)), p = new sound.Packer()
+  const back = [0, 3200].flatMap(at => [...sound.unpack(p.pack(pcm.subarray(at, at + 3200)))])
+  let wrong = 0, all = 0
+  for (let i = 200; i < pcm.length; i++) { wrong += (pcm[i] - back[i]) ** 2; all += pcm[i] ** 2 }
+  assert.ok(all / wrong > 100, `signal to noise ${(10 * Math.log10(all / wrong)).toFixed(1)} dB`)
+  const q = sound.readPiece(sound.piece(1735372800123, sound.SOUND, 70000, Uint8Array.of(9, 8)))
+  assert.deepEqual([q.round, q.kind, q.n, [...q.body]], [Number(1735372800123n & 255n), 0, 70000, [9, 8]])
+})
+
+test('sound comes out once and in its order', () => {
+  const o = new sound.InOrder(), p = n => ({ n }), got = []
+  const take = (n, t) => got.push(...o.take(p(n), t).map(x => x.n))
+  take(1, 0); take(1, 1); take(3, 10); take(2, 20); take(5, 30); take(6, 200)
+  assert.deepEqual(got, [1, 2, 3])
+  take(7, 400)
+  assert.deepEqual(got, [1, 2, 3, 5, 6, 7])
+  assert.equal(o.lost, 1)
+  take(4, 410)
+  assert.equal(got.length, 6)
+})
+
+test('the gate: the room is quiet, a voice opens it, the phone does not hear itself', () => {
+  const g = new sound.Gate()
+  for (let i = 0; i < 100; i++) assert.equal(g.hear(40 + i % 7, 0), false)
+  let opened = -1
+  for (let i = 0; i < 20; i++) if (g.hear(1500, 0) && opened < 0) opened = i
+  assert.ok(opened >= 0 && opened <= 2, `${opened}`)
+  for (let i = 0; i < 60; i++) g.hear(40, 0)
+  assert.equal(g.open, false)
+  for (let i = 0; i < 100; i++) assert.equal(g.hear(900, 3000), false, 'its own voice from the loudspeaker')
+  let over = false
+  for (let i = 0; i < 20; i++) over = g.hear(9000, 3000) && g.over
+  assert.ok(over, 'the user interrupts')
+})
+
+test('the picture: what cannot be read is not shown', () => {
+  const b = Buffer.alloc(1 + 4 + 8 + 1 + 2 + 8 + 4 + 3)
+  b[0] = 2; b.writeUInt32BE(7, 1); [100, 50, 0xFFFF, 0xFFFF].forEach((x, i) => b.writeUInt16BE(x, 5 + 2 * i)); b[13] = 1
+  b.writeUInt16BE(1, 14); [10, 20, 30, 30].forEach((x, i) => b.writeUInt16BE(x, 16 + 2 * i)); b.writeUInt32BE(3, 24)
+  const f = pieces(b)
+  assert.deepEqual([f.n, f.w, f.h, f.whole, f.parts[0].x, f.parts[0].jpeg.length], [7, 100, 50, true, 10, 3])
+  assert.equal(pieces(b.subarray(0, 28)), null)
+  assert.equal(pieces(b.subarray(0, 9)), null)
+  b.writeUInt16BE(90, 16)
+  assert.equal(pieces(b), null, 'a piece outside the picture')
+})

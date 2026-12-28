@@ -15,7 +15,7 @@ namespace Raptra.Tests;
 sealed class FakeRelay : IDisposable
 {
     readonly TcpListener _in;
-    readonly List<(TcpClient C, HashSet<string> Topics)> _all = [];
+    readonly List<(TcpClient C, Stream S, HashSet<string> Topics)> _all = [];
     /// Everything that went through, as a curious relay would see it.
     public readonly List<(string Topic, byte[] Body)> Seen = [];
     public readonly string Address;
@@ -35,12 +35,13 @@ sealed class FakeRelay : IDisposable
 
     void Serve(TcpClient c)
     {
-        var me = (C: c, Topics: new HashSet<string>());
+        (TcpClient C, Stream S, HashSet<string> Topics) me = default;
         var (second, count) = (0L, 0);
         try
         {
             using var _ = c;
-            var s = c.GetStream();
+            var s = Door(c.GetStream());
+            me = (c, s, []);
             byte[] Take(int n) { var b = new byte[n]; s.ReadExactly(b); return b; }
             while (true)
             {
@@ -63,9 +64,21 @@ sealed class FakeRelay : IDisposable
                 }
             }
         }
-        catch (Exception e) when (e is IOException or ObjectDisposedException) { }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.WebSockets.WebSocketException or InvalidOperationException) { }
         finally { lock (_all) _all.Remove(me); }
     }
+    /// A web page may only come through a web socket: the same packets in it.
+    static Stream Door(NetworkStream s)
+    {
+        if (!Peeks(s, (byte)'G')) return s;
+        var ask = new StringBuilder();
+        while (!ask.ToString().EndsWith("\r\n\r\n")) { var b = s.ReadByte(); if (b < 0 || ask.Length > 8000) throw new IOException("no request"); ask.Append((char)b); }
+        var key = System.Text.RegularExpressions.Regex.Match(ask.ToString(), @"(?i)sec-websocket-key:\s*(\S+)").Groups[1].Value;
+        var yes = Convert.ToBase64String(System.Security.Cryptography.SHA1.HashData(Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+        s.Write(Encoding.ASCII.GetBytes($"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {yes}\r\nSec-WebSocket-Protocol: mqtt\r\n\r\n"));
+        return System.Net.WebSockets.WebSocketStream.Create(System.Net.WebSockets.WebSocket.CreateFromStream(s, true, "mqtt", Timeout.InfiniteTimeSpan), System.Net.WebSockets.WebSocketMessageType.Binary);
+    }
+    static bool Peeks(NetworkStream s, byte want) { var one = new byte[1]; return s.Socket.Receive(one, SocketFlags.Peek) == 1 && one[0] == want; }
     static (string, byte[]) Split(byte[] b, int at) { var n = b[at] << 8 | b[at + 1]; return (Encoding.UTF8.GetString(b, at + 2, n), b[(at + 2 + n)..]); }
 
     public void Post(string topic, byte[] body, byte kind = 0x30)
@@ -78,11 +91,11 @@ sealed class FakeRelay : IDisposable
             byte[] all = [(byte)(t.Length >> 8), (byte)t.Length, .. t, .. body];
             var head = new List<byte> { kind };
             for (var n = all.Length; ;) { var d = n % 128; n /= 128; head.Add((byte)(n > 0 ? d | 128 : d)); if (n == 0) break; }
-            foreach (var (c, topics) in _all) if (topics.Contains(topic)) try { c.GetStream().Write([.. head, .. all]); } catch (Exception e) when (e is IOException or InvalidOperationException) { }
+            foreach (var (_, to, topics) in _all) if (topics.Contains(topic)) try { to.Write([.. head, .. all]); } catch (Exception e) when (e is IOException or InvalidOperationException or System.Net.WebSockets.WebSocketException) { }
         }
     }
     /// The line breaks for everybody.
-    public void Break() { lock (_all) foreach (var (c, _) in _all) c.Close(); }
+    public void Break() { lock (_all) foreach (var (c, _, _) in _all) c.Close(); }
     public void Dispose() { _in.Stop(); Break(); }
 }
 

@@ -125,7 +125,7 @@ export function relays(list) {
     if (!m || out.some(r => r.host === m[3])) continue
     const [, scheme, who, host, port, path] = m
     const [user, password] = who ? who.split(/:(.*)/s).map(x => decodeURIComponent(x)) : []
-    const doors = /^wss?$/i.test(scheme ?? '') ? [`${scheme}://${host}${port ? ':' + port : ''}${path ?? '/mqtt'}`]
+    const doors = /^tcp$/i.test(scheme ?? '') ? [`ws://${host}:${port ?? 1883}/mqtt`] : /^wss?$/i.test(scheme ?? '') ? [`${scheme}://${host}${port ? ':' + port : ''}${path ?? '/mqtt'}`]
       : DOORS[host.toLowerCase()] ?? [`wss://${host}:8084/mqtt`, `wss://${host}:8884/mqtt`, `wss://${host}/mqtt`, `wss://${host}:9001/`]
     out.push({ host, doors, user, password })
   }
