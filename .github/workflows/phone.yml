@@ -18,12 +18,16 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - name: What hears its name # as tools/hear.sh fetches it
+        run: |
+          mkdir -p app/libs; curl -fL --retry 3 -o app/libs/sherpa-onnx.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar
+          echo "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087  app/libs/sherpa-onnx.aar" | sha256sum -c
       - name: The tests
         run: sh ./gradlew --console=plain -q :app:testDebugUnitTest
       # From here to a PC on another continent, over the real relays. There `Raptra.Tests far <commit>` has to run at that moment,
       # and `Raptra.Tests far <commit>-443` with RAPTRA_ONLY=443.
       - name: A PC far away
-        if: contains(github.event.head_commit.message, '[far]')
+        if: always() && contains(github.event.head_commit.message, '[far]')
         env:
           RAPTRA_FAR: ${{ github.sha }},${{ github.sha }}-443
         run: |
