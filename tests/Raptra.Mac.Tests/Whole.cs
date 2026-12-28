@@ -147,7 +147,7 @@ static class Whole
                     check($"{mode}: “click save” on the phone clicks it, without a model", Until(() => Saw("click save"), 8) && model.Requests.Count == 0, string.Join(" / ", New()) + Log());
 
                     Until(Ended, 4);
-                    model.Play($"click {At("Name")}\npress cmd+a\ntype \"From the phone, வணக்கம்\"\n---\nsay \"The name is in\"\ndone \"ok\"\n"); Front();
+                    model.Play($"click {At("Name")}\ntype \"old words \"\npress cmd+a\ntype \"From the phone, வணக்கம்\"\n---\nsay \"The name is in\"\ndone \"ok\"\n"); Front();
                     ph.Do("write something into the name field for me please");
                     check($"{mode}: the model writes into a field", Until(() => Saw("name From the phone, வணக்கம்"), 20), string.Join(" / ", New()) + Log(14));
                     check($"{mode}: and the phone hears the answer", Until(() => Ended() && S().ToString().Contains("The name is in"), 12), S().ToString());

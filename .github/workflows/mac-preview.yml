@@ -68,13 +68,17 @@ jobs:
             out/mac/*.txt
           if-no-files-found: ignore
   iphone: # The web app in Safari on a simulated iPhone, linked to the PC's own code
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ on: macos-26, ios: iOS-26 }, { on: macos-15-intel, ios: iOS-18 }]
+    runs-on: ${{ matrix.on }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Switch an iPhone on # takes minutes, so it does that beside the rest
         run: |
-          id=$(xcrun simctl list devices available -j | jq -r '[.devices|to_entries[]|select(.key|contains("iOS"))|.value[]|select(.name|test("^iPhone 1[67]$"))][-1].udid')
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices|to_entries[]|select(.key|contains("${{ matrix.ios }}"))|.value[]|select(.name|test("^iPhone 1[67]$"))][-1].udid')
           echo "IPHONE_ID=$id" >> $GITHUB_ENV; nohup xcrun simctl boot $id > /dev/null 2>&1 &
       - uses: actions/setup-dotnet@v4
         with:
@@ -88,6 +92,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: seen-iphone
+          name: seen-iphone-${{ matrix.on }}
           path: out/seen
           if-no-files-found: ignore

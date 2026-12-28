@@ -35,5 +35,17 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
 
 let app = NSApplication.shared, fixture = Fixture()
 app.setActivationPolicy(.regular)
+// Without an Edit menu macOS gives nobody Cmd+A, Cmd+C and the like
+let bar = NSMenu(), first = NSMenuItem(), second = NSMenuItem(), edit = NSMenu(title: "Edit")
+first.submenu = NSMenu()
+edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+second.submenu = edit
+bar.addItem(first)
+bar.addItem(second)
+app.mainMenu = bar
 app.delegate = fixture
 app.run()
