@@ -1,5 +1,7 @@
 // Pictures of the windows of the Mac app, drawn without a screen, so they can be made on any computer. Usage: Raptra.Mac.Tests looks <folder>
 using Avalonia;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -15,6 +17,26 @@ namespace Raptra.Mac.Tests;
 static class Looks
 {
     static void Settle(int ms) { var end = Environment.TickCount64 + ms; do { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Thread.Sleep(10); } while (Environment.TickCount64 < end); }
+    /// What a screen reader finds in the settings, and that it can choose each page.
+    static int Aloud(SettingsWindow w)
+    {
+        var bad = 0;
+        w.Show(); Settle(200);
+        static IEnumerable<AutomationPeer> All(AutomationPeer p) { yield return p; foreach (var c in p.GetChildren()) foreach (var x in All(c)) yield return x; }
+        var top = ControlAutomationPeer.CreatePeerForElement(w);
+        foreach (var page in (string[])["Phone", "About", "Contacts", "General"])
+        {
+            var row = All(top).FirstOrDefault(p => p.GetName() == page && p.GetAutomationControlType() == AutomationControlType.ListItem);
+            if (row?.GetProvider<IInvokeProvider>() is { } press) press.Invoke(); else if (row?.GetProvider<ISelectionItemProvider>() is { } pick) pick.Select();
+            Settle(150);
+            var said = All(top).Where(p => p.IsControlElement()).Select(p => p.GetName() ?? "").ToList();
+            var signs = said.Count(n => n.Length == 1 && n[0] is >= '\uE000' and <= '\uF8FF');
+            var ok = row is not null && said.Contains(page switch { "Phone" => "Connect a phone", "About" => "This version", "Contacts" => "New contact", _ => "Speed" }) && signs == 0;
+            if (!ok) bad++;
+            Console.WriteLine($"{(ok ? "ok  " : "FAIL")} a screen reader chooses {page}: {row?.GetType().Name ?? "no row"}, {signs} signs read out{(ok ? "" : $": {string.Join(" | ", said.Take(60))}")}");
+        }
+        return bad;
+    }
     static void Set(AppState app, string what, object? to) => typeof(AppState).GetProperty(what)!.SetValue(app, to);
 
     public static int Run(string folder, string[] only)
@@ -80,6 +102,7 @@ static class Looks
             tag.Hide();
 
             var set = new SettingsWindow(app);
+            if (only.Length < 2) bad += Aloud(set);
             foreach (var page in (string[])["General", "Voice", "Models", "Workflows", "Memory", "Contacts", "Phone", "Safety", "Shortcuts", "Privacy", "About"])
                 try { set.Go(page); Shoot(set, "settings-" + page); } catch (Exception e) { bad++; Console.WriteLine($"FAIL settings-{page}: {e}"); }
             set.Go("Phone");

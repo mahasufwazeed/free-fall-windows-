@@ -218,7 +218,7 @@ static unsafe class Live
         // What it may cost: big changes all the time
         long all = 0; var seed = 0;
         LiveView? costly = null;
-        using (costly = new LiveView((_, _) => { var g = new PixelCanvas(1280, 800); Page(g, Interlocked.Increment(ref seed)); return (g, 1, 1); }, p => { Interlocked.Add(ref all, p.Length); costly!.Seen(BinaryPrimitives.ReadUInt32BigEndian(p.AsSpan(1)), false); }, _ => { }, 1280, 60_000))
+        using (costly = new LiveView((_, _) => { var g = new PixelCanvas(1280, 800); Page(g, Interlocked.Increment(ref seed)); return (g, 1, 1); }, p => { Interlocked.Add(ref all, p.Length); SpinWait.SpinUntil(() => costly is not null, 2000); costly!.Seen(BinaryPrimitives.ReadUInt32BigEndian(p.AsSpan(1)), false); }, _ => { }, 1280, 60_000))
         {
             Thread.Sleep(4000); var before = Interlocked.Read(ref all); Thread.Sleep(4000);
             var per = (Interlocked.Read(ref all) - before) / 4000.0;

@@ -1,5 +1,5 @@
 // The app in Safari on a simulated iPhone, with the PC's own code on the other side. Only on a Mac with Xcode.
-// Run: RAPTRA_TESTS=<Raptra.Mac.Tests> [IPHONE="iPhone 16"] [SHOTS=<folder>] node --test web/tests/iphone.test.mjs
+// Run: RAPTRA_TESTS=<Raptra.Mac.Tests> [IPHONE="iPhone 16"] [IPHONE_ID=<udid>] [SHOTS=<folder>] node --test web/tests/iphone.test.mjs
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
@@ -9,7 +9,7 @@ import { serve } from './serve.mjs'
 
 const skip = !process.env.RAPTRA_TESTS ? 'RAPTRA_TESTS is not set' : process.platform !== 'darwin' ? 'no Mac' : false
 const wait = ms => new Promise(r => setTimeout(r, ms))
-const simctl = (...args) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', timeout: 240_000 })
+const simctl = (...args) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', timeout: 720_000 })
 const DRIVER = 'http://127.0.0.1:4790', ELEMENT = 'element-6066-11e4-a52e-4f735466cecf'
 let host, server, driver, session, phone, address, hash
 
@@ -39,7 +39,7 @@ const shot = name => { if (process.env.SHOTS) simctl('io', phone.udid, 'screensh
 before(async () => {
   if (skip) return
   const all = Object.entries(JSON.parse(simctl('list', 'devices', 'available', '-j')).devices).filter(([k]) => k.includes('iOS')).flatMap(([k, d]) => d.map(x => ({ ...x, ios: k.split('.').at(-1) })))
-  phone = all.filter(d => process.env.IPHONE ? d.name === process.env.IPHONE : /^iPhone \d+$/.test(d.name)).at(-1) ?? all.find(d => d.name.startsWith('iPhone'))
+  phone = all.find(d => d.udid === process.env.IPHONE_ID) ?? all.filter(d => process.env.IPHONE ? d.name === process.env.IPHONE : /^iPhone \d+$/.test(d.name)).at(-1) ?? all.find(d => d.name.startsWith('iPhone'))
   console.log(`${phone.name}, ${phone.ios}`)
   if (phone.state !== 'Booted') simctl('boot', phone.udid)
   simctl('bootstatus', phone.udid, '-b')
@@ -51,7 +51,7 @@ before(async () => {
   hash = '#' + host.code.replace(/^raptra:\/\/pair\?/, '')
   await wait(1500)
   session = (await ask('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'safari', platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': phone.udid } } })).sessionId
-}, { timeout: 420_000 })
+}, { timeout: 900_000 })
 after(async () => {
   host?.end(); server?.close()
   if (session) await ask('DELETE', `/session/${session}`).catch(() => { })

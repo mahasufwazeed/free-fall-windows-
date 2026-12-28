@@ -193,7 +193,7 @@ static class Talks
         Part("a question for the model", () =>
         {
             Say("Hey Raptra, write a poem about the sea");
-            Check("needs the user's consent first, and says so", Until(() => _app.NeedsConsent && _app.AnswerNow.Contains("panel"), 6), Now);
+            Check("needs the user's consent first, and says so", Until(() => _app.NeedsConsent && _app.AnswerNow.Contains("look at the deck"), 6), Now);
             Check("the words are right", _app.HeardNow.Contains("poem about the sea", StringComparison.OrdinalIgnoreCase), Now);
         });
         Part("an answer of the model", () =>

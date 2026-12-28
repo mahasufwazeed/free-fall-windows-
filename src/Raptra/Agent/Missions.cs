@@ -134,7 +134,7 @@ public sealed partial class AppState
     void TellMemory() => _session?.Remember(Known(null));
     public void MemorySwitched() { S.MemoryOffered = true; TellMemory(); Changed(nameof(Memory)); }
     public void Forget(params IEnumerable<string> ids) { Memory.Forget(ids); TellMemory(); Changed(nameof(Memory)); }
-    public void ForgetAll() { Memory.Clear(); TellMemory(); DropLeft(); Changed(nameof(Memory)); }
+    public void ForgetAll() { Memory.Clear(); History.ForgetTalks(); TellMemory(); DropLeft(); Changed(nameof(Memory)); Changed(nameof(Recent)); }
     public void ClearHistory() { History.Clear(); DropLeft(); Changed(nameof(Recent)); }
     /// What an unfinished task found out is a memory, too.
     void DropLeft() { if (Task is { Ended: null }) return; Unfinished.Clear(); Question = null; Changed(nameof(Left)); }

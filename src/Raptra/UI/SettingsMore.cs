@@ -26,7 +26,7 @@ public sealed partial class SettingsWindow
     void MemoryPage()
     {
         var m = Section("Memory");
-        Toggle(m, "Remember", "What you ask for, how it went, what you talk about in Live and what you tell Raptra. It is kept on this PC. Only what fits a request goes along with it to your model.", S.MemoryOn, x => { S.MemoryOn = x; _app.Save(); _app.MemorySwitched(); Fill(); });
+        Toggle(m, "Remember", "What you ask for, how it went, what you talk about in Live and what you tell Raptra. It is kept on this PC. Only what fits a request goes along with it to your model, the Live model too.", S.MemoryOn, x => { S.MemoryOn = x; _app.Save(); _app.MemorySwitched(); Fill(); });
         var n = _app.Memory.Count;
         if (!S.MemoryOn && n == 0) return;
         var (damaged, restored) = _app.Memory.Repaired;
@@ -92,7 +92,7 @@ public sealed partial class SettingsWindow
         Button all = null!;
         var sure = false;
         all = Ui.Button("Forget everything", () => { if (!sure) { sure = true; all.Content = "Really forget everything?"; return; } _app.ForgetAll(); Fill(); });
-        Add(d, Row("Delete all of it", "From this PC, the copies too. This cannot be undone.", all));
+        Add(d, Row("Delete all of it", "From this PC, the copies and what was said in Live, too. This cannot be undone.", all));
     }
 
     DockPanel Kept(Note n, StackPanel from)

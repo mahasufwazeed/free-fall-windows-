@@ -11,7 +11,6 @@ global using FontStretches = Raptra.UI.Stretches;
 global using FormattedText = Raptra.UI.Lettering;
 global using FrameworkElement = Avalonia.Controls.Control;
 global using ImageSource = Avalonia.Media.IImage;
-global using ListBoxItem = Raptra.UI.RailItem;
 global using TextBox = Raptra.UI.Field;
 global using PasswordBox = Raptra.UI.SecretBox;
 global using PenLineCap = Avalonia.Media.PenLineCap;
@@ -135,13 +134,6 @@ namespace Raptra.UI
         {
             if (e.NewValue is string { Length: 1 } s && s[0] is >= '\uE000' and <= '\uF8FF') Avalonia.Automation.AutomationProperties.SetAccessibilityView(t, AccessibilityView.Raw);
         });
-    }
-    /// A row that can also be pressed. Without that a screen reader sees it and cannot choose it.
-    public sealed class RailItem : Avalonia.Controls.ListBoxItem
-    {
-        protected override Type StyleKeyOverride => typeof(Avalonia.Controls.ListBoxItem);
-        protected override Avalonia.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new Peer(this);
-        sealed class Peer(RailItem i) : Avalonia.Automation.Peers.ListItemAutomationPeer(i), Avalonia.Automation.Provider.IInvokeProvider { public void Invoke() => Select(); }
     }
 
     /// A text field. An empty one says "", not nothing.

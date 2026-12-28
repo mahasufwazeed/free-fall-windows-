@@ -136,7 +136,7 @@
           <ui:Cut x:Name="MemoryCard" Theme="{StaticResource Card}" Margin="0,0,0,10" IsVisible="False">
             <StackPanel>
               <TextBlock Text="Shall Raptra remember?" Theme="{StaticResource Strong}"/>
-              <TextBlock Theme="{StaticResource Note}" Margin="0,4,0,10" Text="What you ask for, how it went and what you tell it. It is kept on this Mac. The part that fits a request goes along with it to your model."/>
+              <TextBlock Theme="{StaticResource Note}" Margin="0,4,0,10" Text="What you ask for, how it went and what you tell it. It is kept on this Mac. The part that fits a request goes along with it to your model, the Live model too."/>
               <StackPanel Orientation="Horizontal"><Button Theme="{StaticResource Primary}" Content="Turn memory on" Click="OnMemoryYes"/><Button Theme="{StaticResource Ghost}" Content="Not now" Margin="8,0,0,0" Click="OnMemoryNo"/></StackPanel>
             </StackPanel>
           </ui:Cut>

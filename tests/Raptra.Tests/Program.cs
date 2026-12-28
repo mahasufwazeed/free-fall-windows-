@@ -209,6 +209,11 @@ Same("history is kept", 1, History.Load().Tasks.Count);
     Check("a file that stays locked does not hold Raptra up for long", gaveUp && clock.ElapsedMilliseconds < 2000 && History.Load().Tasks.Count == 2, clock.ElapsedMilliseconds);
 #endif
 }
+h.Add(new TaskRecord { Id = "live", Title = "Live on the phone: the garden party", Live = true, Landed = true, Ended = DateTime.UtcNow, Talk = [new() { You = "the garden party", It = "On Sunday" }], Steps = [new() { Text = "Click" }] });
+h.Add(new TaskRecord { Id = "live", Title = "Live: a bicycle", Live = true, Landed = true, Ended = DateTime.UtcNow, Talk = [new() { You = "a bicycle", It = "A red one" }] });
+h.ForgetTalks();
+var left = History.Load().Tasks;
+Check("Forget everything takes what was said in Live out of the history, not that there was a talk", left.Count == 4 && left[0].Title == "Live conversation" && left[1].Title == "Live conversation, on the phone" && left[1].Steps.Count == 1 && !File.ReadAllText(Paths.File("history.json")).Contains("garden") && !File.ReadAllText(Paths.File("history.json")).Contains("red one"), string.Join(" / ", left.Select(t => t.Title)));
 s.Mode = Mode.Drive; s.Save();
 Check("settings are kept", Settings.Load() is { Mode: Mode.Drive } sl && sl.Covers(["OpenAI"]));
 File.WriteAllText(Paths.File("settings.json"), "{ broken");

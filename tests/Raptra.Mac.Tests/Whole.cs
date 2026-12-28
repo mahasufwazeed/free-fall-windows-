@@ -23,11 +23,12 @@ static class Whole
     static IEnumerable<UiNode> All(UiNode n) { yield return n; foreach (var c in n.Children) foreach (var x in All(c)) yield return x; }
     static List<UiNode> Parts() => [.. WindowList.All().Where(w => w.Pid == (uint)_p!.Id && w.OnScreen).Select(w => Eyes.Window(w.Hwnd)).OfType<UiNode>().SelectMany(All)];
     static string Words() => string.Join(" | ", Parts().Where(n => n.Name.Length > 0).Select(n => $"{n.Role}:{n.Name}").Distinct().Take(70));
-    /// Presses a button of Raptra once it is there.
+    static string Like(string name) => string.Join(" ", Parts().Where(n => n.Name == name).Select(n => $"[{n.Role} {string.Join(",", n.Does)} {n.Can} {n.Rect}]"));
+    /// Presses a button of Raptra once it is there, or chooses the row.
     static bool Push(string name, double seconds = 6)
     {
         UiNode? n = null;
-        return Until(() => (n = Parts().FirstOrDefault(x => x.Name == name && x.Does.Contains("AXPress"))) is not null, seconds) && Eyes.Press(n!) is not null;
+        return Until(() => (n = Parts().FirstOrDefault(x => x.Name == name && (x.Does.Contains("AXPress") || x.Role == "row"))) is not null, seconds) && Eyes.Press(n!) is not null;
     }
 
     static double Start(bool deck, object settings)
@@ -92,7 +93,7 @@ static class Whole
 
             // A phone, connected as a person does it
             check("the settings open", Push("Settings") && Until(() => Parts().Any(n => n.Name == "Phone"), 6), Words());
-            check("the page for the phone", Push("Phone") && Until(() => Parts().Any(n => n.Name == "Connect a phone" && n.Does.Contains("AXPress")), 5), Words());
+            check("the page for the phone", Push("Phone") && Until(() => Parts().Any(n => n.Name == "Connect a phone" && n.Does.Contains("AXPress")), 5), Like("Phone") + Words());
             check("it makes a code", Push("Connect a phone") && Until(() => Parts().Any(n => n.Name == "Copy the code"), 5), Words());
             Look("app-code");
             var code = "";

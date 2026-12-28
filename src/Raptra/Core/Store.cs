@@ -205,6 +205,12 @@ public sealed class History
         Save();
     }
     public void Clear() { Tasks.Clear(); Save(); }
+    /// What was said in Live conversations belongs to the memory, and so does a title made of it. That there was one stays.
+    public void ForgetTalks()
+    {
+        foreach (var t in Tasks.Where(t => t.Talk is not null)) (t.Talk, t.Title) = (null, t.Title.StartsWith("Live on the phone") ? "Live conversation, on the phone" : "Live conversation");
+        Save();
+    }
     public void Save()
     {
         try { Paths.WriteAtomic(FilePath, JsonSerializer.Serialize(Tasks)); }
