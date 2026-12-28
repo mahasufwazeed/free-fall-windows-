@@ -191,8 +191,8 @@ public sealed partial class SettingsWindow
             var lines = Workflow.Lines(steps.Text);
             if (lines.Count == 0) { who.Text = "For example: open Gmail. Then on the next line: tell me who wrote to me today."; return; }
             var model = await System.Threading.Tasks.Task.Run(() => lines.Where(_app.NeedsModel).ToList());
-            who.Text = model.Count == 0 ? "All of it is done at once on this PC, without a model."
-                : $"{(model.Count == lines.Count ? "The model does all of it" : $"The model does {string.Join(", ", model.Select(l => $"“{(l.Length > 40 ? l[..40] + "…" : l)}”"))}. The rest is done at once on this PC")}.";
+            who.Text = Host.Here(model.Count == 0 ? "All of it is done at once on this PC, without a model."
+                : $"{(model.Count == lines.Count ? "The model does all of it" : $"The model does {string.Join(", ", model.Select(l => $"“{(l.Length > 40 ? l[..40] + "…" : l)}”"))}. The rest is done at once on this PC")}.");
         }
         later.Tick += (_, _) => Look();
         steps.TextChanged += (_, _) => { w.Steps = Workflow.Lines(steps.Text); later.Stop(); later.Start(); };

@@ -103,7 +103,7 @@ static partial class Native
         var root = uia.Window(win.Hwnd);
         Console.WriteLine($"     its controls: {(root is null ? 0 : All(root).Count())} in {watch.ElapsedMilliseconds} ms");
         var field = root is null ? null : All(root).FirstOrDefault(n => n.IsField);
-        check("the text is found", field is { Value: { } v } && v.StartsWith("first line"), field?.Value);
+        check("the text is found", field is not null && Uia.ValueOf(field)?.StartsWith("first line") == true, field is null ? "no field" : Uia.ValueOf(field));
         foreach (var n in root is null ? [] : All(root).Take(25)) Console.WriteLine($"     {n.Role} | {n.Name} | {n.Rect}");
         if (field is null) return;
 
@@ -114,12 +114,15 @@ static partial class Native
         // By hand: the pointer, the keyboard, the wheel, and Raptra's own watcher that must tell them from the user.
         using var hooks = new Hooks();
         int hands = 0, seen = 0;
-        hooks.RealHand += () => Interlocked.Increment(ref hands);
-        hooks.Input += (_, _, _, _) => Interlocked.Increment(ref seen);
+        hooks.Input += (_, tag, _, _) => { if (tag == Arbiter.EventTag) Interlocked.Increment(ref seen); else Interlocked.Increment(ref hands); };
         var hand = new InputPoster();
         var map = new Mapping(new RectD(0, 0, 2000, 2000), 2000, 2000);
         void Do(string line) => hand.Drive(Planner.Plan(LineParser.Parse(Host.Chord(line)), map), (_, _) => true, _ => true);
+        // GitHub's Mac has a question of its own in the middle of the screen: below it there is room.
+        Desktop.Do(win.Hwnd, Lib.Move.Frame, new(60, 400, 600, 280));
+        True(() => WindowList.All().FirstOrDefault(w => w.Hwnd == win.Hwnd)?.Rect is { Y: > 390 and < 410 } r && (win = win with { Rect = r }) is not null);
         var (cx, cy) = ((int)(win.Rect.X + win.Rect.W / 2), (int)(win.Rect.Y + win.Rect.H / 2));
+        check("nothing lies above the text", Desktop.WindowFromPoint(new() { X = cx, Y = cy }) == win.Hwnd, string.Join(" | ", WindowList.All().Where(w => w.OnScreen && w.Rect.Contains(cx, cy)).Select(w => $"{Processes.Name(w.Pid)}:{w.Title}:{w.Class}")));
         Do($"click {cx} {cy}");
         Lib.Cursor(out var px, out var py);
         check("the pointer is where the click went", Math.Abs(px - cx) <= 1 && Math.Abs(py - cy) <= 1, $"{px},{py} wanted {cx},{cy}");
@@ -127,9 +130,9 @@ static partial class Native
         Do("type \"Hand: äöü தமிழ் 😀 a+b\"");
         check("typed text arrives whole", True(() => Uia.ValueOf(field) == "Hand: äöü தமிழ் 😀 a+b"), Uia.ValueOf(field));
         Do("press cmd+z");
-        check("a shortcut works", True(() => Uia.ValueOf(field) != "Hand: äöü தமிழ் 😀 a+b"), Uia.ValueOf(field));
+        check("a shortcut works", True(() => Uia.ValueOf(field)?.StartsWith("written") == true), Uia.ValueOf(field));
         Thread.Sleep(200);
-        check("Raptra's own hand is not taken for the user's", hands == 0, $"{hands}, seen {seen}");
+        check("Raptra's own hand is not taken for the user's", hands == 0 && seen > 10, $"{hands}, seen {seen}");
         Lib.Mouse(Lib.Hand.Move, cx + 40, cy + 40, 0, 0, 0, 0, 0, 0);
         check("another hand is noticed", True(() => hands > 0), hands);
         hooks.Locked = true;
@@ -153,7 +156,8 @@ static partial class Native
         True(() => WindowList.Front()?.Pid != win.Pid);
         InputPoster.BackgroundKeys(Planner.Plan(LineParser.Parse("type \"behind\""), map), win.Hwnd);
         check("keys reach an app behind the others", True(() => Uia.ValueOf(field) == "behind", 3000), Uia.ValueOf(field));
-        check("minimised, and back", SystemControl.Run(new Quick(Raptra.Core.Do.Minimise), win.Hwnd).Length > 0 && Desktop.IsIconic(win.Hwnd) && SystemControl.Run(new Quick(Raptra.Core.Do.Restore), win.Hwnd).Length > 0 && !Desktop.IsIconic(win.Hwnd), null);
+        check("minimised", SystemControl.Run(new Quick(Raptra.Core.Do.Minimise), win.Hwnd).Length > 0 && True(() => Desktop.IsIconic(win.Hwnd)), null);
+        check("and back", SystemControl.Run(new Quick(Raptra.Core.Do.Restore), win.Hwnd).Length > 0 && True(() => !Desktop.IsIconic(win.Hwnd) && WindowList.All().Any(w => w.Hwnd == win.Hwnd && w.OnScreen)), null);
         Uia.SetValue(field, "");
         check("the app closes", SystemControl.CloseApp("TextEdit").Length > 0, null);
     }

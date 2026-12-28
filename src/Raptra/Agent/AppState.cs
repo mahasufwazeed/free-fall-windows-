@@ -475,7 +475,7 @@ public sealed partial class AppState : Observable, ISessionHost
         (Talking, Level) = (false, 0);
         byte[] pcm;
         lock (_talk) pcm = _talk.ToArray();
-        if ((DateTime.UtcNow - _talkStart).TotalSeconds < 0.35) { if (_commanding) Speech.Drop(); Say(Status.Idle, $"Hold {S.TalkKeys} while you talk", 3); return; }
+        if ((DateTime.UtcNow - _talkStart).TotalSeconds < 0.35) { if (_commanding) Speech.Drop(); Say(Status.Idle, $"Hold {Host.Keys(S.TalkKeys)} while you talk", 3); return; }
         _lastTalk = pcm;
         // Right after the start the recogniser may still be learning the commands. What was said is kept for it: nothing
         // goes to a company before it is known not to be a command.

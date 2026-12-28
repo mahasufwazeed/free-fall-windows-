@@ -37,7 +37,7 @@ public sealed class HistoryWindow : Hull
     {
         _list.Children.Clear();
         var all = _app.History.Tasks;
-        _sum.Text = all.Count == 0 ? "Nothing yet. What you ask for shows up here, on this PC only." : $"{(all.Count == 1 ? "1 thing" : $"{all.Count} things")} you asked for, {all.Count(t => t.Landed)} done. Kept on this PC only.";
+        _sum.Text = Host.Here(all.Count == 0 ? "Nothing yet. What you ask for shows up here, on this PC only." : $"{(all.Count == 1 ? "1 thing" : $"{all.Count} things")} you asked for, {all.Count(t => t.Landed)} done. Kept on this PC only.");
         DateTime? day = null;
         foreach (var t in all)
         {

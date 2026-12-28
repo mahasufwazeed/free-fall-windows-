@@ -36,12 +36,13 @@ static class Looks
         using (var m = Memory.Load(data)) { m.Tell("My manager is Priya, and mails to her are short and polite"); m.Record("make a table of the open invoices", true, "The table is in Numbers: 12 invoices, 4 of them late", "numbers", ["Open Numbers"]); m.Flush(); }
         var bad = 0;
         var app = new AppState();
-        foreach (var look in (string[])["Light", "Dark"])
+        if (only.ElementAtOrDefault(0) is not ("Light" or "Dark")) only = ["", .. only];
+        foreach (var look in only[0] is "" ? (string[])["Light", "Dark"] : [only[0]])
         {
             Skin.Apply(look);
             void Shoot(Avalonia.Controls.Window w, string name, int wait = 200)
             {
-                if (only.Length > 0 && !only.Any(name.Contains)) return;
+                if (only.Length > 1 && !only[1..].Any(name.Contains)) return;
                 try
                 {
                     if (!w.IsVisible) w.Show();
@@ -72,11 +73,11 @@ static class Looks
             var gate = new Gate(app);
             gate.Say("Press “Send” in Mail", "It sends a message.\nClick, or say “do it now” or “no”. No answer means no.", 6, 8);
             Shoot(gate, "gate");
-            gate.Close();
+            gate.Hide();
             var tag = new Companion(app);
             tag.Look(Status.Working, "Typing 26 characters");
             Shoot(tag, "companion");
-            tag.Close();
+            tag.Hide();
 
             var set = new SettingsWindow(app);
             foreach (var page in (string[])["General", "Voice", "Models", "Workflows", "Memory", "Contacts", "Phone", "Safety", "Shortcuts", "Privacy", "About"])
@@ -93,9 +94,10 @@ static class Looks
             his.Close();
             app.S.Onboarded = false;
             var first = new OnboardingWindow(app, () => { });
-            for (var i = 0; i < 6; i++)
+            for (var i = 0; i < 5; i++)
             {
                 Shoot(first, $"onboarding-{i + 1}");
+                if (i == 4) break; // here the button starts a first try
                 if (first.GetVisualDescendants().OfType<Button>().LastOrDefault(b => b.IsVisible && b.IsEnabled && b.Theme == Ui.Style("Primary")) is not { } next) break;
                 next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Settle(100);

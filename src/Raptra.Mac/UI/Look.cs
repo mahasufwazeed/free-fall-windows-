@@ -127,9 +127,22 @@ public abstract class FloatingWindow : Window
     protected void MoveTo(double x, double y) => Position = new((int)Math.Round(x), (int)Math.Round(y));
 }
 
+/// Something the system lets a program do only once the user has allowed it.
+public sealed record Right(string Name, string Why, Func<bool> Has, Action Ask);
+
 /// The few things a window asks of macOS itself. Windows has its own (src/Raptra/UI/Floating.cs).
 static class Feel
 {
+    const string Settings = "x-apple.systempreferences:com.apple.preference.";
+    public const string MicrophoneSettings = Settings + "security?Privacy_Microphone", VoiceSettings = Settings + "universalaccess?TextToSpeech";
+    static Right Of(string name, string why, Lib.Right what, string page) => new(name, why, () => Lib.Allowed(what, 0) == 1, () => { if (Lib.Allowed(what, 1) != 1) Opener.Shell(Settings + "security?" + page); });
+    public static readonly Right[] Rights =
+    [
+        Of("Accessibility", "To click and type for you, and so that Esc Esc stops it in every app.", Lib.Right.Accessibility, "Privacy_Accessibility"),
+        Of("Screen recording", "To see what is on the screen, only while it works for you. macOS starts Raptra again after this one.", Lib.Right.Screen, "Privacy_ScreenCapture"),
+        Of("Microphone", "Open only while you hold the talk keys, while Live is on, or while hands free is on.", Lib.Right.Microphone, "Privacy_Microphone"),
+        Of("Speech recognition", "So that this Mac writes down what you say by itself.", Lib.Right.Speech, "Privacy_SpeechRecognition"),
+    ];
     public static void Hover(Control on, Action moved, Action left) { on.PointerMoved += (_, _) => moved(); on.PointerExited += (_, _) => left(); }
     public static IBrush Blend(Point a, Point b, params (Color C, double At)[] stops)
     {

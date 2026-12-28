@@ -10,8 +10,16 @@ namespace Raptra.Core;
 public sealed record LocalModels(bool Installed, bool Running, IReadOnlyList<string> Models)
 {
     static readonly HttpClient Http = new() { BaseAddress = new("http://localhost:11434/"), Timeout = TimeSpan.FromSeconds(3) };
+    public static string Page => Host.Mac ? "https://ollama.com/download/mac" : "https://ollama.com/download/windows";
+#if MAC
+    static string Folder => "/";
+    static string? App => ((string[])["/Applications/Ollama.app/Contents/Resources/ollama", "/opt/homebrew/bin/ollama", "/usr/local/bin/ollama"]).FirstOrDefault(File.Exists);
+    static bool Serves(string app) => true;
+#else
+    static bool Serves(string app) => app.EndsWith("ollama.exe", StringComparison.OrdinalIgnoreCase);
     static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Ollama");
     static string? App => ((string[])["ollama app.exe", "ollama.exe"]).Select(f => Path.Combine(Folder, f)).FirstOrDefault(File.Exists);
+#endif
 
     public static async Task<LocalModels> Look()
     {
@@ -42,7 +50,7 @@ public sealed record LocalModels(bool Installed, bool Running, IReadOnlyList<str
             try
             {
                 var i = new ProcessStartInfo(app) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Folder };
-                if (app.EndsWith("ollama.exe", StringComparison.OrdinalIgnoreCase)) i.ArgumentList.Add("serve");
+                if (Serves(app)) i.ArgumentList.Add("serve");
                 Process.Start(i)?.Dispose();
             }
             catch (System.ComponentModel.Win32Exception e) { Log.Write($"ollama: {e.Message}"); }

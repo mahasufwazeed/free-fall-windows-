@@ -50,9 +50,15 @@ public abstract class FloatingWindow : Window
     protected double Scale => Handle == 0 ? 1 : Win32.GetDpiForWindow(Handle) / 96.0;
 }
 
+/// Something the system lets a program do only once the user has allowed it.
+public sealed record Right(string Name, string Why, Func<bool> Has, Action Ask);
+
 /// The few things a window asks of Windows itself. A Mac has its own (src/Raptra.Mac/UI/Look.cs).
 static class Feel
 {
+    /// Windows asks for none.
+    public static readonly Right[] Rights = [];
+    public const string MicrophoneSettings = "ms-settings:privacy-microphone", VoiceSettings = "ms-settings:speech";
     /// The pointer moves over it, and leaves it.
     public static void Hover(FrameworkElement on, Action moved, Action left) { on.MouseMove += (_, _) => moved(); on.MouseLeave += (_, _) => left(); }
     /// Tests: a picture of a window, not a window on the screen.

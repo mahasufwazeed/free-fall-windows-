@@ -5,8 +5,8 @@ import re, struct, sys
 names = sorted(set(re.findall(r'EntryPoint = "(raptra_\w+)"', open(sys.argv[1], encoding="utf-8").read())))
 says = {
     "raptra_displays": '[{"id":1,"bounds":[0,0,1440,900],"work":[0,25,1440,805],"name":"Built-in Display","primary":true}]',
-    "raptra_windows": "[]", "raptra_apps": "[]", "raptra_mics": '[{"id":"a","name":"MacBook Pro Microphone"}]',
-    "raptra_voices": '[{"id":"a","name":"Samantha","tongue":"en-US"},{"id":"b","name":"Vani","tongue":"ta-IN"}]',
+    "raptra_windows": "[]", "raptra_apps": "[]", "raptra_mics": '["MacBook Pro Microphone"]',
+    "raptra_voices": '{"voices":["Samantha","Vani"],"languages":["en-US","ta-IN"]}',
 }
 RVA, FILE = 0x1000, 0x400
 body, at, words = bytearray(), {}, {}

@@ -110,7 +110,8 @@ public static class Disclosure
 
     public static string List(IReadOnlyList<string> n) => n.Count switch { 0 => "", 1 => n[0], _ => string.Join(", ", n.Take(n.Count - 1)) + " and " + n[^1] };
 
-    public static string FirstRun(IReadOnlyList<string> to, bool voiceLocal, bool memory)
+    public static string FirstRun(IReadOnlyList<string> to, bool voiceLocal, bool memory) => Host.Here(First(to, voiceLocal, memory));
+    static string First(IReadOnlyList<string> to, bool voiceLocal, bool memory)
     {
         var m = !memory ? "" : to.Count == 0
             ? " Memory is on: what you ask for, how it went and what you tell Raptra stay on this PC."
@@ -121,7 +122,8 @@ public static class Disclosure
             : $"Raptra sends your screen, your voice and the text of the app you are using to {List(to)}, while it is running.") + m;
     }
 
-    public static string Indicator(bool privateMode, string? app, IReadOnlyList<string> to, bool active, bool voiceLocal)
+    public static string Indicator(bool privateMode, string? app, IReadOnlyList<string> to, bool active, bool voiceLocal) => Host.Here(Shared(privateMode, app, to, active, voiceLocal));
+    static string Shared(bool privateMode, string? app, IReadOnlyList<string> to, bool active, bool voiceLocal)
     {
         var tail = voiceLocal ? "; your voice stays on this PC" : "";
         var what = voiceLocal ? "your screen and app text" : "your screen, voice and app text";
@@ -136,7 +138,7 @@ public static class Disclosure
     public static string TrayTitle(bool privateMode, string? app, IReadOnlyList<string> to, bool active)
     {
         if (privateMode && string.IsNullOrEmpty(app)) return "Private: no app picked";
-        if (to.Count == 0) return "Stays on this PC";
+        if (to.Count == 0) return Host.Here("Stays on this PC");
         return active ? $"{(privateMode ? app : "Screen")} → {string.Join(", ", to)}" : $"Shared with {List(to)} when you ask";
     }
 }
