@@ -1,5 +1,5 @@
 // The whole app in a real browser, with a pretend microphone and the PC's own code on the other side.
-// Run: RAPTRA_TESTS=<Raptra.Tests.exe> [CHROME=<path>] [SHOTS=<folder>] node --test web/tests/page.test.mjs
+// Run: RAPTRA_TESTS=<Raptra.Tests.exe> [CHROME=<path>] [SHOTS=<folder>] [SIZE=390x844] node --test web/tests/page.test.mjs
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -41,7 +41,8 @@ async function browser() {
   let n = 0
   send = (method, params = {}) => new Promise((ok, no) => { waits.set(++n, d => d.error ? no(new Error(d.error.message)) : ok(d.result)); ws.send(JSON.stringify({ id: n, method, params })) })
   await Promise.all(['Runtime.enable', 'Log.enable', 'Page.enable'].map(m => send(m)))
-  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
+  const [width, height] = (process.env.SIZE ?? '390x844').split('x').map(Number)
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true })
   await send('Emulation.setTouchEmulationEnabled', { enabled: true })
 }
 /** In the page. */

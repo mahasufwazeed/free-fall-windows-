@@ -1,6 +1,6 @@
 # Build it yourself
 
-Both apps, the tests, the logo and the pictures. [Back to the front page](../README.md)
+All apps, the tests, the logo and the pictures. [Back to the front page](../README.md)
 
 You need the .NET 11 SDK and Git Bash.
 
@@ -16,6 +16,17 @@ Without the first step the app works, but only the speech recognition of Windows
 The brain, [Freefall](https://github.com/walidboulanouar/freefall) 0.3.1, is not in this repository. Packaging takes it from an installed one (`C:\Program Files\Freefall\brain`), or from the folder in `BRAIN`.
 
 The Android app is in `phone`. It needs what `tools/hear.sh` puts there, the Android SDK and the Java of Android Studio: `gradlew :app:assembleRelease`, with `RAPTRA_PHONE_KEYS` set to a file with `store`, `password` and `alias` of your signing key.
+
+The web app for the iPhone is in `web`: plain files, nothing to build. `node web/tests/serve.mjs 8123 pc` serves it on this PC, linked to a PC without a Raptra.
+
+The Mac app is in `src/Raptra.Mac` (windows) and `src/Raptra.Mac.Base` (hands, eyes and ears). It shares the rest with Windows. On a Mac with Xcode's command line tools and the .NET 11 SDK:
+
+```sh
+sh tools/mac.sh out/mac          # the part in Swift
+sh tools/mac_app.sh out/mac      # out/mac/Raptra.app with its brain, for the kind of Mac you are on
+```
+
+`.github/workflows/mac-preview.yml` does this, and all tests for the Mac and the iPhone, on GitHub's Macs.
 
 ## Tests
 
@@ -39,6 +50,14 @@ Raptra.Tests host [relays] [picture.jpg]            a PC without a Raptra, to tr
 Raptra.Tests relay <port>                           a small relay on this PC
 python -B tests/live_search.py <folder with the freefall package>
 python -B tests/long_tasks.py <folder with the freefall package>
+```
+
+```
+Raptra.Mac.Tests native | looks <folder> | app <Raptra.app> <folder> | part logic|phone|clock|update|live
+node --test web/tests/parts.test.mjs                                      the web app without a page
+RAPTRA_TESTS=<Raptra.Tests> node --test web/tests/link.test.mjs           its link to the PC's own code
+RAPTRA_TESTS=<Raptra.Tests> node --test web/tests/page.test.mjs           the whole of it, in Chrome
+RAPTRA_TESTS=<Raptra.Mac.Tests> node --test web/tests/iphone.test.mjs     the same in Safari on a simulated iPhone, on a Mac
 ```
 
 `e2e` runs the real app and brain against a small test window. It plays the model itself, so it needs no AI service; only `real` and `reallong` (requests with several parts) use a model in Ollama. It waits until nobody is using the PC.
