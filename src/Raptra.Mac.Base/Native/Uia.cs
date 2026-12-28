@@ -147,7 +147,21 @@ public sealed partial class Uia
     public List<UiNode> Tree(IEnumerable<AppWindow> windows) => [.. windows.Select(w => Window(w.Hwnd)).OfType<UiNode>()];
 
     /// An app that names nothing with the keyboard: then macOS knows whether a password is being typed.
-    public bool FocusIsSecure() => Focused() is { } n ? n.Password : Lib.Secure() == 1;
+    /// macOS itself says when an app takes a password. Then only a look at the field can say that it is none.
+    public bool FocusIsSecure() => Patient(Focused, () => Lib.Secure() == 1, "the focus");
+
+    /// An app that is just moving its focus may not answer once. It is asked again for a moment. Without an answer it counts as a password.
+    static bool Patient(Func<UiNode?> look, Func<bool> wary, string what)
+    {
+        var from = Environment.TickCount64;
+        for (var i = 1; ; i++)
+        {
+            if (look() is { } n) { if (i > 1) Log.Write($"password check: {what} could be read at try {i}, after {Environment.TickCount64 - from} ms"); return n.Password; }
+            if (!wary()) return false;
+            if (Environment.TickCount64 - from > 900) { Log.Write($"password check: {what} could not be read in {i} tries, so it counts as one"); return true; }
+            Thread.Sleep(40);
+        }
+    }
 
     /// Presses it the way a screen reader would. Null when it has no press.
     public string? Press(UiNode n, double? x = null)
@@ -175,14 +189,14 @@ public sealed partial class Uia
 
     public static bool Focus(UiNode n) => Lib.AxSet(n.Com, "AXFocused", 1) == 0;
     public static bool HasFocus(UiNode n) => Get(Lib.AxAgain(n.Com, false)) is { Focused: true };
-    public static bool IsPassword(UiNode n) => Get(Lib.AxAgain(n.Com, false)) is not { Password: false };
+    public static bool IsPassword(UiNode n) => Patient(() => Get(Lib.AxAgain(n.Com, false)), () => true, "the field");
 
     public static bool Append(UiNode n, string text)
     {
         if (n.Password || IsPassword(n) || !n.Can.HasFlag(Can.Value)) return false;
         return Write(n, (Lib.AxText(n.Com) ?? "") + text);
     }
-    public static string? ValueOf(UiNode n) => !IsPassword(n) ? Lib.AxText(n.Com) : null;
+    public static string? ValueOf(UiNode n) => Get(Lib.AxAgain(n.Com, false)) is { Password: false } ? Lib.AxText(n.Com) : null;
     public static bool SetValue(UiNode n, string text) => !n.Password && !IsPassword(n) && n.Can.HasFlag(Can.Value) && Write(n, text);
     /// Some apps say yes and write nothing, so it is read again.
     static bool Write(UiNode n, string text) => Lib.AxWrite(n.Com, text) == 0 && (Lib.AxText(n.Com) ?? "").Contains(text.TrimEnd('\n'));
