@@ -16,6 +16,8 @@ public sealed partial class SettingsWindow
     string _phoneShown = "";
     /// The code for an iPhone is a web address: its camera opens Raptra with it, and nothing has to be installed.
     bool _iphone;
+    /// Off until the page for iPhones is online: a code that leads nowhere helps nobody.
+    public static bool Iphones { get; set; }
 
     void PhonePage()
     {
@@ -25,7 +27,7 @@ public sealed partial class SettingsWindow
         {
             case PhoneHost.Pair.Showing:
                 var code = _iphone ? PairCode.ForWeb(p.Code!) : p.Code!;
-                Add(c, Row("For which phone?", null, Tray(Segments([("Android", !_iphone, () => { _iphone = false; Fill(); }), ("iPhone", _iphone, () => { _iphone = true; Fill(); })], 220))));
+                if (Iphones) Add(c, Row("For which phone?", null, Tray(Segments([("Android", !_iphone, () => { _iphone = false; Fill(); }), ("iPhone", _iphone, () => { _iphone = true; Fill(); })], 220))));
                 var qr = new Image { Source = Picture(Qr.Make(code)), Width = 208, Height = 208, Stretch = Stretch.Uniform };
                 Feel.Sharp(qr);
                 AutomationProperties.SetName(qr, "Code for the phone");
@@ -51,7 +53,7 @@ public sealed partial class SettingsWindow
                 var why = p.Pairing switch
                 {
                     PhoneHost.Pair.Late => "Nobody used the code in time. You can make a new one.", PhoneHost.Pair.Refused => "That phone was refused. The code is worth nothing any more.", PhoneHost.Pair.Joined => "Connected. You can put the phone in your pocket: it works from anywhere.",
-                    _ => "Say or type on the phone what this PC should do, at home or on the way. Android needs the app Raptra for Android. An iPhone needs nothing from the App Store.",
+                    _ => "Say or type on the phone what this PC should do, at home or on the way. It needs the app Raptra for Android." + (Iphones ? " An iPhone needs nothing from the App Store." : ""),
                 };
                 var add = Ui.Button(S.Phones.Count == 0 ? "Connect a phone" : "Add a phone", () => { p.StartPairing(S.PhoneRelay); Fill(); }, S.Phones.Count == 0 ? "Primary" : "ButtonBase");
                 Add(c, Row(S.Phones.Count == 0 ? "Your phone as a remote control" : "Another phone", why, add));
@@ -91,7 +93,7 @@ public sealed partial class SettingsWindow
         var own = Named(new TextBox { Text = S.PhoneRelay, MaxLength = 300 }, "Own relay");
         var use = Ui.Button("Use", () => { }, "ButtonBase", new(6, 0, 0, 0));
         DockPanel.SetDock(use, Dock.Right);
-        var note = Ui.Text(S.Phones.Count > 0 ? "Empty: two free public ones, without a guarantee. After a change the phones have to be connected again." : "Empty: two free public ones, without a guarantee. For your own MQTT relay: host:8883, or user:password@host:8883. An iPhone reaches it only over secure web sockets, on port 8084, 8884 or 443.", "Note", new(0, 6, 0, 0));
+        var note = Ui.Text((S.Phones.Count > 0 ? "Empty: two free public ones, without a guarantee. After a change the phones have to be connected again." : "Empty: two free public ones, without a guarantee. For your own MQTT relay: host:8883, or user:password@host:8883.") + (Iphones ? " An iPhone reaches it only over secure web sockets, on port 8084, 8884 or 443." : ""), "Note", new(0, 6, 0, 0));
         use.Click += (_, _) =>
         {
             var text = own.Text.Trim();

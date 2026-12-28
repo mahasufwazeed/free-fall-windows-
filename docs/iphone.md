@@ -1,5 +1,7 @@
 # Raptra on an iPhone
 
+**Not ready yet.** This page describes what is being built and tested. The page for iPhones is not online, and Raptra does not offer it yet.
+
 Give the order on your iPhone or iPad, and Raptra strikes on your PC, in the same Wi-Fi or in any other network. It is a page that lives on your home screen like an app: nothing from the App Store, no account. [Back to the front page](../README.md)
 
 ## Link them once

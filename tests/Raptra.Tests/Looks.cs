@@ -121,9 +121,14 @@ static class Looks
             app.Phones.StartPairing("tcp://127.0.0.1:1");
             Settle(900);
             Shoot(set, "settings-Phone-code");
+            if (All(set).OfType<System.Windows.Controls.RadioButton>().Any(b => b.Content as string == "iPhone")) throw new InvalidOperationException("the iPhone is offered although its page is not online");
+            SettingsWindow.Iphones = true;
+            set.Go("General"); set.Go("Phone");
+            Settle(400);
             All(set).OfType<System.Windows.Controls.RadioButton>().First(b => b.Content as string == "iPhone").RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             Settle(400);
             Shoot(set, "settings-Phone-iphone");
+            SettingsWindow.Iphones = false;
             app.Phones.StopPairing();
             // The list of what you can say, opened
             set.Go("Voice");

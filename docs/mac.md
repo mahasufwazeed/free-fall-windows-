@@ -1,5 +1,7 @@
 # Raptra on a Mac
 
+**Not ready yet.** There is no download for the Mac. You can [build it yourself](build.md) and try it.
+
 **This is a preview.** It is built and tested on the Macs that GitHub rents out, not yet on anybody's own. Please [say what does not work](../../../issues). [Back to the front page](../README.md)
 
 The same deck, the same stances, the same questions before anything risky, and the same link to an [Android phone](phone.md) or an [iPhone](iphone.md).

@@ -45,6 +45,16 @@ Raptra keeps what you asked for, how it went, and what you tell it: "remember th
 - Passwords, codes, card numbers and keys are not kept.
 - Off means that nothing new is kept and nothing goes along.
 
+## Contacts
+
+*Settings > Contacts*
+
+"Message Anna on WhatsApp: I am on my way", "call Ravi", "Priya's number is +91 …", "what is Anna's number?". Add people there or by saying it, or import a `.vcf` or `.csv` file from your phone, Google or Outlook. "Mum" or "my sister" work, too, once they stand with that person as another name.
+
+- A message is written into the app first. Then Raptra asks, and only then it is sent. What it cannot check stays there, ready for you to send.
+- When two people fit a name, it tells you who they are and waits for the whole name.
+- The contacts are on your PC. A person goes along with a request to your model only when the request names them.
+
 ## Workflows
 
 *Settings > Workflows*
