@@ -184,7 +184,7 @@ test('opened again: still linked, without any code', { skip }, async () => {
 
 test('apps, the seal and the settings', { skip }, async () => {
   await tap('Add apps')
-  const first = await until('the list', () => run(() => document.querySelector('button.app')?.innerText.split('\n').at(-1)), 15_000)
+  const first = await until('the list', () => run(() => document.querySelector('button.app > span.grow')?.textContent.trim()), 15_000)
   await run(() => document.querySelector('button.app').click())
   await tap('Done')
   await until('its picture', () => run(() => document.querySelector('.plate img')?.naturalWidth > 20))
