@@ -1,7 +1,7 @@
-"""Checks what freefall_windows_agent.py does without a screen: which requests are planned, how plans are read, and how a
+"""Checks what raptra_windows_agent.py does without a screen: which requests are planned, how plans are read, and how a
 mission goes on when steps fail, the model is busy, the user is asked or the work was interrupted.
 
-python -B tests/long_tasks.py <folder with the freefall package>
+python -B tests/long_tasks.py <folder with the raptra package>
 """
 
 import asyncio
@@ -11,9 +11,9 @@ import sys
 from types import SimpleNamespace as NS
 
 sys.path.insert(0, sys.argv[1])
-here = pathlib.Path(__file__).resolve().parent.parent / "src" / "Freefall" / "freefall_windows_agent.py"
-spec = importlib.util.spec_from_file_location("freefall_windows_agent", here)
-agent = sys.modules["freefall_windows_agent"] = importlib.util.module_from_spec(spec)
+here = pathlib.Path(__file__).resolve().parent.parent / "src" / "Raptra" / "raptra_windows_agent.py"
+spec = importlib.util.spec_from_file_location("raptra_windows_agent", here)
+agent = sys.modules["raptra_windows_agent"] = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(agent)
 from freefall.brain.loop import RunResult  # noqa: E402
 from freefall.server import session as server  # noqa: E402
@@ -237,9 +237,9 @@ check("what is done in a run is written down on the way", written and "press #5 
 check("never what was typed", "hunter" not in str(written))
 
 # Answers in the language of the request
-path = here.with_name("freefall_windows_tongue.py")
-spec = importlib.util.spec_from_file_location("freefall_windows_tongue", path)
-tongue = sys.modules["freefall_windows_tongue"] = importlib.util.module_from_spec(spec)
+path = here.with_name("raptra_windows_tongue.py")
+spec = importlib.util.spec_from_file_location("raptra_windows_tongue", path)
+tongue = sys.modules["raptra_windows_tongue"] = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tongue)
 speak = lambda code, name: tongue.set_to({"code": code, "name": name})  # noqa: E731
 for text, want in {"சென்னை தமிழ்நாட்டின் தலைநகரம்": True, "Typed வணக்கம் into Notepad": False, "The capital is Chennai.": False, "नई दिल्ली": True, "": False, "42 €": False, "Das ist schön": False}.items():
@@ -326,8 +326,8 @@ loop.system_prompt, loop.build_context, server.Session.receive, server.Session.s
 # A yes counts, however long it took
 from freefall.server import dispatch as sending  # noqa: E402
 
-path = here.parent / "freefall_windows.py"
-spec = importlib.util.spec_from_file_location("freefall_windows", path)
+path = here.parent / "raptra_windows.py"
+spec = importlib.util.spec_from_file_location("raptra_windows", path)
 windows = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(windows)
 Frame = lambda jpeg, w=100, t=0.0: NS(width=w, height=100, meta={"display": 1}, jpeg=jpeg, t=t)  # noqa: E731

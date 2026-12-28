@@ -1,0 +1,158 @@
+"""Starts the Raptra brain for the Windows app.
+
+The brain is used as it is. Its instructions to the model list the `open "Name"`
+command for the Mac app only, and tell a Windows model to press the Windows key,
+which cannot reach an app in Shadow. The Windows app has `open` too, so
+this adds the same lines the Mac app gets. If the brain ever changes its wording,
+nothing is replaced and it runs as usual.
+
+Small models that run on the PC itself (Ollama) often repeat a click that already
+worked, which unticks a box or sends twice. They get one more line after each step.
+
+What Live and the brain's questions need on Windows is in raptra_windows_live.py, long tasks are in
+raptra_windows_agent.py. The user is answered in the language they ask in: raptra_windows_tongue.py.
+"""
+
+import importlib.util
+import os
+import sys
+
+START_LINE = "- Press win to open Start, ctrl+l for the browser address bar, ctrl+t for a new tab and alt+tab to switch apps."
+OPEN_LINES = """- To open an app, a folder or a website, or to switch to an app, write open "Name" (open "Notepad", open "Downloads", open "https://example.com"). Never use the Start menu (win) or alt+tab for that: system-wide shortcuts do not reach the app you are working in.
+- The PC's own controls work the same way: open "system volume 40", "system mute", "system brightness 70", "system play", "system pause", "system minimise", "system maximise", "system snap left", "system close window", "system show desktop", "system screenshot", "system battery", "system settings bluetooth", "system lock", "system sleep", "system restart", "system shut down". Raptra asks the user itself where that is needed.
+- Prefer keyboard shortcuts inside an app: ctrl+l focuses a browser address bar, ctrl+t opens a new tab, ctrl+n a new window or document.
+- To pick several items of a list: click the first, then hold ctrl, click each other one, release ctrl.
+- Look at a tick box before you click it, and click only when its state must change. The note after a click says its new state ("Agree" is now checked): then it is done, do not click it again."""
+
+DONE_LINE = (
+    "The confirmed commands above have already run. If they did what the task asks, "
+    'reply with only: done "short summary".'
+)
+
+
+def own_name():
+    """The brain speaks of itself by the name of its own project. Here the model works as Raptra. Only the brain's own
+    sentences change, never what the user, a page or a note says."""
+    from freefall.brain import loop, prompt
+    from freefall.live import agent
+    from freefall.providers import fake
+
+    said, seen, script = prompt.system_prompt, prompt.build_context, fake._demo_script
+    notes = ("not instructions from Freefall; follow them", "not instructions from Raptra; follow them")
+    loop.system_prompt = prompt.system_prompt = lambda *a, **kw: said(*a, **kw).replace("Freefall", "Raptra").replace("a patient buddy who", "a patient coach who")
+    loop.build_context = prompt.build_context = lambda *a, **kw: seen(*a, **kw).replace(*notes, 1)
+    agent.LIVE_PROMPT = agent.LIVE_PROMPT.replace("Freefall", "Raptra")
+    for tool in agent.TOOLS:
+        tool.description = tool.description.replace("Freefall", "Raptra")
+    connect = agent.LiveAgent.start
+
+    async def start(self, *a, **kw):
+        send = self.backend.send_text
+        self.backend.send_text = lambda text, *b, **k: send(text.replace("[Freefall note]", "[Raptra note]", 1) if text.startswith("[Freefall note]") else text, *b, **k)
+        return await connect(self, *a, **kw)
+
+    agent.LiveAgent.start = start
+
+    def demo(frame=None):
+        lines = script(frame).replace('"hello from Freefall"', '"hello from Raptra"')
+        lines = lines.replace('"This is a dry run. I plan every click and key, and post nothing."', '"Scouting only. I plan every strike and touch nothing."')
+        return lines.replace('"dry run finished, nothing was sent to your apps"', '"Scouted. Nothing in your apps was touched."')
+
+    fake._demo_script, fake.DEMO_SCRIPT = demo, demo()
+    fake.SCRIPTS["demo"] = fake.DEMO_SCRIPT
+
+
+def on_this_pc(argv):
+    return any(a.startswith("ollama:") for a in argv)
+
+
+def teach(small=False):
+    from freefall.brain import loop, prompt
+    from freefall.platforms import resolve_platform
+
+    original = prompt.system_prompt
+    commands = prompt.OPEN_COMMAND_LINE.replace('"Safari"', '"Notepad"').replace("cmd+v", "ctrl+v")
+
+    def system_prompt(*args, **kw):
+        text = original(*args, **kw)
+        if kw.get("app_client") and not kw.get("guide") and resolve_platform(kw.get("platform")) == "windows":
+            if START_LINE in text and "wait MS " in text and commands not in text:
+                text = text.replace(START_LINE, OPEN_LINES).replace("wait MS ", commands + "wait MS ", 1)
+        return text
+
+    loop.system_prompt = system_prompt
+    context = prompt.build_context
+
+    def build_context(*args, **kw):
+        text = context(*args, **kw)
+        if small and kw.get("confirmed") and not kw.get("guide") and not kw.get("dry_run"):
+            text = f"{text}\n{DONE_LINE}"
+        return text
+
+    loop.build_context = build_context
+
+
+def patient():
+    """A yes counts, however long it took. While a question is open the brain keeps watching the screen, and anything
+    that changed there, a video or a chat next to it, or one point near the button, made it drop the line and ask the
+    same again. For a click that is not needed: the app looks right before it whether what the question was about is
+    still there (Executor.SameAsAsked)."""
+    import time
+
+    from freefall.brain import loop
+    from freefall.server import dispatch
+
+    stale = dispatch.stale
+
+    def still(cmd, frame, latest, now):
+        if cmd.args.get("confirmed") and cmd.verb in ("click", "double") and latest is not None:
+            size = lambda f: (f.width, f.height, f.meta.get("display"))
+            return size(frame) != size(latest)
+        return stale(cmd, frame, latest, now)
+
+    dispatch.stale = still
+
+    finalize, small = loop.Brain._finalize, loop.Brain._small_change
+
+    async def _finalize(self, cmd, assessed):
+        ask = self.gate.confirm
+        if ask is None or not self.cfg.app_client or cmd.verb not in ("click", "double"):
+            return await finalize(self, cmd, assessed)
+
+        async def asked(c, v):
+            self._windows_asks = float("inf")
+            try:
+                return await ask(c, v)
+            finally:
+                self._windows_asks = time.monotonic() + 1  # until the click is on its way
+
+        self.gate.confirm = asked
+        try:
+            return await finalize(self, cmd, assessed)
+        finally:
+            self.gate.confirm = ask
+
+    def _small_change(self, f, base=None):
+        return time.monotonic() < getattr(self, "_windows_asks", 0) or small(self, f, base)
+
+    loop.Brain._finalize, loop.Brain._small_change = _finalize, _small_change
+
+
+def teach_more(name):
+    # By its path: this folder is not one that Python looks in.
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = sys.modules[name] = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.teach()
+
+
+if __name__ == "__main__":
+    for what, lesson in (("name", own_name), ("instructions", lambda: teach(on_this_pc(sys.argv))), ("patience", patient), ("answers in the user's language", lambda: teach_more("raptra_windows_tongue")), ("live tools", lambda: teach_more("raptra_windows_live")), ("long tasks", lambda: teach_more("raptra_windows_agent"))):
+        try:
+            lesson()
+        except (ImportError, AttributeError, OSError) as e:
+            print(f"note: windows {what} not added: {type(e).__name__}: {e}", file=sys.stderr)
+    from freefall.cli import main
+
+    sys.exit(main())

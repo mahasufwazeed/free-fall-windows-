@@ -1,16 +1,16 @@
-What hears "Hey Freefall" and writes down English
+What hears "Hey Raptra" and writes down English
 
 1. sherpa-onnx 2.0.4 (sherpa-onnx-c-api.dll; in the Android app libsherpa-onnx-jni.so)
    Copyright the k2-fsa authors (Xiaomi Corporation and others). https://github.com/k2-fsa/sherpa-onnx
    Apache License 2.0, below. Not changed.
 
 2. The model for the name: sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01 (name-encoder, name-decoder, name-joiner, name-tokens)
-   By the k2-fsa authors. Apache License 2.0, below. Not changed, only the files were renamed. name-words.txt is by Freefall.
+   By the k2-fsa authors. Apache License 2.0, below. Not changed, only the files were renamed. name-words.txt is by Raptra.
 
 3. The model for whole sentences, only on the PC: Parakeet TDT-CTC 110M (sentence.onnx, sentence-tokens.txt)
    Copyright NVIDIA Corporation. https://huggingface.co/nvidia/parakeet-tdt_ctc-110m
    Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
-   Changed by the k2-fsa authors: turned into the ONNX format with 8-bit numbers (sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8). Freefall only renamed the files.
+   Changed by the k2-fsa authors: turned into the ONNX format with 8-bit numbers (sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8). Raptra only renamed the files.
 
 4. ONNX Runtime (onnxruntime.dll; in the Android app it is part of libsherpa-onnx-jni.so)
    MIT License. Copyright (c) Microsoft Corporation

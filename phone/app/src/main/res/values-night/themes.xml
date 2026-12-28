@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Freefall" parent="android:Theme.Material.NoActionBar">
+    <style name="Raptra" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/surface</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
-    <color name="surface">#15171C</color>
+    <color name="surface">#0E1114</color>
 </resources>

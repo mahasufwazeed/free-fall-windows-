@@ -1,5 +1,5 @@
 // Draws the pictures of the README. Usage: node tools/pictures/make.mjs <folder with the app's own pictures> <output folder> [name ...]
-// The app's own pictures come from `Freefall.Tests pictures <folder>` and, for the phone, from screenshots.
+// The app's own pictures come from `Raptra.Tests pictures <folder>` and, for the phone, from screenshots.
 // Needs Chrome (or CHROME=<path>), and for the moving one ffmpeg (FFMPEG=<path>).
 import { spawn, execFileSync } from "node:child_process";
 import { copyFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -43,7 +43,7 @@ try {
             if (now === was) copyFileSync(join(frames, String(i - 1).padStart(4, "0") + ".png"), to); else await shoot(to);
             was = now;
         }
-        execFileSync(process.env.FFMPEG ?? "ffmpeg", ["-y", "-loglevel", "error", "-framerate", String(moving.fps), "-i", join(frames, "%04d.png"), "-vf", `split[a][b];[a]palettegen=max_colors=${moving.colors ?? 160}:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle`, "-loop", "0", join(out, name + ".gif")]);
+        execFileSync(process.env.FFMPEG ?? "ffmpeg", ["-y", "-loglevel", "error", "-framerate", String(moving.fps), "-i", join(frames, "%04d.png"), "-vf", `split[a][b];[a]palettegen=max_colors=${moving.colors ?? 160}:stats_mode=diff[p];[b][p]paletteuse=dither=${moving.dither ?? "bayer:bayer_scale=4"}:diff_mode=rectangle`, "-loop", "0", join(out, name + ".gif")]);
         console.log(name, count, "frames");
     }
 } finally { await send("Browser.close").catch(() => { }); await new Promise(ok => p.exitCode !== null ? ok() : p.on("exit", ok)); try { rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { } }

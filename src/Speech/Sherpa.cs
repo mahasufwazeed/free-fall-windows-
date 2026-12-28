@@ -1,4 +1,4 @@
-// Two small models that hear English on this PC, run by sherpa-onnx (Apache 2.0): one waits for "Hey Freefall", the
+// Two small models that hear English on this PC, run by sherpa-onnx (Apache 2.0): one waits for "Hey Raptra", the
 // other writes down whole sentences. They lie in the folder "hear" next to this program. Without that folder, or on a PC
 // that cannot run them, everything is left to the recogniser of Windows, as before.
 using System;
@@ -117,7 +117,7 @@ sealed class Down
     public static float[] All(byte[] pcm) { return new Down().Next(pcm); }
 }
 
-/// Waits for "Hey Freefall". Two ears take turns: the model lets go of what it has heard every 1.6 seconds of silence,
+/// Waits for "Hey Raptra". Two ears take turns: the model lets go of what it has heard every 1.6 seconds of silence,
 /// and a name that begins just then is lost to one of them (one in six, measured), but not to the other.
 sealed class Caller
 {

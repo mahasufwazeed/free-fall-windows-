@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>Raptra</AssemblyName>
+    <RootNamespace>Raptra</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\raptra.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Product>Raptra</Product>
+    <AssemblyTitle>Raptra</AssemblyTitle>
+    <Description>Talk. It clicks. Raptra.</Description>
+    <Copyright>Raptra contributors, parts by the Freefall contributors. MIT License.</Copyright>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <DebugType>embedded</DebugType>
+    <PathMap>$(MSBuildProjectDirectory)=Raptra</PathMap>
+    <PlatformTarget>x64</PlatformTarget>
+    <!-- The installed app carries its own .NET in .\runtime; a developer build falls back to the installed one. -->
+    <AppHostDotNetSearch>AppRelative;EnvironmentVariable;Global</AppHostDotNetSearch>
+    <AppHostRelativeDotNet>runtime</AppHostRelativeDotNet>
+    <NoWarn>$(NoWarn);CA1416;SYSLIB1054</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\phone\app\src\main\assets\tongues.txt" LogicalName="tongues.txt" />
+    <Resource Include="Assets\*.png" />
+    <Resource Include="Assets\*.ico" />
+  </ItemGroup>
+  <ItemGroup><Content Include="raptra_windows.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_tongue.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_live.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_agent.py" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="Raptra.Tests" /></ItemGroup>
+</Project>

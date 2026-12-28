@@ -1,6 +1,6 @@
-"""Checks what freefall_windows_live.py does without a screen: finding controls by their Windows names, and flows.
+"""Checks what raptra_windows_live.py does without a screen: finding controls by their Windows names, and flows.
 
-python -B tests/live_search.py <folder with the freefall package>
+python -B tests/live_search.py <folder with the raptra package>
 """
 
 import asyncio
@@ -9,8 +9,8 @@ import pathlib
 import sys
 
 sys.path.insert(0, sys.argv[1])
-here = pathlib.Path(__file__).resolve().parent.parent / "src" / "Freefall" / "freefall_windows_live.py"
-spec = importlib.util.spec_from_file_location("freefall_windows_live", here)
+here = pathlib.Path(__file__).resolve().parent.parent / "src" / "Raptra" / "raptra_windows_live.py"
+spec = importlib.util.spec_from_file_location("raptra_windows_live", here)
 live = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(live)
 failed = passed = 0

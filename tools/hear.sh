@@ -1,5 +1,5 @@
 #!/bin/sh
-# Puts together what hears "Hey Freefall" and writes down English on the PC and on the phone (sherpa-onnx, see README.md).
+# Puts together what hears "Hey Raptra" and writes down English on the PC and on the phone (sherpa-onnx, see README.md).
 # Usage: sh tools/hear.sh <folder for the downloads> <folder for the PC's models>
 # What is already in the first folder is used; the rest, about 165 MB in all, comes from github.com/k2-fsa/sherpa-onnx.
 set -e

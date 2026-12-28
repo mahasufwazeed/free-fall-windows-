@@ -33,7 +33,7 @@
         android:icon="@mipmap/icon"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Freefall">
+        android:theme="@style/Raptra">
 
         <activity
             android:name=".MainActivity"
@@ -45,7 +45,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- The assistant button of the phone, once the user chose Freefall for it, and that of a headset. -->
+            <!-- The assistant button of the phone, once the user chose Raptra for it, and that of a headset. -->
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />
                 <category android:name="android.intent.category.DEFAULT" />

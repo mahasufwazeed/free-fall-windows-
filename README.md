@@ -1,218 +1,181 @@
-<h1 align="center">
+<p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/logo-light.png">
-    <img src="assets/logo-light.png" alt="Freefall for Windows and Android" width="380">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.png">
+    <img src="assets/banner-light.png" alt="Raptra. Sees. Dives. Strikes." width="640">
   </picture>
-</h1>
+</p>
+
+<p align="center"><b>Tell your PC what you want. Raptra finds the spot on the screen and does it for you.</b><br>On Windows, and from your Android phone. Free and open source.</p>
 
 <p align="center">
-  <a href="https://github.com/mahasufwazeed/free-fall-windows-/releases/latest"><img src="https://img.shields.io/github/v/release/mahasufwazeed/free-fall-windows-?label=release&color=ff6233" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2ea44f" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4" alt="Windows 10 and 11">
-  <img src="https://img.shields.io/badge/Android-8%2B-3DDC84?logo=android&logoColor=white" alt="Android 8 or newer">
-  <img src="https://img.shields.io/badge/models-any-555555" alt="Works with any model">
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/mahasufwazeed/free-fall-windows-?label=RELEASE&style=flat-square&labelColor=14181d&color=c8ff2e" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/WINDOWS-10%20%7C%2011-c8ff2e?style=flat-square&labelColor=14181d" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/badge/ANDROID-8%2B-c8ff2e?style=flat-square&labelColor=14181d" alt="Android 8 or newer">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/LICENSE-MIT-c8ff2e?style=flat-square&labelColor=14181d" alt="License: MIT"></a>
 </p>
-
-<p align="center"><b>Talk. It clicks. The open-source agent for your Windows PC, and for your phone.</b></p>
 
 <p align="center">
-  <img src="assets/talk.gif" alt="Freefall in motion: you say “Hey Freefall, find Priya in Contacts”. The orange drop flies to the search field, types the name and finds her. Then the same from a phone." width="640">
+  <img src="assets/dive.gif" alt="Raptra at work. You say: “Hey Raptra, write the price of the table lamp into the note”. It sees the shop, dives to the price and strikes: 49 € stands in the note. Then the same on a phone." width="820">
 </p>
 
-Hold a key, or just say "Hey Freefall", and tell it what you want. Freefall looks at your screen and does it: it clicks, types, scrolls, opens apps, draws on the screen to show you things, and answers questions about what you see. With **Freefall for Android** you do the same from your phone, at home or on the way.
-
-> [!NOTE]
-> This is an independent Windows and Android app for the open-source [Freefall](https://github.com/walidboulanouar/freefall) agent by Walid Boulanouar and contributors. It is not their official app. The agent inside is theirs, unchanged; the Windows app and the phone app are new. Download it only from the [Releases page](https://github.com/mahasufwazeed/free-fall-windows-/releases) of this repository.
-
-## Quickstart
-
-1. **Install.** Download [FreefallSetup.exe](https://github.com/mahasufwazeed/free-fall-windows-/releases/latest/download/FreefallSetup.exe) and run it.
-2. **Set it up.** Pick a model: **Demo** (no key), **Local** (Ollama, free and private) or a company with your own key. Say yes to what is sent, and to whom.
-3. **Use it.** Hold `Ctrl+Shift+Space`, say "open Calculator", and let go. `Esc` `Esc` stops it at any time.
-
-## Install
-
-<p>
-  <a href="https://github.com/mahasufwazeed/free-fall-windows-/releases/latest/download/FreefallSetup.exe"><img src="https://img.shields.io/badge/Download-Freefall%20for%20Windows-0078D4?style=for-the-badge" alt="Download Freefall for Windows (EXE)"></a>
-  <a href="https://github.com/mahasufwazeed/free-fall-windows-/releases/latest/download/Freefall-Android.apk"><img src="https://img.shields.io/badge/Download-Freefall%20for%20Android-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Download Freefall for Android (APK)"></a>
+<p align="center">
+  <a href="#get-it"><b>Get it</b></a> &nbsp;/&nbsp; <a href="#first-strike"><b>First strike</b></a> &nbsp;/&nbsp; <a href="#four-stances"><b>Stances</b></a> &nbsp;/&nbsp; <a href="#nothing-risky-without-you"><b>Safety</b></a> &nbsp;/&nbsp; <a href="#in-your-pocket"><b>Phone</b></a> &nbsp;/&nbsp; <a href="#what-leaves-your-pc"><b>Privacy</b></a> &nbsp;/&nbsp; <a href="#the-handbook"><b>Handbook</b></a>
 </p>
 
-**Windows** (229 MB). It installs for you only, needs no administrator rights, and brings everything it needs (about 435 MB). You need Windows 10 version 2004 or newer, 64-bit; it is built and tested on Windows 11. The file is not signed, so Windows may say that it does not know the publisher: choose **More info**, then **Run anyway**.
+## Get it
 
-**Android** (44 MB, Android 8 or newer). Open the file on the phone. Android asks whether your browser may install apps, because this one is not from the Play Store. Then [connect it to your PC](#your-pc-from-your-phone).
+| | Windows | Android |
+| --- | --- | --- |
+| **Download** | [**RaptraSetup.exe**](../../releases/latest/download/RaptraSetup.exe) | [**Raptra-Android.apk**](../../releases/latest/download/Raptra-Android.apk) |
+| **Size** | 230 MB, about 435 MB installed | 44 MB |
+| **Needs** | Windows 10 (version 2004) or 11, 64-bit | Android 8 or newer, and Raptra on your PC |
+| **Good to know** | Installs for you only, without administrator rights. The file is not signed: if Windows does not know the publisher, choose **More info**, then **Run anyway** | It is not from the Play Store, so Android asks whether your browser may install apps |
 
-**Check a download.** The [release page](https://github.com/mahasufwazeed/free-fall-windows-/releases/latest) shows a SHA-256 beside each file. This must print the same one:
+<details>
+<summary><b>Check a download, update, remove</b></summary>
+<br>
+
+**Check.** The [release page](../../releases/latest) shows a SHA-256 beside each file. This must print the same one:
 
 ```powershell
-(Get-FileHash FreefallSetup.exe -Algorithm SHA256).Hash
+(Get-FileHash RaptraSetup.exe -Algorithm SHA256).Hash
 ```
 
-**Update.** Settings > About > **Look for a new version**. It downloads the setup, checks that it is the file GitHub describes, and then Freefall closes for about a minute and comes back. Your settings and your memory stay. The same button in the settings of the phone app opens the download. Neither of them ever looks by itself.
+**Update.** Settings > About > **Look for a new version**. Raptra downloads the setup, checks that it is the file GitHub describes, closes for about a minute and comes back. The same button in the phone app opens the download. Neither of them ever looks by itself.
 
-**Remove.** Windows Settings > Apps > Installed apps > Freefall for Windows.
+**Remove.** Windows Settings > Apps > Installed apps > Raptra.
+</details>
 
-## How it works
+<details>
+<summary><b>You had "Freefall for Windows" from this page?</b></summary>
+<br>
 
-<p align="center">
-  <img src="assets/how-it-works.png" alt="How it works: you talk at your PC or from your phone. Clear commands run at once on the PC. Any model plans the rest. Everything goes through a safety check before it clicks, and fresh pictures of the screen go back to the model." width="100%">
-</p>
+That was the name of this app until December 2026. Raptra moves in by itself: your settings, keys, memory, workflows and connected phones come along, and the old program is removed.
 
-```mermaid
-flowchart TD
-    you["You at the PC: voice, keys, typing"] --> app["Freefall for Windows"]
-    phone["Your phone"] <-->|"encrypted, through a relay"| app
-    app -->|"clear command"| check{"Safety check"}
-    app -->|"anything else"| brain["Freefall brain, on your PC"]
-    model["The model you picked"] <-->|"words and pictures"| brain
-    brain -->|"next step"| check
-    check -->|"risky"| ask["Asks you first"]
-    check -->|"fine"| act["Clicks, types, opens"]
-    ask -->|"do it now"| act
-    act -.->|"fresh picture of the screen"| brain
-```
+On the phone, Raptra is a new app. Install it, connect it once with the code from Settings > Phone, and then remove the old one.
+</details>
 
-## Features
+## First strike
+
+1. **Pick a brain.** *Demo* needs nothing, *Local* runs on your own graphics card with Ollama, and with a key of your own you can use Gemini, OpenAI, Anthropic and others.
+2. **Hold `Ctrl` `Shift` `Space`**, say "open Calculator", and let go.
+3. **Press `Esc` twice** if you want it to stop. That works at any moment.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/hero-light.png">
-    <img src="assets/hero-light.png" alt="Talk, it clicks. The orange drop on its way to the search field of a Contacts window, and the same PC on a phone." width="100%">
-  </picture>
+  <img src="assets/deck.png" alt="Left the deck of Raptra on the PC, at work on “Write the price of the table lamp into the note”, with its plan and its steps. Right the phone, which shows the same screen live." width="100%">
 </p>
 
-- **Say it and it happens.** "Open YouTube", "click Save", "volume 40", "next tab": clear commands need no model and are done the moment you let go of the keys. [The list](docs/what-it-can-do.md#say-it-and-it-happens)
-- **"Hey Freefall"** without a key, on the PC and on the phone, with timers, reminders and sums. [More](docs/hey-freefall.md)
-- **Your PC from anywhere**: see its screen live on the phone and talk with it, over any network. [More](docs/phone.md)
-- **Live conversation** with Gemini Live or OpenAI Realtime: talk, interrupt, and watch it work. [More](docs/what-it-can-do.md#talk-to-it-live)
-- **Long tasks**: it makes a plan, does it part by part, finds another way when something fails, and goes on after a restart. [More](docs/what-it-can-do.md#long-tasks)
-- **Memory and workflows**: "remember that I use Edge", "run good morning". They stay on your PC, and you can read and delete them. [More](docs/what-it-can-do.md#memory)
-- **Your language**: ask in Tamil and it answers in Tamil. Hindi, Telugu, Malayalam, Kannada, English and others work, too. [More](docs/what-it-can-do.md#it-answers-in-your-language)
-- **A lock for everyone but you**: blur the display and switch keyboard and mouse off, while you work on from the phone. [More](docs/phone.md#lock-the-pc-but-not-for-your-phone)
+That window is the **deck**. It opens with a click on the raptor by the clock, or with `Ctrl` `Alt` `R`.
 
-## The Windows app
+## What you can send it after
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/app-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/app-light.png">
-    <img src="assets/app-light.png" alt="Left: the panel of Freefall while it works on a request with three parts. Right: the first page of the setup, Pick your agent." width="100%">
-  </picture>
-</p>
-
-Freefall lives by the clock. Click the orange drop, or:
-
-| Do this | Keys |
+| Say this | And this happens |
 | --- | --- |
-| Talk (hold, speak, let go) | `Ctrl+Shift+Space` |
-| Open the panel and type | `Ctrl+Alt+F` |
-| Stop everything, at any time | `Esc` `Esc` |
+| "Open YouTube", "click Save", "volume 40", "next tab" | Done at once, on your PC, without a model |
+| "Find the three cheapest flights to Berlin and put them in a table" | It makes a plan, does it part by part, and finds another way when something fails |
+| "Remember that I use Edge" | It keeps that on your PC and thinks of it the next time |
+| "Save this as a workflow called invoices" | From now on "run invoices" is enough, or it runs by itself every weekday at 8:30 |
+| "Set a timer for ten minutes", "what is 15 percent of 240?" | Answered without a model and without the internet |
+| "சென்னைக்கு அடுத்த ரயில் எப்போது?" | You ask in Tamil, it answers in Tamil. Hindi, Telugu, Malayalam, Kannada and others work, too |
+| "Seal the PC" | The display is blurred, keyboard and mouse are off, and you work on from your phone |
 
-You can change the first two in Settings > Shortcuts. Or use no keys at all:
+With a Gemini or OpenAI key you can also just talk back and forth with it, live, and interrupt it.
 
-<p align="center">
-  <img src="assets/hey-freefall.png" alt="Hey Freefall. Left: a light at the bottom of the screen, and your words while you talk. Right: the answer, 15% of 240 = 36." width="100%">
-</p>
-
-Switch it on once in Settings > Voice > **Hey Freefall**. The name is heard on your PC by a small model of its own, and nothing is recorded or sent while nobody says it. ["Hey Freefall" in detail](docs/hey-freefall.md)
-
-## Your PC from your phone
+## Four stances
 
 <p align="center">
-  <img src="assets/phone.png" alt="Four screens of the phone app: shortcuts and the lock, the live picture of the PC with an answer, a question with Do it now and No, and the locked PC." width="100%">
+  <img src="assets/stances.png" alt="Scout circles above and shows every step it would take, and touches nothing. Shadow works inside apps, unseen, and your mouse stays yours. Strike takes your real mouse and keyboard, and is off until you allow it. Coach draws on your screen and shows you how." width="100%">
 </p>
 
-**Connect them once**
+Start with **Scout** if you want to see first what it would do. **Shadow** is for every day. Some games and a few other apps do not react to Shadow; for them there is **Strike**.
 
-1. Install [Freefall-Android.apk](https://github.com/mahasufwazeed/free-fall-windows-/releases/latest/download/Freefall-Android.apk) on the phone.
+## Its eyes tell you
+
+<p align="center">
+  <img src="assets/eyes.png" alt="The eyes of the raptor in seven colours: ready is green-yellow, listening blue, thinking violet, working green-yellow with a trail, waiting amber, trouble red, done green." width="100%">
+</p>
+
+## Nothing risky without you
+
+<p align="center">
+  <img src="assets/asks.png" alt="Raptra has stopped beside the Send button of a mail and asks: Press Send? Cancel, or Do it now." width="100%">
+</p>
+
+- **It asks before it sends, deletes or pays**, before it closes, restarts or shuts down anything. Say "do it now" or "no", or click. No answer means no.
+- **It reads the name of the button right before the click.** A model that aims wrong is stopped, too. Your yes is for that one button: if something else is there by then, it asks again.
+- **Passwords, signing in and payments need your own click.** Anyone in the room could say yes.
+- **`Esc` `Esc` stops everything.** In Strike, moving the mouse is enough to take over.
+
+## Say its name
+
+<p align="center">
+  <img src="assets/hey.png" alt="Say Hey Raptra. Left: the raptor spreads its wings at the bottom of the screen and writes along what you say. Right: it answers, 15% of 240 = 36." width="100%">
+</p>
+
+Switch it on once in Settings > Voice > **Hey Raptra**. A small model on your PC listens for the name and for nothing else. [More about it](docs/hey-raptra.md)
+
+## In your pocket
+
+<p align="center">
+  <img src="assets/phone.png" alt="Four screens of Raptra for Android: orders and shortcuts, the live view of the PC, a question with No and Do it now, and the sealed PC." width="100%">
+</p>
+
+1. Install [Raptra-Android.apk](../../releases/latest/download/Raptra-Android.apk) on the phone.
 2. On the PC: Settings > Phone > **Connect a phone**.
-3. On the phone: **Scan the code**. Both show the same four digits. Choose **Allow** on the PC.
+3. On the phone: **Scan the code**. When both show the same four digits, choose **Allow** on the PC.
 
-Nothing has to be changed in your router. Both meet at a relay on the internet, and everything is encrypted on the phone and on the PC; the relay never sees what is said or shown. You can use a relay of your own. [Everything about the phone app](docs/phone.md)
+It works in any network, and nothing has to be changed in your router. Phone and PC meet at a relay on the internet; everything is encrypted before it leaves either of them, and the relay never sees what is said or shown. [All about the phone](docs/phone.md)
 
-## Four modes
-
-<p align="center">
-  <img src="assets/modes.png" alt="Dry run shows the steps and clicks nothing. Background works inside apps and leaves your mouse alone. Drive uses your real mouse and keyboard. Guide draws on the screen and never clicks." width="100%">
-</p>
-
-- **Dry run** plans every step and does nothing.
-- **Background** works inside apps and leaves your mouse alone, even in a window behind the one you are using.
-- **Drive** uses your real mouse and keyboard, for apps that ignore Background. It is off until you allow it. Move the mouse to take over.
-- **Guide** draws on your screen to show you how, and never clicks.
-
-## You stay in charge
+## From your words to the strike
 
 <p align="center">
-  <img src="assets/asks.png" alt="Freefall has stopped at the Send button of a mail and asks: Press Send? Cancel, or Do it now." width="100%">
+  <img src="assets/path.png" alt="The way of an order in five steps. You: say it, type it or use the phone. Ear: clear orders are understood on the PC. Brain: the model you picked plans the rest. Guard: reads the button and asks before anything risky. Strike: it clicks and types, then looks again. Esc Esc stops everything." width="100%">
 </p>
 
-- **It asks before it sends, deletes, pays** or types a password, and before it closes, restarts or shuts down anything. Say "do it now" or "no", or click. No answer means no.
-- **It reads the name of the button** under the pointer right before every click, so a model that aims wrong is stopped, too. A yes is for the button it was about: if something else is there by then, it asks again.
-- **Passwords, signing in and payments need your click.** A spoken yes is not enough, because anyone in the room could say it.
-- **`Esc` `Esc` stops everything**, at any time.
+## Pick a brain
 
-**The drop shows what Freefall is doing**
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/states-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/states-light.png">
-    <img src="assets/states-light.png" alt="The drop in seven states: ready, listening, thinking, working, waiting for you, needs a look, done." width="100%">
-  </picture>
-</p>
-
-## Models
-
-| Pick | What it needs |
+| Brain | What it needs |
 | --- | --- |
 | **Demo** | Nothing. It only plans |
-| **Local** | [Ollama](https://ollama.com) on this PC: free, and nothing leaves it. How fast it is depends on your graphics card |
-| **OpenRouter, OpenAI, Anthropic, Gemini** and others | Your own API key, kept in Windows Credential Manager |
+| **Local** | [Ollama](https://ollama.com) on this PC. Free, and nothing leaves it. How fast it is depends on your graphics card |
+| **Gemini, OpenAI, Anthropic, OpenRouter** and others | Your own API key, kept in Windows Credential Manager. You pay that company for what you use |
 
-Live conversation needs a Gemini or OpenAI key.
+Talking live needs a Gemini or OpenAI key.
 
-## Freefall compared
+## What leaves your PC
 
-<p align="center">
-  <img src="assets/compare.png" alt="Freefall for Windows: open source, a full Windows app, an Android app, any model, free. The original Freefall: open source, a Mac app, Windows and Linux in preview, any model, free. OpenAI Skydive: not open source, Mac only, OpenAI models, with ChatGPT Pro or Business Premium." width="100%">
-</p>
+| | |
+| --- | --- |
+| **To the company of your model** | Your request and pictures of the screen, only after you agreed to that company by name. With *Local*: nothing |
+| **To Google or OpenAI, as sound** | Only if you choose one of them to write down what you say, or while you talk live |
+| **To the relay** | Only with a connected phone, and only encrypted |
+| **To GitHub** | Only when you press "Look for a new version", and only the name of the program |
+| **Never** | Password fields and password managers: they are black in every picture. The sound while Raptra waits for its name |
 
-<sub>As of December 2026. Sources: [the original Freefall](https://github.com/walidboulanouar/freefall), [OpenAI on Skydive](https://help.openai.com/en/articles/20001745-using-skydive). Something wrong or out of date? Please [open an issue](https://github.com/mahasufwazeed/free-fall-windows-/issues).</sub>
+Settings, history, memory, workflows and the log stay in `%APPDATA%\Raptra`, where you can read and delete them. *One app (Private)* in Settings > Privacy shares the windows of a single app and nothing else.
 
-## Your privacy
+## Where it ends
 
-- Nothing is sent to a company until you agree to that company by name.
-- Password fields and password managers are black in the screenshots.
-- *One app (Private)* in Settings > Privacy shares a single app's windows and nothing else.
-- Without a connected phone there is no connection to a relay, and nothing can reach this PC from outside.
-- Your voice is turned into text on this PC, unless you choose Google or OpenAI for longer sentences. "Hey Freefall" is listened for on this PC only, and on the phone only on the phone. Freefall does not change your Windows speech profile.
-- The memory goes along only with your own requests, to the model you picked, and only the part that fits. Off means that nothing new is kept and nothing goes along.
-- GitHub is asked for a newer version only when you press the button for it. It gets the name of the program and nothing else.
-- Settings, history, memory, workflows and the log are in `%APPDATA%\Freefall`. Text that Freefall types is not written there, unless you put it into a workflow or tell the memory. The log says what Live searched, did and why it stopped, what was asked and answered, and why Freefall was closed.
+- Raptra cannot act in apps that run as administrator, or answer the permission prompt of Windows.
+- English is written down on your PC by a model of its own. For other languages Windows' own speech recognition is less accurate; Google or OpenAI understand more, if you let them.
+- When it is not sure what you said, it shows you the words or asks again. It never acts on a guess.
+- It is built and tested on Windows 11.
 
-## Good to know
-
-- Freefall cannot act in apps that run as administrator, or answer the Windows permission prompt.
-- Some apps (many games, and a few that draw their own controls) ignore Background mode. Use Drive there.
-- Speech to text uses a model of its own for English, and the speech recognition that is part of Windows for the other languages installed there, which is less accurate. When it is unsure, it shows you the words first, or asks you to say it again.
-- Windows recognises spoken commands in English. With a noisy room or an unusual name on a button, use the keys and say it again, or type it.
-
-## More to read
+## The handbook
 
 | Page | What is in it |
 | --- | --- |
-| [What it can do](docs/what-it-can-do.md) | Commands, long tasks, memory, workflows, languages, models, Live |
-| ["Hey Freefall"](docs/hey-freefall.md) | Everything you can say without a key, on the PC and on the phone |
-| [Freefall for Android](docs/phone.md) | Connecting, live picture, shortcuts, the lock, what the relay sees |
-| [Build it yourself](docs/build.md) | Building both apps, the tests, and the pictures on this page |
+| [Orders](docs/orders.md) | What you can say, long tasks, memory, workflows, languages, stances, live |
+| [Hey Raptra](docs/hey-raptra.md) | Everything without a key, on the PC and on the phone |
+| [Raptra for Android](docs/phone.md) | Connecting, the live view, shortcuts, the seal, what the relay sees |
+| [Build it yourself](docs/build.md) | Both apps, the tests, the logo and the pictures of this page |
 | [Contributing](CONTRIBUTING.md) and [Security](SECURITY.md) | How to help, and how to report a hole |
 
 ## Credits
 
-Freefall is made by the [Freefall contributors](https://github.com/walidboulanouar/freefall) and is under the [MIT License](LICENSE). The agent inside this app (the "brain") is their version 0.3.1, unchanged. Four small start files teach it Windows (`freefall_windows.py`, `freefall_windows_live.py`), long tasks (`freefall_windows_agent.py`) and to answer in your language (`freefall_windows_tongue.py`).
+Raptra is open source under the [MIT License](LICENSE). The part that plans the steps, the brain, is [Freefall](https://github.com/walidboulanouar/freefall) 0.3.1 by the Freefall contributors, also under the MIT License and used unchanged. Raptra is not made or endorsed by them.
 
-The installed app includes that brain with Python, and Microsoft's .NET; their licenses are in the `brain` and `runtime` folders. "Hey Freefall" is heard by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache License 2.0) with its small model for names, and English is written down by NVIDIA's [Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) (CC BY 4.0), converted by the sherpa-onnx project. [All notices](phone/app/src/main/assets/hear/NOTICES.txt).
+The name is heard by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache License 2.0) with its small model for names. English is written down by NVIDIA's [Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) (CC BY 4.0), converted by the sherpa-onnx project. The installed app also brings Python and Microsoft's .NET; their licenses are in its `brain` and `runtime` folders. [All notices](phone/app/src/main/assets/hear/NOTICES.txt)
 
-Skydive and ChatGPT are names of OpenAI. This project has nothing to do with OpenAI, Google, Microsoft or Anthropic.
+Google, Gemini, OpenAI, Anthropic, Microsoft, Windows and Android are names of their owners. This project has nothing to do with them.

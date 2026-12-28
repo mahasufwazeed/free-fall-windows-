@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "Freefall for Android"
+rootProject.name = "Raptra for Android"
 include(":app")

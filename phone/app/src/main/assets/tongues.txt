@@ -2,8 +2,8 @@
 #   name <code> <name> <short name> <tag for speech>
 #   words <code> ...    common words in the language's own letters; "x*" is a beginning
 #   latin <code> ...    the same, the way people type them in Latin letters
-#   answer <yes|no|now|stop> <code> a|b|c    a whole answer to a question of Freefall
-#   = English    one of Freefall's own sentences, and below it "<code> the same sentence"
+#   answer <yes|no|now|stop> <code> a|b|c    a whole answer to a question of Raptra
+#   = English    one of Raptra's own sentences, and below it "<code> the same sentence"
 
 name en English EN en-IN
 name ta Tamil தமிழ் ta-IN

@@ -1,64 +1,38 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
-:root { --ink: #16171d; --ink2: #5c606c; --ink3: #8a8e9a; --card: #fff; --edge: #e6e4de; --accent: #d9431a; --orange: #ff6233; --code: #15171d; }
-body { font: 400 16px/1.4 "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--ink); overflow: hidden; -webkit-font-smoothing: antialiased; }
-b, .b { font-weight: 600; }
-.big { font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-weight: 700; letter-spacing: -0.035em; line-height: 1.02; }
+:root { --ink: #0a0c0f; --steel: #14181d; --edge: #2b323a; --bone: #f2f5ec; --soft: #9aa196; --volt: #c8ff2e; --amber: #ffc233; }
+body { font: 400 18px/1.42 Bahnschrift, "Segoe UI", sans-serif; color: var(--bone); overflow: hidden; -webkit-font-smoothing: antialiased; }
+b { font-weight: 600; }
 .at { position: absolute; }
 .row { display: flex; align-items: center; }
-.soft { color: var(--ink2); }
-.page { position: relative; width: 100vw; height: 100vh; overflow: hidden; }
-.paper { background: radial-gradient(900px 600px at 100% 0, #cfdff3 0, #cfdff300 70%), radial-gradient(800px 560px at 0 100%, #f8d3c2 0, #f8d3c200 70%), #f5f3ee; }
-.sky { background: linear-gradient(180deg, #8db4ee 0, #c9d5ee 42%, #f5cba8 74%, #f59f78 100%); }
-.night { background: linear-gradient(180deg, #0a0d1c 0, #1b1c48 40%, #54335f 68%, #b04c37 100%); }
-.card { background: var(--card); border: 1px solid var(--edge); border-radius: 18px; box-shadow: 0 1px 2px #0000000a, 0 14px 34px #1b22330f; }
+.soft { color: var(--soft); }
+.volt { color: var(--volt); }
+/* Every picture is a dark field with two corners cut off, like everything in the apps. */
+.field { position: relative; width: 100vw; height: 100vh; overflow: hidden; background: radial-gradient(1100px 700px at 78% 12%, #232c17 0, #10151a 58%, var(--ink) 100%); clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut))); --cut: 54px; }
+.head { font: 700 64px/0.98 Bahnschrift, sans-serif; font-stretch: 75%; letter-spacing: .01em; text-transform: uppercase; }
+.name { font: 700 27px/1.05 Bahnschrift, sans-serif; font-stretch: 75%; letter-spacing: .05em; text-transform: uppercase; }
+.small { font: 600 15px/1 Bahnschrift, sans-serif; font-stretch: 75%; letter-spacing: .2em; text-transform: uppercase; color: var(--soft); }
+.plate { position: absolute; }
+.plate > svg { position: absolute; inset: 0; overflow: visible; }
+.plate > div { position: absolute; inset: 0; }
 
-/* a window of Windows 11 */
-.win { background: #fbfbfc; border-radius: 10px; overflow: hidden; border: 1px solid #0000001c; box-shadow: 0 24px 60px #1a20333d, 0 4px 14px #1a20331f; display: flex; flex-direction: column; }
-.win .bar { height: 38px; flex: none; display: flex; align-items: center; background: #f1f3f8; font-size: 13px; color: #24262e; padding-left: 14px; }
-.win .bar svg.app { width: 16px; height: 16px; margin-right: 10px; }
-.win .bar .caps { margin-left: auto; display: flex; }
-.win .bar .caps svg { width: 46px; height: 38px; }
-.win .in { flex: 1; display: flex; min-height: 0; }
-.dark .win, .win.dark { background: #1d1f27; border-color: #ffffff1c; color: #eceef4; box-shadow: 0 30px 70px #00000080; }
-.dark .win .bar, .win.dark .bar { background: #15171e; color: #dfe2ea; }
-
-.contacts { width: 100%; display: flex; font-size: 14px; }
-.contacts nav { width: 190px; padding: 14px 10px; background: #f3f4f8; border-right: 1px solid #00000010; color: #3c404b; }
-.contacts nav div { display: flex; align-items: center; height: 32px; padding: 0 10px; border-radius: 6px; }
-.contacts nav div i { width: 9px; height: 9px; border-radius: 3px; background: #c4c8d2; margin-right: 11px; }
-.contacts nav div.on { background: #fff; box-shadow: 0 1px 2px #0000001a; font-weight: 600; color: #16171d; }
-.contacts nav div.on i { background: var(--orange); }
-.contacts nav span { margin-left: auto; color: #9297a4; font-size: 12px; font-weight: 400; }
-.contacts nav h6 { font-size: 11.5px; color: #8a8e9a; margin: 14px 10px 5px; font-weight: 600; }
-.contacts main { flex: 1; padding: 16px 20px; min-width: 0; }
-.contacts h5 { font-size: 18px; font-weight: 600; margin-bottom: 12px; }
-.contacts h5 span { font-size: 13px; font-weight: 400; color: #8a8e9a; margin-left: 8px; }
-.search { height: 36px; border: 1px solid #d5d8e0; border-bottom-color: #9a9eab; border-radius: 5px; background: #fff; display: flex; align-items: center; padding: 0 12px; color: #8a8e9a; }
-.search svg { width: 15px; height: 15px; margin-right: 10px; flex: none; }
-.search.on { border-color: var(--orange); box-shadow: 0 0 0 1px var(--orange), 0 0 0 5px #ff62331f; color: #16171d; }
-.search .caret { width: 1.5px; height: 18px; background: #16171d; margin-left: 1px; }
-.person { display: flex; align-items: center; height: 44px; border-radius: 6px; padding: 0 10px; }
-.person:nth-child(even) { background: #f5f6f9; }
-.person.on { background: #fff0ea; box-shadow: inset 3px 0 var(--orange); }
-.person u { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; text-decoration: none; color: #fff; font-size: 11px; font-weight: 600; margin-right: 12px; }
-.person b { width: 32%; }
-.person span { width: 31%; color: #5c606c; }
-.heads { display: flex; color: #8a8e9a; font-size: 12px; padding: 12px 10px 6px 50px; }
-.heads span:nth-child(1) { width: 35%; } .heads span:nth-child(2) { width: 33.5%; }
-.dark .contacts nav { background: #181a21; color: #b9bdc9; border-color: #ffffff10; }
-.dark .contacts nav div.on { background: #2a2d38; color: #fff; }
-.dark .contacts nav div i { background: #50545f; } .dark .contacts nav div.on i { background: var(--orange); }
-.dark .search { background: #15171d; border-color: #3a3e4a; border-bottom-color: #6c7080; } .dark .search.on { color: #fff; border-color: var(--orange); } .dark .search .caret { background: #fff; }
-.dark .person:nth-child(even) { background: #232630; } .dark .person span { color: #a3a8b6; } .dark .person.on { background: #43291f; }
-
-.note { flex: 1; padding: 16px 20px; font: 16px/1.7 "Cascadia Mono", Consolas, monospace; background: #fff; }
-.taskbar { position: absolute; left: 0; right: 0; bottom: 0; height: 52px; background: #eef2f9d9; border-top: 1px solid #ffffff80; display: flex; align-items: center; justify-content: center; gap: 14px; }
-.taskbar i { width: 28px; height: 28px; border-radius: 7px; }
-
-/* the phone around a screenshot */
-.phone { background: #0d0e12; border-radius: 38px; padding: 9px; box-shadow: 0 28px 60px #1a203347, inset 0 0 0 1.5px #42454f; }
-.phone img { display: block; width: 100%; border-radius: 30px; }
-.said { background: #15171df2; color: #fff; border-radius: 99px; height: 52px; padding: 0 24px 0 18px; display: inline-flex; align-items: center; font-size: 19px; font-weight: 500; box-shadow: 0 14px 34px #00000045; white-space: pre; }
-.said svg { width: 30px; height: 24px; margin-right: 14px; }
-.said.light { background: #fffffff5; color: var(--ink); }
-.code { background: var(--code); color: #eceef4; border-radius: 12px; font: 15px/2.05 "Cascadia Mono", Consolas, monospace; padding: 14px 18px; white-space: pre; }
+/* Other people's programs: calm, light, nobody's brand. */
+.win { background: #fafbf9; color: #1b2024; border-radius: 8px; overflow: hidden; border: 1px solid #00000040; box-shadow: 0 30px 70px #000000a6; display: flex; flex-direction: column; font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+.win .bar { height: 36px; flex: none; display: flex; align-items: center; background: #e9ece6; font-size: 13px; color: #3a4147; padding-left: 14px; }
+.win .bar i { width: 12px; height: 12px; border-radius: 3px; margin-right: 10px; }
+.win .bar div { margin-left: auto; display: flex; }
+.win .bar svg { width: 44px; height: 36px; }
+.win .in { flex: 1; min-height: 0; position: relative; }
+.shop { padding: 18px 22px; height: 100%; }
+.shop h5 { font-size: 20px; font-weight: 650; }
+.shop .goods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 14px; }
+.shop .goods > div { background: #f0f2ed; border-radius: 6px; padding: 12px 14px 11px; font-size: 14px; }
+.shop .goods svg { display: block; width: 100%; height: 118px; }
+.shop .goods b { display: block; font-size: 17px; margin-top: 1px; }
+.note { padding: 16px 20px; font: 17px/1.75 "Cascadia Mono", Consolas, monospace; white-space: pre; }
+.caret { display: inline-block; width: 2px; height: 20px; background: #1b2024; vertical-align: -4px; }
+.phone { background: #050607; border-radius: 34px; padding: 8px; box-shadow: 0 34px 70px #000000b8, inset 0 0 0 1.5px #434b53; }
+.phone img { display: block; width: 100%; border-radius: 27px; }
+/* The moving one: plain colours, so the file stays small. */
+.flat { background: #0f1317; }
+.flat .win { box-shadow: none; border: 2px solid #050607; }
+.flat .phone { box-shadow: inset 0 0 0 1.5px #434b53; }
