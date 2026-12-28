@@ -17,7 +17,7 @@ The brain, [Freefall](https://github.com/walidboulanouar/freefall) 0.3.1, is not
 
 The Android app is in `phone`. It needs what `tools/hear.sh` puts there, the Android SDK and the Java of Android Studio: `gradlew :app:assembleRelease`, with `RAPTRA_PHONE_KEYS` set to a file with `store`, `password` and `alias` of your signing key.
 
-The parts for the iPhone and the Mac are not finished yet. The web app for the iPhone is in `web`: plain files, nothing to build. `node web/tests/serve.mjs 8123 pc` serves it on this PC, linked to a PC without a Raptra.
+The web app for the iPhone is in `web`: plain files, nothing to build. `node web/tests/serve.mjs 8123 pc` serves it on this PC, linked to a PC without a Raptra.
 
 The Mac app is in `src/Raptra.Mac` (windows) and `src/Raptra.Mac.Base` (hands, eyes and ears). It shares the rest with Windows. On a Mac with Xcode's command line tools and the .NET 11 SDK:
 

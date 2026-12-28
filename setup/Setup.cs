@@ -25,12 +25,12 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Raptra Setup")]
 [assembly: AssemblyProduct("Raptra")]
 [assembly: AssemblyCopyright("Raptra contributors, MIT License")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 static class Setup
 {
-    public const string Name = "Raptra", Version = "1.1.0", Marker = "raptra-files.txt";
+    public const string Name = "Raptra", Version = "1.2.0", Marker = "raptra-files.txt";
     const string Uninstalls = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\", AppKey = Uninstalls + "Raptra", RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     // The name before version 1.0.
     const string OldName = "Freefall for Windows", OldKey = Uninstalls + "FreefallForWindows", OldMarker = "freefall-files.txt";
