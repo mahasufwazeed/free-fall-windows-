@@ -44,6 +44,8 @@ public interface ISessionHost
     void Aim(double x, double y);
     void Live(bool on, string? error);
     void Transcript(string role, string text, bool final);
+    /// The Live model asks for something only the app knows or does. Answered with `OwnAnswer`.
+    void Own(string id, string what, string name, string text);
     void LiveActivity(string who, bool active);
     void Voice(byte[] pcm);
     void Capture(string? problem);
@@ -246,6 +248,7 @@ public sealed class Session : IDisposable
             case "ax.query": { var q = (d.Str("query_id"), d.Str("reveal")); try { _queries.Add(q); } catch (InvalidOperationException) { } break; }
             case "live.state": LiveOn = d.Flag("on"); if (LiveOn) Hot(3600); else Volatile.Write(ref _hotUntil, 0); _host.Live(LiveOn, d.StrOrNull("error")); break;
             case "live.transcript": _host.Transcript(d.Str("role"), d.Str("text"), d.Flag("final")); break;
+            case "own.ask": _host.Own(d.Str("query_id"), d.Str("what"), d.Str("name"), d.Str("text")); break;
             case "live.activity": _host.LiveActivity(d.Str("who"), d.Flag("active")); break;
         }
     }
@@ -424,6 +427,7 @@ public sealed class Session : IDisposable
         else ReplyToBrain(confirmId, yes);
     }
     void ReplyToBrain(string confirmId, bool yes) => Send("confirm.reply", new() { ["confirm_id"] = confirmId, ["approved"] = yes });
+    public void OwnAnswer(string id, bool ok, string said) => Send("own.answer", new() { ["query_id"] = id, ["ok"] = ok, ["said"] = said });
     public void Remember(string text) => Send("memory.set", new() { ["text"] = text });
     /// The language the user wants to be answered in. Only for the brain this app started: another one does not know this.
     public void Speak(string tongue) => Send("tongue.set", new() { ["code"] = tongue, ["name"] = Tongue.Name(tongue) });

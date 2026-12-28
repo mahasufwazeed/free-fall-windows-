@@ -131,7 +131,7 @@ public sealed partial class AppState
         Changed(nameof(Memory));
     }
     const string Replaced = "Replaced by a new request";
-    void TellMemory() => _session?.Remember(S.MemoryOn && !Memory.IsEmpty ? Memory.Context(null, MemoryRoom) : "");
+    void TellMemory() => _session?.Remember(Known(null));
     public void MemorySwitched() { S.MemoryOffered = true; TellMemory(); Changed(nameof(Memory)); }
     public void Forget(params IEnumerable<string> ids) { Memory.Forget(ids); TellMemory(); Changed(nameof(Memory)); }
     public void ForgetAll() { Memory.Clear(); TellMemory(); DropLeft(); Changed(nameof(Memory)); }

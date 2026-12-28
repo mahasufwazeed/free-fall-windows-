@@ -174,7 +174,7 @@ public sealed partial class AppState
     }
 
     /// How long a question waits. Over the phone it has to travel, and the user has to look.
-    double Patience(double seconds) => Math.Clamp(Math.Min(seconds, (_viaPhone || _call is not null || _locks.Any) && _phones?.AnyHere == true ? 60 : S.Countdown), 1, 60);
+    double Patience(double seconds) => Math.Clamp(Math.Min(seconds, (_viaPhone || _call is not null || _locks.Any) && _phones?.AnyHere == true ? 60 : LiveOn ? Math.Max(S.Countdown, 20) : S.Countdown), 1, 60); // talking about it takes longer than a click
 
     static string Cut(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";
     static JsonArray Rows(IEnumerable<StepView> steps) => new([.. steps.Select(s => (JsonNode)new JsonObject { ["text"] = Cut(s.Text, 200), ["state"] = s.State, ["time"] = Cut(s.Time, 80) })]);

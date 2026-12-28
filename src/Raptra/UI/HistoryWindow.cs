@@ -77,7 +77,7 @@ public sealed class HistoryWindow : Hull
             return new Border { Padding = new(0, 5, 0, 5), Child = new DockPanel { Children = { node, again, Ui.Column(title, sub) } } };
         }
 
-        var body = Ui.Column(title, Ui.Text(t.Landed ? $"Done in {t.Seconds:0} s" : t.Problem ?? "Did not finish", "Tiny", new(0, 2, 0, 0)));
+        var body = Ui.Column(title, Ui.Text(t.Live && t.Landed ? $"Talked for {(t.Seconds < 90 ? $"{t.Seconds:0} s" : $"{t.Seconds / 60:0} min")}{(t.Problem is { } end ? $" · {end}" : "")}" : t.Landed ? $"Done in {t.Seconds:0} s" : t.Problem ?? "Did not finish", "Tiny", new(0, 2, 0, 0)));
         if (t.Answer is { Length: > 0 } a) body.Children.Add(Ui.Text(a, "Body", new(0, 8, 0, 0)));
         if (t.Steps.Count > 0)
         {
@@ -92,6 +92,20 @@ public sealed class HistoryWindow : Hull
             if (t.Landed && AppState.StepsOf(t) is { Count: > 0 } lines) links.Children.Add(Ui.Button("Make it a workflow", () => SettingsWindow.New(app, t.Title, lines), "LinkButton", new(12, 5, 0, 0)));
             body.Children.Add(links);
             body.Children.Add(steps);
+        }
+        if (t.Talk is { Count: > 0 } talk)
+        {
+            var words = Ui.Column();
+            (words.Margin, words.Visibility) = (new(0, 6, 0, 0), Visibility.Collapsed);
+            foreach (var x in talk)
+            {
+                if (x.You.Length > 0) words.Children.Add(Ui.Text(x.You, "Strong", new(0, 8, 0, 0)));
+                if (x.It.Length > 0) words.Children.Add(Ui.Text(x.It, "Note", new(0, 2, 0, 0)));
+            }
+            Button read = null!;
+            read = Ui.Button("Read what was said", () => { var on = words.Visibility != Visibility.Visible; words.Visibility = on ? Visibility.Visible : Visibility.Collapsed; read.Content = on ? "Hide what was said" : "Read what was said"; }, "LinkButton", new(-4, 5, 0, 0));
+            body.Children.Add(read);
+            body.Children.Add(words);
         }
         // The time, the line through the day with a mark on it, and what it was.
         var time = Ui.Text(t.Started.ToLocalTime().ToString("HH:mm"), "Tiny", new(0, 17, 0, 0));

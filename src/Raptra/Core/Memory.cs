@@ -9,7 +9,8 @@ using System.Text.Unicode;
 
 namespace Raptra.Core;
 
-/// One thing Raptra remembers: something the user told it ("fact"), or a request and how it went ("task").
+/// One thing Raptra remembers: something the user told it ("fact"), a request and how it went ("task"), or a turn of a
+/// Live conversation in which nothing was done ("talk").
 public sealed class Note
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..12];
@@ -23,6 +24,8 @@ public sealed class Note
     public List<string>? How { get; set; }
     public DateTime At { get; set; } = DateTime.UtcNow;
     public int Times { get; set; } = 1;
+    /// It was said in a Live conversation.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Live { get; set; }
     [JsonIgnore] public bool Fact => Kind == "fact";
 }
 
@@ -87,14 +90,52 @@ public sealed partial class Memory : IDisposable
         lock (_gate)
         {
             var n = _notes.FirstOrDefault(x => x.Fact && x.Text.Equals(t, StringComparison.OrdinalIgnoreCase));
+            // "My manager is Ravi" takes the place of "My manager is Priya". Both together would be wrong.
+            if (n is null && About(t) is { } about && _notes.LastOrDefault(x => x.Fact && About(x.Text) == about) is { } old) { Unindex(n = old); n.Text = t; Index(n); }
             if (n is null) Take(n = new() { Kind = "fact", Text = t }); else (n.At, n.Times) = (DateTime.UtcNow, n.Times + 1);
             Put(n);
             return n;
         }
     }
 
+    [GeneratedRegex(@"^(?<a>(?:my|our|the) [\p{L}\p{M}\d' -]{2,40}?) (?:is|are|was) (?!not\b).+$", RegexOptions.IgnoreCase)] private static partial Regex Statement();
+    /// What a sentence of the kind "my … is …" is about.
+    static string? About(string fact) => Statement().Match(fact) is { Success: true } m ? string.Join(' ', Words(m.Groups["a"].Value)) : null;
+
+    /// Other words for something that is kept. False when they hold a secret, or when it is gone.
+    public bool Change(string id, string text)
+    {
+        if (Clean(text, MaxText) is not { } t) return false;
+        lock (_gate)
+        {
+            if (_byId.GetValueOrDefault(id) is not { } n) return false;
+            Unindex(n);
+            n.Text = t;
+            Index(n);
+            // Written anew, so that the old words are gone from the journal and the copy as well.
+            Enqueue(Rewrite);
+            return true;
+        }
+    }
+
+    /// Nothing can be learned from it: one word that led to nothing, or something that was stopped before it began.
+    public static bool Thin(Note n) => !n.Fact && (n.Worked && n.How is { Count: > 0 } ? false
+        : Words(n.Text).Count(w => !Small.Contains(w)) <= 1 || !n.Worked && n.Result is "Stopped" or "Stopped by you" or "You took over");
+    public List<Note> Thinned { get { lock (_gate) return [.. _notes.Where(Thin)]; } }
+
+    /// One turn of a Live conversation. "Yes", "hm" and "thank you" say nothing later on.
+    public Note? Talked(Turn t, string? app = null)
+    {
+        var did = t.Steps.Where(s => s.Status == "done").Select(s => s.Text).ToList();
+        if (t.You.Length == 0 || t.Steps.Count == 0 && (t.It.Length == 0 || Words(t.You).Count(w => !Small.Contains(w)) < 2)) return null;
+        var n = Record(t.You, t.Worked, t.It.Length > 0 ? t.It : t.Worked ? null : t.Steps[^1].Text, app, did, t.Steps.Count == 0 ? "talk" : "task");
+        if (n is null || n.Live) return n;
+        lock (_gate) { n.Live = true; Put(n); }
+        return n;
+    }
+
     /// A request that ended. The same request again renews what is known about it.
-    public Note? Record(string request, bool worked, string? result = null, string? app = null, IEnumerable<string>? how = null)
+    public Note? Record(string request, bool worked, string? result = null, string? app = null, IEnumerable<string>? how = null, string kind = "task")
     {
         if (Clean(request, MaxText) is not { } t) return null;
         if (Preference(request) is { } p) Tell(p);
@@ -104,14 +145,15 @@ public sealed partial class Memory : IDisposable
         {
             var n = _notes.FirstOrDefault(x => !x.Fact && x.Text.Equals(t, StringComparison.OrdinalIgnoreCase));
             var known = n is not null;
-            n ??= new() { Text = t, Times = 0 };
+            n ??= new() { Kind = kind, Text = t, Times = 0 };
+            if (kind == "task") n.Kind = kind; // this time something was done
             // One bad day does not wipe out the way that worked before.
             if (worked || !known || !n.Worked) (n.Worked, n.How) = (worked, steps is { Count: > 0 } ? steps : n.How);
             (n.At, n.Times, n.App) = (DateTime.UtcNow, n.Times + 1, app ?? n.App);
             if (result is not null && Clean(result, MaxResult) is { } r) n.Result = r;
             if (!known) Take(n);
             Put(n);
-            if (_notes.Count > MaxNotes) Drop(_notes.Where(x => !x.Fact).MinBy(x => x.At)!);
+            if (_notes.Count > MaxNotes) Drop(_notes.Where(x => !x.Fact).MinBy(x => (x.Kind != "talk", x.At))!);
             return n;
         }
     }
@@ -267,6 +309,7 @@ public sealed partial class Memory : IDisposable
 
     readonly Dictionary<string, HashSet<Note>> _words = [];
     readonly Dictionary<string, string[]> _spelled = [];
+    public static bool IsSmall(string word) => Small.Contains(word);
     static readonly HashSet<string> Small = [.. "a an the and or of to in on at for from with by is are was be it its this that my me i you your he she we they do does did please can could would will what which who how when where there here then than so as if not no yes up out into about just now again open go get make ஒரு இந்த அந்த என் எனக்கு என்ன பண்ணு பண்ண செய் வேண்டும் வேணும் மற்றும் இருக்கு".Split(' ')];
 
     /// Whole words of any script. Tamil and Hindi vowel signs belong to their word.
@@ -330,13 +373,21 @@ public sealed partial class Memory : IDisposable
         var near = request is null ? [] : Find(request, 12, strict: true);
         var facts = Facts;
         Part("The user told you:", near.Where(n => n.Fact).Concat(facts).Distinct().Take(40).Select(n => n.Text), most * 45 / 100);
-        var like = near.Where(n => !n.Fact).Take(3).ToList();
+        var like = near.Where(n => !n.Fact && !Thin(n)).Take(3).ToList();
         Part("Earlier tasks like this one:", like.Select(n => Row(n, true)), most * 40 / 100);
-        List<Note> last;
-        lock (_gate) last = [.. _notes.Where(n => !n.Fact).OrderByDescending(n => n.At).Take(8)];
-        Part("The latest tasks, newest first:", last.Except(like).Take(6).Select(n => Row(n, false)), most);
+        List<Note> last, said;
+        var since = DateTime.UtcNow.AddDays(-2);
+        lock (_gate)
+        {
+            said = [.. _notes.Where(n => n.Live && n.At > since).OrderByDescending(n => n.At).Take(6)];
+            last = [.. _notes.Where(n => n.Kind == "task" && !Thin(n)).OrderByDescending(n => n.At).Take(14)];
+        }
+        // In the order it was said, or "and then the other one" makes no sense.
+        Part("Said last in the live conversation, oldest first:", said.Except(like).OrderBy(n => n.At).Select(n => $"{Short(n.Text, 160)}{(n.Result is { } r ? $" → {Short(r, 160)}" : "")} ({n.At.ToLocalTime():yyyy-MM-dd HH:mm})"), most * 30 / 100);
+        Part("The latest tasks, newest first:", last.Except(like).Except(said).Take(6).Select(n => Row(n, false)), most);
         return o.ToString();
     }
+    static string Short(string s, int most) => s.Length <= most ? s : s[..most] + "…";
     static string Row(Note n, bool full)
     {
         var s = $"{n.Text} ({(n.Worked ? "worked" : "did not work")}, {n.At.ToLocalTime():yyyy-MM-dd})";

@@ -255,6 +255,7 @@ if (args is [.., "pc"]) Raptra.Tests.Commands.Pc(Check);
 
 // Memory, long tasks, workflows, Tamil
 Raptra.Tests.Notes.Run(Check);
+Raptra.Tests.People.Run((n, ok, got) => Check(n, ok, got));
 Raptra.Tests.Tongues.Run(Check);
 
 // How it ended the time before

@@ -247,6 +247,6 @@ static class Notes
         var flows = new Workflows { All = { new() { Name = "good morning", Steps = ["mute"] } } };
         foreach (var (what, words) in Raptra.UI.SettingsWindow.OwnSayings)
             foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(words, "“(.+?)”"))
-                check($"Settings, {what}: {m.Groups[1].Value}", m.Groups[1].Value is var s && (s == "continue the task" || Quick.Parse(s, plain with { Asking = true }) is { Count: 1 } || MemoryTalk.Parse(s) is not null || WorkflowTalk.Parse(s, flows.Named) is not null), null);
+                check($"Settings, {what}: {m.Groups[1].Value}", m.Groups[1].Value is var s && (s == "continue the task" || PeopleTalk.Parse(s, n => n is "Anna" or "Ravi" or "Priya") is not null || Quick.Parse(s, plain with { Asking = true }) is { Count: 1 } || MemoryTalk.Parse(s) is not null || WorkflowTalk.Parse(s, flows.Named) is not null), null);
     }
 }

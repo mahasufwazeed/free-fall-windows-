@@ -16,7 +16,7 @@ public sealed partial class SettingsWindow : Hull
     static readonly (string Name, string Icon, string What)[] Pages =
     [
         ("General", "\uE713", "How Raptra works and looks."), ("Voice", "\uE720", "What it hears, how it answers, and who writes it down."), ("Models", "\uE99A", "Who does the thinking, and the keys for it."),
-        ("Workflows", "\uE8FD", "Several steps under one name."), ("Memory", "\uE8F1", "What it keeps, on this PC only."), ("Phone", "\uE8EA", "This PC from anywhere."), ("Safety", "\uEA18", "When it asks, and what it never does."),
+        ("Workflows", "\uE8FD", "Several steps under one name."), ("Memory", "\uE8F1", "What it keeps, on this PC only."), ("Contacts", "\uE77B", "Who you write to and call."), ("Phone", "\uE8EA", "This PC from anywhere."), ("Safety", "\uEA18", "When it asks, and what it never does."),
         ("Shortcuts", "\uE765", "Keys that work in every app."), ("Privacy", "\uE72E", "What leaves this PC."), ("About", "\uE946", "Version, report and credits."),
     ];
     const double Aside = 176;
@@ -76,6 +76,7 @@ public sealed partial class SettingsWindow : Hull
             case "Models": Models(); break;
             case "Workflows": Flows(); break;
             case "Memory": MemoryPage(); break;
+            case "Contacts": PeoplePage(); break;
             case "Phone": PhonePage(); break;
             case "Safety": Safety(); break;
             case "Shortcuts": Shortcuts(); break;

@@ -89,7 +89,7 @@ public sealed class BrainProcess : IDisposable
         info.Environment[Owner.TokenEnv] = Token;
         var p = _p = Process.Start(info) ?? throw new InvalidOperationException("The brain did not start.");
         ChildJob.Add(p);
-        void Line(string? l) { if (string.IsNullOrWhiteSpace(l)) return; if (LiveLog.Read(l) is { } entry) { Log.Write(entry.Log); Happened?.Invoke(entry); return; } LastLine = Notice.ForWindows(Log.Redact(l)); Log.Write($"brain: {l}"); }
+        void Line(string? l) { if (string.IsNullOrWhiteSpace(l)) return; if (LiveLog.Read(l) is { } entry) { Log.Write(entry.Log); Happened?.Invoke(entry); return; } LastLine = Notice.ForWindows(Log.Redact(l)); Log.Write($"brain: {Notice.ForWindows(l).Replace(", not bundled)", ")")}"); }
         p.OutputDataReceived += (_, e) => Line(e.Data);
         p.ErrorDataReceived += (_, e) => Line(e.Data);
         p.BeginOutputReadLine();

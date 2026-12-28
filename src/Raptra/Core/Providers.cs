@@ -195,6 +195,9 @@ public sealed record Notice(string Short, string Full)
         return new(s, Model(lower) is { } k ? $"{name} {what}. {k.Short}. {k.Step}" : $"{name} {what}: {ForWindows(error.Trim())}");
     }
 
+    /// Why a conversation ended, in one line for the history. What Raptra itself says about it is said as it is.
+    public static string Ended(string name, string error) => Live(name, error, false) is var n && n.Short != "Live stopped" ? n.Short : ForWindows(error.Trim()) is { Length: > 0 } e ? char.ToUpperInvariant(e[0]) + e[1..] : n.Short;
+
     public static Notice Error(string code, string message, bool local = false)
     {
         var msg = ForWindows(message.Trim());

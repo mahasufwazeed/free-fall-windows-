@@ -23,7 +23,7 @@ public static partial class LiveLog
         try { using var d = JsonDocument.Parse(line[Mark.Length..]); e = d.RootElement.Clone(); } catch (JsonException) { return null; }
         if (e.ValueKind != JsonValueKind.Object) return null;
         var ms = e.Num("ms") ?? 0;
-        var error = e.StrOrNull("error");
+        var error = e.StrOrNull("error") is { } x ? Notice.ForWindows(x) : null;
         var target = Nice($"\"{e.Str("target")}\"");
         switch (e.Str("event"))
         {
@@ -35,7 +35,7 @@ public static partial class LiveLog
             }
             case "find":
             {
-                var how = e.Str("how") switch { "list" => $"found {e.Str("label")}", "picture" => "found in the picture", _ => "not found" };
+                var how = e.Str("how") switch { "list" => $"found {e.Str("label")}{(e.Flag("again") ? ", as before" : "")}", "picture" => "found in the picture", _ => "not found" };
                 return new("find", $"live: search {target}: {how} ({Time(ms)})", null, e.Str("how") != "none", ms);
             }
             case "picture": return new("picture", $"live: search {target} in the picture failed: {error} ({Time(ms)})", null, false, ms);
@@ -51,7 +51,8 @@ public static partial class LiveLog
                 var said = name switch
                 {
                     "act" or "flow" => what.Length > 0 ? char.ToUpperInvariant(what[0]) + what[1..] : "Act",
-                    "find" => $"Look for “{what}”", "check" => $"Check: {what}", "controls" => "Read the controls", "draw" => "Draw on the screen", "say" => "Show a message",
+                    "find" => $"Look for “{what}”", "check" => $"Check: {what}", "controls" => "Read the controls", "memory" => what.StartsWith("remember") ? "Remember something" : "Look into the memory",
+                    "people" => what.Split(' ')[0] switch { "message" => "Write a message", "mail" => "Open a mail", "call" => "Call somebody", _ => "Look into the contacts" }, "draw" => "Draw on the screen", "say" => "Show a message",
                     "task" => what switch { "delegate" => "Hand over a task", "stop" => "Stop the task", _ => "Look at the tasks" }, _ => name,
                 };
                 if (e.StrOrNull("result") is { } answer) said += $" {answer}";

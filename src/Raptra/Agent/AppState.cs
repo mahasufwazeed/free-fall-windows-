@@ -249,7 +249,7 @@ public sealed partial class AppState : Observable, ISessionHost
             catch { session.Dispose(); throw; }
             if (cts.IsCancellationRequested) { session.Dispose(); return; }
             _session = session;
-            if (S.MemoryOn && !Memory.IsEmpty) session.Remember(Memory.Context(null, MemoryRoom));
+            if (Known(null) is { Length: > 0 } known) session.Remember(known);
             if (_attempt > 0) Say(Status.Idle, "Back online", 2);
             _attempt = 0;
             Link = Link.Connected;
@@ -305,7 +305,7 @@ public sealed partial class AppState : Observable, ISessionHost
     }
 
     /// Everything that needs no model: the memory, workflows, going on with a task, and clear commands.
-    bool TryHere(string text, bool spoken) => TellsWhen(text, spoken) || TryOwn(text, spoken) || TryDirect(text, spoken);
+    bool TryHere(string text, bool spoken) => TellsWhen(text, spoken) || TryPeople(text, spoken) || TryOwn(text, spoken) || TryDirect(text, spoken);
 
     /// The model plans it. `again`: a task that was not finished, or steps the user wrote down.
     void ToModel(string text, bool spoken, bool replay, Unfinished? again = null, string? answer = null)
@@ -333,7 +333,7 @@ public sealed partial class AppState : Observable, ISessionHost
         Say(Status.Thinking, null);
         _askedAt = Environment.TickCount64;
         if (Missions) s.Speak(_tongue);
-        s.Remember(S.MemoryOn ? Memory.Context(answer is null ? text : $"{text} {answer}", MemoryRoom) : "");
+        s.Remember(Known(answer is null ? text : $"{text} {answer}"));
         if (again is null) s.Ask(text, spoken, replay);
         else if (Missions) s.Resume(again, answer);
         else s.Ask(answer is null ? again.Goal : $"{again.Goal}\nYou asked: {again.Summary}\nMy answer: {answer}", spoken);
@@ -566,6 +566,7 @@ public sealed partial class AppState : Observable, ISessionHost
         if (_session is not { Open: true } s) { LiveStarting = false; EndCall("The brain on the PC is not running yet."); Say(Status.Error, "The brain is not ready yet", 3); return; }
         Log.Write($"live: starting with {_liveNow.Label}, mode {Mode.Wire()}{(_call is null ? "" : ", for the phone")}");
         (_youBefore, _youNow) = ("", "");
+        TellMemory(); // Live begins with what was said and done last, not with nothing
         s.StartLive(_liveNow.Spec, S.LiveSpeaks || _call is not null); // the phone has its own switch for the voice
     }
     /// Consent for Live names its company too.
@@ -671,6 +672,7 @@ public sealed partial class AppState : Observable, ISessionHost
         var q = Describe.Question(summary);
         if (Steps.LastOrDefault() is { State: "active" } s) s.State = "waiting";
         else Steps.Add(new() { Text = T(q.Kept), State = "waiting", Record = new() { Text = q.Kept, CmdId = id } });
+        (_youAtQuestion, _liveSaid, _liveSaidAt) = (_youNow, "", 0);
         Log.Write($"question{(id.StartsWith(Session.Own) ? "" : " of the brain")}: {(q.Ask.StartsWith("Type ") ? q.Kept : q.Ask.TrimEnd('?'))}{((why ?? q.Why) is { Length: > 0 } w ? $" ({w})" : "")}");
         Say(Status.Waiting, null);
         Confirming = new(id, T(q.Ask), T(why ?? q.Why), wait, DateTime.UtcNow) { HandsOnly = Risk.HandsOnly($"{summary} {why ?? q.Why}") };
@@ -710,6 +712,7 @@ public sealed partial class AppState : Observable, ISessionHost
         {
             if (!asked) return; // switched off again before it began
             _talkedLive = new() { Id = "live", Title = _call is null ? "Live conversation" : "Live conversation, on the phone", ModeName = Mode.Title(), Live = true };
+            BeginTalk();
             if (_call is not null) { (LiveStarting, LiveOn, Caption) = (false, true, ""); Say(Status.Idle, "Live, from your phone", 3); TellPhones(true); return; }
             try { _mic.Open(S.Microphone); } catch (InvalidOperationException e) { _session?.StopLive(); EndLive(); LiveTrouble(e.Message, "The microphone did not open", 5); return; }
             (LiveStarting, LiveOn, Caption) = (false, true, "");
@@ -727,14 +730,26 @@ public sealed partial class AppState : Observable, ISessionHost
     void Happened(LiveLog.Entry e)
     {
         if (e.Step is null || _talkedLive is not { Ended: null } t) return;
-        if (t.Steps.Count < 200) t.Steps.Add(new() { Text = e.Step, Status = e.Ok ? "done" : "failed", Ms = e.Ms });
+        var s = new StepRecord { Text = e.Step, Status = e.Ok ? "done" : "failed", Ms = e.Ms };
+        if (t.Steps.Count < 200) t.Steps.Add(s);
+        _book?.Step(s);
     }
     void KeepLive(string? problem)
     {
         if (_talkedLive is not { } t) return;
         _talkedLive = null;
+        var talk = _book;
+        _book = null;
+        talk?.End();
         var failed = t.Steps.Count(s => s.Status != "done");
-        (t.Ended, t.Landed, t.Problem) = (DateTime.UtcNow, problem is null, problem is null ? null : Notice.Live(_liveNow.Label, problem, false).Short);
+        // It was a conversation, however it ended. Only one that never came about did not work.
+        var some = t.Steps.Count > 0 || talk?.Turns.Any(x => x.It.Length > 0) == true;
+        (t.Ended, t.Landed, t.Problem) = (DateTime.UtcNow, problem is null || some, problem is null ? null : Notice.Ended(_liveNow.Label, problem));
+        if (S.MemoryOn && talk?.Turns.Where(x => x.You.Length + x.It.Length > 0).ToList() is { Count: > 0 } said)
+        {
+            t.Talk = said;
+            if (talk.Title() is { } about) t.Title = $"Live{(t.Title.EndsWith("phone") ? " on the phone" : "")}: {about}";
+        }
         if (t.Steps.Count > 0) t.Answer = $"{(t.Steps.Count == 1 ? "1 step" : $"{t.Steps.Count} steps")}, {(failed == 0 ? "all worked" : $"{failed} did not work")}";
         History.Add(t);
         Changed(nameof(Recent));
@@ -745,8 +760,9 @@ public sealed partial class AppState : Observable, ISessionHost
         // What Raptra itself asks and says during Live follows the last words, too.
         if (role == "user" && Tongue.Of(text, _tongue) is var now && now != _tongue) { _tongue = now; if (Missions) _session?.Speak(now); }
         // Some models only ever add to what they heard. An answer in between begins a new sentence.
-        if (role == "user") _youNow = text; else if (final) _youBefore = _youNow;
+        if (role == "user") { _youNow = text; HeardInLive(text); } else if (final) _youBefore = _youNow;
         if (role == "user") text = SaidNow.After(_youBefore, text);
+        if (role == "user") _book?.User(text, final); else _book?.Agent(text, final);
         if (_call is { } c) { if (role == "user") c.You = text; else c.It = text; }
         Caption = role == "user" ? $"“{text}”" : text;
     });
@@ -780,6 +796,7 @@ public sealed partial class AppState : Observable, ISessionHost
         LookAtClock();
         LookAfterTalk();
         LookAfterCall();
+        LookAfterLiveAnswer();
         LookAfterLocks();
         TellPhones();
         if (Confirming is { } c)
