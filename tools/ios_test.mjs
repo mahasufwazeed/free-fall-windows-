@@ -30,8 +30,13 @@ for (const [name, reached] of Object.entries(all).filter(([n]) => !wanted.length
   port += 2
   const server = await serve(port + 1), page = `http://localhost:${port + 1}/`, said = join(shots, `${name}.txt`)
   await rm(said, { force: true })
-  // The first start of Safari takes long, so that happens before the code runs.
-  if (name === 'SafariTests') { try { execFileSync('xcrun', ['simctl', 'openurl', id, page + 'tests/plain.html'], { timeout: 180_000 }) } catch (e) { console.log(`opening Safari: ${e.message}`) } await new Promise(r => setTimeout(r, 15_000)) }
+  // The first start of Safari takes long, so that happens before the code runs. It has to know that its controls will be read.
+  if (name === 'SafariTests') {
+    const sim = (...a) => { try { execFileSync('xcrun', ['simctl', ...a], { timeout: 180_000 }) } catch (e) { console.log(`simctl ${a[0]}: ${e.message}`) } }
+    for (const key of ['AccessibilityEnabled', 'ApplicationAccessibilityEnabled']) sim('spawn', id, 'defaults', 'write', 'com.apple.Accessibility', key, '-bool', 'true')
+    sim('openurl', id, page + 'tests/plain.html')
+    await new Promise(r => setTimeout(r, 25_000))
+  }
   const host = await pc(port, { picture: resolve('assets/deck.png') })
   try {
     await xcode(14, { TEST_RUNNER_RAPTRA_CODE: host.code, TEST_RUNNER_RAPTRA_PAGE: page, TEST_RUNNER_RAPTRA_SHOTS: shots }, `-only-testing:RaptraUITests/${name}`, '-resultBundlePath', resolve(`out/${name}.xcresult`), 'test-without-building')

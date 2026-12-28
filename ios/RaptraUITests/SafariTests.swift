@@ -4,12 +4,20 @@ import XCTest
 /// Safari's own test driver brings neither taps nor letters to a page in the simulator. This does.
 @MainActor
 final class SafariTests: PhoneTest {
+    /// Safari already runs. Started again by the test it needs more than the minute that Xcode waits for it on a slow Mac.
+    private func reach() throws {
+        for _ in 0..<60 where app.state != .runningForeground { sleep(1) }
+        if app.state == .runningForeground { return }
+        shot("no-safari")
+        XCTFail("Safari did not come to the front, its state is \(app.state.rawValue)")
+    }
     func testLinkOrderLookAndCut() throws {
         continueAfterFailure = false
         guard let page = env["RAPTRA_PAGE"], let code = env["RAPTRA_CODE"], let secret = code.components(separatedBy: "?").last,
               let home = URL(string: page), let link = URL(string: page + "#" + secret) else { throw XCTSkip("Start with tools/ios_test.mjs.") }
         app = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
-        app.open(link) // what the camera does with the code of the PC
+        XCUIDevice.shared.system.open(link) // what the camera does with the code of the PC
+        try reach()
         try need(words("to the home screen"), "the steps to the home screen", 90)
         shot("first")
         try tap("Link it here in Safari instead")
@@ -25,7 +33,8 @@ final class SafariTests: PhoneTest {
         try need(words("20:40"), "the answer")
         shot("answer")
 
-        app.open(home)
+        XCUIDevice.shared.system.open(home)
+        sleep(3)
         try need(words("Linked · "), "the link without any code", 40)
 
         try tap("Live: see the PC and talk")
