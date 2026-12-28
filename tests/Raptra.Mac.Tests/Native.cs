@@ -133,6 +133,10 @@ static partial class Native
     }
 
     /// TextEdit, by its controls and by hand.
+    /// Everything macOS has at a place, from the top down: number, whose it is, name, layer, where.
+    internal static string Above(double x, double y) => string.Join(" | ", (Lib.Windows()?.EnumerateArray() ?? default).Where(w => w.GetProperty("shown").GetBoolean() && Displays.Rect(w.GetProperty("rect")).Contains(x, y)).Take(6)
+        .Select(w => $"{w.GetProperty("id")}:{w.Str("owner")}:{w.Str("title")}:{w.GetProperty("layer")}:{w.GetProperty("rect")}"));
+
     static void Hand(Action<string, bool, object?> check, string folder, bool see)
     {
         var note = Path.Combine(folder, "note.txt");
@@ -172,7 +176,7 @@ static partial class Native
         Lib.Cursor(out var px, out var py);
         check("the pointer is where the click went", Math.Abs(px - cx) <= 1 && Math.Abs(py - cy) <= 1, $"{px},{py} wanted {cx},{cy}");
         Thread.Sleep(200);
-        var above = string.Join(" | ", (Lib.Windows()?.EnumerateArray() ?? default).Where(w => w.GetProperty("shown").GetBoolean() && Displays.Rect(w.GetProperty("rect")).Contains(cx, cy)).Take(6).Select(w => $"{w.Str("owner")}:{w.Str("title")}:{w.GetProperty("layer")}:{w.GetProperty("rect")}"));
+        var above = Above(cx, cy);
         Console.WriteLine($"     where it points: {above}");
         check("the pointer itself is never what lies there", Desktop.WindowFromPoint(new() { X = cx, Y = cy }) == win.Hwnd && uia.At(cx, cy) is { IsField: true }, $"{Desktop.WindowFromPoint(new() { X = cx, Y = cy })}, wanted {win.Hwnd}: {above}");
         Do("press cmd+a");

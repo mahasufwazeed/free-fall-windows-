@@ -149,7 +149,7 @@ static class Whole
 
                     Until(Ended, 4);
                     // The pointer rests on the very field: where macOS draws it as a window, it lay above everything there.
-                    if (mode == "Shadow") { var p = At("Name").Split(' ').Select(double.Parse).ToArray(); new InputPoster().Drive(Planner.Plan(LineParser.Parse($"move {Math.Round(display.X + p[0] / k)} {Math.Round(display.Y + p[1] / k)}"), new Mapping(new RectD(0, 0, 4000, 4000), 4000, 4000)), (_, _) => true, _ => true); }
+                    if (mode == "Shadow") { var p = At("Name").Split(' ').Select(double.Parse).ToArray(); new InputPoster().Drive(Planner.Plan(LineParser.Parse($"move {Math.Round(display.X + p[0] / k)} {Math.Round(display.Y + p[1] / k)}"), new Mapping(new RectD(0, 0, 4000, 4000), 4000, 4000)), (_, _) => true, _ => true); Thread.Sleep(300); Console.WriteLine($"     at the field: {Native.Above(display.X + p[0] / k, display.Y + p[1] / k)}"); }
                     for (var round = 1; round <= 3; round++)
                     {
                         model.Play($"click {At("Name")}\ntype \"old words \"\npress cmd+a\ntype \"From the phone {round}, வணக்கம்\"\n---\nsay \"The name is in\"\ndone \"ok\"\n"); Front();
