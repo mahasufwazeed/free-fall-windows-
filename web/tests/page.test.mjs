@@ -68,6 +68,8 @@ async function type(words) {
   await wait(60)
 }
 const enter = () => send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+/** What an iPhone's keyboard says when it names no key. */
+const onlyBreak = () => run(() => { document.activeElement.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertLineBreak', bubbles: true, cancelable: true })) })
 const shot = async name => { if (process.env.SHOTS) writeFileSync(join(process.env.SHOTS, `${name}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')) }
 const tell = line => fetch(`${address}pc/do?${encodeURIComponent(line)}`), hears = words => fetch(`${address}pc/hears?${encodeURIComponent(words)}`)
 let hash
@@ -159,7 +161,7 @@ test('the live view: the picture, a talk, and a question in it', { skip }, async
   await until('no question any more', async () => !/RAPTRA ASKS/.test(await text()))
   await host.says(/"t":"answer".*"yes":false/)
   await type('and this in writing')
-  await enter()
+  await onlyBreak()
   await sees(/You wrote: and this in writing/)
   await tap('Close the microphone')
   await sees(/It does not hear you/)

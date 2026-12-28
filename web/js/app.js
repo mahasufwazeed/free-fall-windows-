@@ -276,10 +276,13 @@ const sayIt = () => `Say “${Tongue.word('now', store.tongue)}” or “${Tongu
 const paper = (name, back, under, inner, done) => h('div.page', { key: name, role: 'dialog', 'aria-label': name }, h('div.top', {}, h('div.grow', {}, title(name, 24, '.one'), under && note(under)), done ? act('Done', back, '.main') : key('close', 'Close', back)), h('div.scroll', {}, h('div.inner', {}, inner)))
 
 /** Enter sends; with Shift it is a new line. */
+let breaks = false
 function bar(hint, send) {
   const grow = e => { e.style.height = '56px'; e.style.height = Math.min(144, e.scrollHeight) + 'px' }
   return h('label.field.cut.grow', {}, h('textarea', { rows: 1, placeholder: hint, 'aria-label': hint, enterkeyhint: 'send', autocapitalize: 'sentences', value: ui.text,
-    oninput: e => { ui.text = e.target.value; grow(e.target); changed() }, onkeydown: e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send() } } }), ui.text.trim() && key('send', 'Send', send, '.accent'))
+    oninput: e => { ui.text = e.target.value; grow(e.target); changed() }, onkeydown: e => { breaks = e.shiftKey; if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send() } },
+    // Some keyboards of an iPhone name no key and only say that a new line is wanted.
+    onbeforeinput: e => { if (/^insert(LineBreak|Paragraph)$/.test(e.inputType) && !breaks) { e.preventDefault(); send() } } }), ui.text.trim() && key('send', 'Send', send, '.accent'))
 }
 function sent() { const e = document.activeElement; if (e?.tagName === 'TEXTAREA') { e.value = ''; e.style.height = '56px'; e.blur() } ui.text = ''; ui.check = false }
 

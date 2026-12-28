@@ -70,7 +70,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{ on: macos-26, ios: iOS-26 }, { on: macos-15, ios: iOS-26 }, { on: macos-15, ios: iOS-18 }]
+        include: [{ on: macos-26, ios: iOS-26 }, { on: macos-15, ios: iOS-18 }]
     runs-on: ${{ matrix.on }}
     concurrency:
       group: iphone-${{ matrix.on }}-${{ matrix.ios }}

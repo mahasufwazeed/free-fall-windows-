@@ -26,25 +26,49 @@ const text = () => run(() => [...document.querySelectorAll('.page')].at(-1)?.inn
 const errors = () => run(() => (window.seen ?? []).join('\n'))
 async function until(what, f, ms = 20_000) { for (const end = Date.now() + ms; ;) { const x = await f(); if (x) return x; if (Date.now() > end) throw new Error(`never: ${what}. On the screen:\n${await text()}\nThe page:\n${await errors()}\nThe PC:\n${host.all.slice(-8).join('\n')}`); await wait(150) } }
 const sees = (what, ms) => until(`${what}`, async () => what.exec(await text()), ms)
+/** Notes everything a tap sets off. */
+const listen = () => run(() => {
+  if (!window.seen) {
+    window.seen = []; window.taps = 0; const began = performance.now()
+    for (const k of ['touchstart', 'touchend', 'touchcancel', 'pointerdown', 'pointerup', 'pointercancel', 'mousedown', 'click', 'keydown', 'beforeinput', 'input'])
+      addEventListener(k, e => { seen.push(`${Math.round(performance.now() - began)} ${k}${e.key ? ' ' + e.key : ''}${e.inputType ? ' ' + e.inputType : ''}${e.clientX != null ? ` ${Math.round(e.clientX)},${Math.round(e.clientY)}` : ''} ${e.target.closest?.('button')?.innerText?.trim().split('\n')[0] || e.target.nodeName}`); if (k === 'click') taps++ }, { capture: true, passive: true })
+    addEventListener('error', e => seen.push(`error: ${e.message}`)); addEventListener('unhandledrejection', e => seen.push(`rejected: ${e.reason?.message ?? e.reason}`))
+  }
+  seen.length = taps = 0
+})
+const clicked = async ms => { for (const end = Date.now() + ms; ;) { if (await run(() => taps)) return true; if (Date.now() > end) return false; await wait(100) } }
+/** The real mouse of the Mac on the window of the simulator: for the iPhone that is a finger. */
+async function finger(b) {
+  const at = await run(b => { const r = b.getBoundingClientRect(); return [(r.x + r.width / 2) / screen.width, (r.y + r.height / 2 + (screen.height === 852 || screen.height === 932 ? 59 : 62)) / screen.height] }, b) // the page begins below the clock
+  try { console.log(execFileSync(process.env.RAPTRA_TESTS, ['finger', ...at.map(x => x.toFixed(4))], { encoding: 'utf8', timeout: 60_000 }).trim()) } catch (e) { console.log(`no finger: ${e.stdout || e.message}`) }
+}
+const by = { driver: 0, finger: 0, inside: 0 }
+async function press(b, name) {
+  await listen()
+  await ask('POST', `/session/${session}/element/${b[ELEMENT]}/click`, {})
+  if (await clicked(2500)) { by.driver++; return }
+  console.log(`“${name}”: no click from the driver, only: ${(await errors()).replaceAll('\n', ' | ')}`)
+  await listen()
+  await finger(b)
+  if (await clicked(4000)) { by.finger++; console.log(`“${name}”: a finger works: ${(await errors()).replaceAll('\n', ' | ')}`); return }
+  console.log(`“${name}”: no click from the finger, only: ${(await errors()).replaceAll('\n', ' | ')}`)
+  by.inside++
+  await run(b => b.click(), b)
+}
 async function tap(name) {
   const b = await until(`a button “${name}”`, () => run(name => [...document.querySelectorAll('button')].filter(b => !b.closest('[inert]') && !b.disabled && (b.getAttribute('aria-label') === name || b.innerText.trim() === name)).at(-1) ?? null, name))
-  await run(() => {
-    if (!window.seen) {
-      window.seen = []; window.taps = 0
-      for (const k of ['pointerdown', 'click']) addEventListener(k, e => { seen.push(`${k} at ${Math.round(e.clientX)},${Math.round(e.clientY)} on ${e.target.closest?.('button')?.innerText?.trim() || e.target.nodeName}`); if (k === 'click') taps++ }, true)
-      addEventListener('error', e => seen.push(`error: ${e.message}`)); addEventListener('unhandledrejection', e => seen.push(`rejected: ${e.reason?.message ?? e.reason}`))
-    }
-    seen.length = taps = 0
-  })
-  await ask('POST', `/session/${session}/element/${b[ELEMENT]}/click`, {})
+  await press(b, name)
   await wait(200)
-  // The driver's finger can miss on a new iOS. Then the page is pressed from inside, and the log says so.
-  const missed = await run(b => { if (taps) return null; const r = b.getBoundingClientRect(); return `“${b.innerText.trim()}” lies at ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}×${Math.round(r.height)} of ${innerWidth}×${innerHeight}, view ${Math.round(visualViewport.offsetTop)} ${Math.round(visualViewport.height)}; seen: ${seen.join(' | ') || 'nothing'}` }, b)
-  if (missed) { console.log(`the driver missed: ${missed}`); await run(b => b.click(), b); await wait(200) }
 }
 async function type(words) {
+  await listen()
   const e = await run(() => [...document.querySelectorAll('textarea')].at(-1))
   await ask('POST', `/session/${session}/element/${e[ELEMENT]}/value`, { text: words })
+  await wait(700)
+  const left = await run(() => [...document.querySelectorAll('textarea')].at(-1)?.value)
+  console.log(`typed; in the field is now ${JSON.stringify(left)}; ${(await errors()).split('\n').slice(-6).join(' | ')}`)
+  // The driver writes into the field and has no Return key. A person then taps Send.
+  if (left) await tap('Send')
 }
 const shot = name => { if (process.env.SHOTS) simctl('io', phone.udid, 'screenshot', join(process.env.SHOTS, `iphone-${name}.png`)) }
 
@@ -55,6 +79,7 @@ before(async () => {
   console.log(`${phone.name}, ${phone.ios}`)
   if (phone.state !== 'Booted') simctl('boot', phone.udid)
   simctl('bootstatus', phone.udid, '-b')
+  try { execFileSync('open', ['-a', 'Simulator', '--args', '-CurrentDeviceUDID', phone.udid]) } catch (e) { console.log(`no window for the simulator: ${e.message}`) }
   driver = spawn('/usr/bin/safaridriver', ['-p', '4790'], { stdio: 'inherit' })
   driver.on('exit', c => console.log(`safaridriver ended: ${c}`))
   const port = 18700 + process.pid % 90 * 2
@@ -71,6 +96,13 @@ after(async () => {
   host?.end(); server?.close()
   if (session) await ask('DELETE', `/session/${session}`).catch(() => { })
   driver?.kill()
+})
+
+test('what a tap does on a plain page', { skip }, async () => {
+  await go(address + 'tests/plain.html')
+  await press(await run(() => document.querySelector('button')), 'Plain')
+  shot('plain')
+  console.log(by)
 })
 
 test('linking: the code in the address, and the same digits', { skip }, async () => {
@@ -112,8 +144,10 @@ test('its loudspeaker can play, and it can hear, as far as this phone says', { s
 test('the PC on the phone, live', { skip }, async () => {
   await tap('Live: see the PC and talk')
   await wait(2500)
+  console.log(`the picture: ${await run(() => { const c = document.querySelector('.monitor canvas'); return c && c.width + '×' + c.height })}`)
   shot('live')
-  await until('the picture', () => run(() => { const c = document.querySelector('.monitor canvas'); if (!c?.height) return false; const g = c.getContext('2d').getImageData(0, c.height / 2 | 0, c.width, 1).data; return new Set(g).size > 20 }))
+  // On a Mac the PC of the test shows a page full of text: light, with dark words, and a square that is blue.
+  await until('the picture', () => run(() => { const c = document.querySelector('.monitor canvas'); if (!c?.height) return false; const g = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let light = 0, dark = 0, colour = 0; for (let i = 0; i < g.length; i += 4 * 37) { if (g[i] > 200 && g[i + 2] > 200) light++; else if (Math.max(g[i], g[i + 1], g[i + 2]) < 110) dark++; else if (Math.abs(g[i] - g[i + 2]) > 80) colour++ } return light > 100 && dark > 100 && colour > 5 }))
   await tap('Close')
   await sees(/Linked · /)
 })
@@ -140,3 +174,5 @@ test('apps, the seal and the settings', { skip }, async () => {
   await host.says(/"t":"leave"/)
   assert.equal(await later(async () => { const r = indexedDB.open('raptra', 1); return new Promise(ok => { r.onsuccess = () => { const q = r.result.transaction('pc').objectStore('pc').count(); q.onsuccess = () => ok(q.result) } }) }), 0)
 })
+
+test('how its buttons were pressed', { skip }, () => { console.log(by); assert.equal(by.inside, 0, 'some buttons answered neither the driver nor a finger') })
