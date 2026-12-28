@@ -270,9 +270,12 @@ export class Link {
   #helloAt = 0
   #pingAt = 0
   #heard = 0
+  /** The PC said something since the welcome. Until then the first question may have been lost. */
+  #spoke = false
   #waiting = new Map()
   #line = null
   #over = false
+  #greets = 0
   #order = Promise.resolve()
   #sending = Promise.resolve()
 
@@ -328,7 +331,7 @@ export class Link {
       if ((!this.#session || t - this.#heard > GONE) && t - this.#helloAt > 3500) { this.#helloAt = t; this.#hello() }
       if (this.#session) {
         // One that was not answered is repeated soon; otherwise now and then.
-        if (t - this.#pingAt > (this.#heard >= this.#pingAt && this.#pingAt ? 12_000 : 3000)) { this.#pingAt = t; this.#post({ t: 'ping', over: this.relays.filter(r => r.up).map(r => r.host).join(' ') }, 'ping') }
+        if (t - this.#pingAt > (!this.#spoke ? 1500 : this.#heard >= this.#pingAt && this.#pingAt ? 12_000 : 3000)) { this.#pingAt = t; this.#post({ t: 'ping', over: this.relays.filter(r => r.up).map(r => r.host).join(' ') }, 'ping') }
         for (const w of this.#waiting.values()) if (!w.sent || t - w.sent > (w.times < 3 ? 1500 : 3000)) { w.sent = t; w.times++; this.#post(w.what) }
       }
     }
@@ -340,7 +343,9 @@ export class Link {
   /** Opened as they come, side by side; heard in the order they came. */
   #got(p) {
     if (this.#over) return
-    if (isWelcome(p)) { this.#order = this.#order.then(() => this.#welcome(p)).catch(() => { }); return }
+    if (isWelcome(p)) { this.#greets++; this.#order = this.#order.then(() => this.#welcome(p)).catch(() => { }).then(() => { this.#greets-- }); return }
+    // The keys are still being worked out, and what comes right behind the welcome needs them.
+    if (this.#greets) { this.#order = this.#order.then(async () => { const plain = await this.#session?.unpack(p); if (plain && !this.#over) this.#said(plain) }).catch(e => console.warn('link', e)); return }
     const from = this.#session
     if (!from) return
     const opened = from.unpack(p)
@@ -354,6 +359,7 @@ export class Link {
       this.#session = s
       this.#hellos = []
       this.#heard = Date.now()
+      this.#spoke = false
       this.#pingAt = 0
       for (const w of this.#waiting.values()) w.sent = 0
       this.told.digits?.(await s.digits())
@@ -363,6 +369,7 @@ export class Link {
   }
   #said(plain) {
     this.#heard = Date.now()
+    this.#spoke = true
     const kind = plain[0]
     if (kind === 1) this.told.picture?.(plain.subarray(1))
     else if (kind === 2) this.told.film?.(plain)

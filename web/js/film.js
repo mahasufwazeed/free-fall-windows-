@@ -21,11 +21,13 @@ export class Film {
   now = false
   old = false
   pointer = null
+  /** Counts up with every change of the picture. */
+  count = 0
   #turn = 0
   #last = -1
   #missedAt = -Infinity
   #order = Promise.resolve()
-  constructor(changed) { this.changed = changed; this.canvas = document.createElement('canvas'); this.canvas.width = this.canvas.height = 0 }
+  constructor(changed) { this.changed = () => { this.count++; changed() }; this.canvas = document.createElement('canvas'); this.canvas.width = this.canvas.height = 0 }
   get size() { return this.canvas.width ? { w: this.canvas.width, h: this.canvas.height } : null }
 
   /** `seen(n, missing)` tells the PC that this one is on the screen, or that one was missing before it. */

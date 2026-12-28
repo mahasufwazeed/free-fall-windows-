@@ -3,7 +3,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as wire from '../js/wire.js'
 import * as sound from '../js/sound.js'
+import { readFileSync } from 'node:fs'
 import { pieces } from '../js/film.js'
+import { Replies, speakable } from '../js/replies.js'
+import { fine } from '../js/sound.js'
+import { Tongue } from '../js/tongue.js'
 
 const known = Uint8Array.from({ length: 32 }, (_, i) => i)
 const unhex = s => Uint8Array.from(s.match(/../g), x => parseInt(x, 16))
@@ -114,4 +118,36 @@ test('the picture: what cannot be read is not shown', () => {
   assert.equal(pieces(b.subarray(0, 9)), null)
   b.writeUInt16BE(90, 16)
   assert.equal(pieces(b), null, 'a piece outside the picture')
+})
+
+test('the words of all languages are the ones of the Android app', () => {
+  const words = f => readFileSync(new URL(f, import.meta.url), 'utf8').replaceAll('\r', '')
+  assert.equal(words('../tongues.txt'), words('../../phone/app/src/main/assets/tongues.txt'))
+  Tongue.load(words('../tongues.txt'))
+  assert.deepEqual(['open the browser and search for trains', 'விளக்கை அணை', 'गाना बंद करो', 'öffne bitte die letzte Datei', 'yes'].map(t => Tongue.of(t, 'ta')), ['en', 'ta', 'hi', 'de', 'en'])
+  assert.equal(Tongue.say('Done.', 'ta') === 'Done.', false)
+  assert.deepEqual(['हाँ', 'nein, danke', 'अभी करो', 'open notepad'].map(t => Tongue.answer(t)), ['yes', 'no', 'now', undefined])
+})
+
+test('eight bits a sample: the ends, and noise far below the voice', () => {
+  const tone = Int16Array.from({ length: 16000 }, (_, i) => 7000 * Math.sin(i / 5)), b = fine(tone)
+  // G.711 as the PC unpacks it
+  const back = Int16Array.from(b, x => { const u = ~x & 255, t = ((u & 15) << 3) + 132 << ((u & 112) >> 4); return u & 128 ? 132 - t : t - 132 })
+  let s = 0, n = 0; for (let i = 0; i < tone.length; i++) { s += tone[i] ** 2; n += (tone[i] - back[i]) ** 2 }
+  assert.ok(10 * Math.log10(s / n) > 34)
+  assert.deepEqual([...fine(Int16Array.of(0, 32767, -32768))], [255, 128, 0])
+})
+
+test('what the phone says to an order: once, at the right time', () => {
+  const r = new Replies(), s = (o = {}) => ({ line: 'Ready', lang: 'en', ...o }), said = []
+  const at = (state, t, sent = true) => { const x = r.look(state, sent, t); if (x) said.push(`${x.kind}: ${x.words}`) }
+  r.asked(s(), true, 0)
+  at(s(), 100, false)
+  at(s({ busy: true, line: 'Working', task: { id: '1' } }), 1000); at(s({ busy: true, task: { id: '1' } }), 1700)
+  const q = { id: 'q', ask: 'Delete the file?', again: 0 }
+  at(s({ busy: true, task: { id: '1' }, question: q }), 3000); at(s({ busy: true, task: { id: '1' }, question: q }), 3300); at(s({ busy: true, task: { id: '1' }, question: { ...q, again: 1 } }), 5000)
+  const end = s({ task: { id: '1', ended: true, landed: true }, answer: 'It is **gone**.' })
+  at(end, 6000); at(end, 6400); at(end, 7000)
+  assert.deepEqual(said, ['taken: I am on it.', 'asks: I need your answer. Delete the file? Should I?', 'asks: I did not get that. Please say it again.', 'result: It is **gone**.'])
+  assert.equal(speakable('It is **gone**. See https://example.com/x'), 'It is gone. See a link')
 })

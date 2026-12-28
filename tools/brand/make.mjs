@@ -1,4 +1,4 @@
-// Draws the icons and the logo of both apps. Usage: node tools/brand/make.mjs [folder for the page's pictures]
+// Draws the icons and the logo of all the apps. Usage: node tools/brand/make.mjs [folder for the page's pictures]
 // Needs Chrome (or CHROME=<path>).
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -44,6 +44,9 @@ try {
     const alone = [MARK.wing, MARK.cheeks].map(d => shape(d)).join("\n");
     writeFileSync(join(res, "drawable/icon_mono.xml"), vector(`    <group android:scaleX="0.546" android:scaleY="0.546" android:translateX="26.7" android:translateY="24.7">\n${alone}\n    </group>`, 108, 108));
     writeFileSync(join(res, "drawable/bird.xml"), vector(`    <group android:translateY="-6">\n${alone}\n    </group>`, 24, 100));
+    // The iPhone cuts the corners itself, so its icon fills the square.
+    for (const e of [180, 512]) writeFileSync(join(root, `web/icons/${e}.png`), await png(e, e, svg(e, e, `<rect width="${e}" height="${e}" fill="url(#steel)"/>${mark(e / 2, e * .53, e * .68, { shade: SHADE, glow: e / 256 })}`)));
+    writeFileSync(join(root, "web/icons/64.png"), await png(64, 64, plate(64)));
     const to = process.argv[2];
     if (to) {
         const w = 1280, h = 420, ww = 110 * WORD.w / 100;

@@ -26,13 +26,15 @@ fun JsonObject.number(name: String) = (this[name] as? JsonPrimitive)?.doubleOrNu
 fun JsonObject.part(name: String) = this[name] as? JsonObject
 
 /** Is it the code of a PC? A PC that has not been updated since the new name shows it with the old one. */
-fun ours(code: String) = code.startsWith("raptra://pair?") || code.startsWith("freefall://pair?")
+fun ours(code: String) = code.startsWith("raptra://pair?") || code.startsWith("freefall://pair?") || forWeb.containsMatchIn(code)
+/** The one for an iPhone is a web address. Whoever scans it here means this phone. */
+private val forWeb = Regex("^https://[^#]+#s=")
 
 /** What the QR code says. */
 fun readCode(text: String): Pc? {
     val s = text.trim()
     if (!ours(s)) return null
-    val q = s.substringAfter('?').split('&').mapNotNull { p -> p.split('=', limit = 2).takeIf { it.size == 2 } }.associate { it[0] to runCatching { URLDecoder.decode(it[1].replace("+", "%2B"), "UTF-8") }.getOrDefault("") }
+    val q = s.substringAfter(if (forWeb.containsMatchIn(s)) '#' else '?').split('&').mapNotNull { p -> p.split('=', limit = 2).takeIf { it.size == 2 } }.associate { it[0] to runCatching { URLDecoder.decode(it[1].replace("+", "%2B"), "UTF-8") }.getOrDefault("") }
     val secret = bytes(q["s"]) ?: return null
     return if (secret.size == Crypto.SECRET) Pc("", q["n"].orEmpty().ifBlank { "Your PC" }, secret, q["r"].orEmpty()) else null
 }
@@ -71,6 +73,8 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
     private var helloAt = 0L
     private var pingAt = 0L
     private var heard = 0L
+    /** The PC said something since the welcome. Until then the first question may have been lost. */
+    private var spoke = false
     private val waiting = LinkedHashMap<String, Waiting>()
     private var line: Line? = null
     private var over = false
@@ -130,7 +134,7 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
             }
             if (s != null) {
                 // One that was not answered is repeated soon; otherwise now and then.
-                if (pingAt == 0L || t - pingAt > (if (heard >= pingAt) 12_000 else 3_000)) { pingAt = t; post(s, buildJsonObject { put("t", "ping"); put("over", relays.filter { it.up }.joinToString(" ") { it.address.host }) }, "ping") }
+                if (pingAt == 0L || t - pingAt > (if (!spoke) 1_500 else if (heard >= pingAt) 12_000 else 3_000)) { pingAt = t; post(s, buildJsonObject { put("t", "ping"); put("over", relays.filter { it.up }.joinToString(" ") { it.address.host }) }, "ping") }
                 for (w in waiting.values) if (w.sent == 0L || t - w.sent > (if (w.times < 3) 1500 else 3000)) { w.sent = t; w.times++; post(s, w.what) }
             }
         }
@@ -154,6 +158,7 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
             session = s
             hellos.clear()
             heard = now()
+            spoke = false
             pingAt = 0
             for (w in waiting.values) w.sent = 0
             told.digits(Crypto.digits(s))
@@ -162,6 +167,7 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
         }
         val plain = session?.unpack(p) ?: return
         heard = now()
+        spoke = true
         if (plain.isEmpty()) return
         if (plain[0] == 1.toByte()) { told.picture(plain.copyOfRange(1, plain.size)); return }
         if (plain[0] == 2.toByte()) { told.film(plain); return }

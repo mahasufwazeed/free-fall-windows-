@@ -419,7 +419,7 @@ static class Phones
             }
         };
         var was = "";
-        host.Changed += () => { var now = $"{host.Pairing} {host.AskingName} {host.AskingDigits} here {host.AnyHere} [{string.Join(", ", host.Lines.Select(l => $"{l.Name} {(l.Up ? "up" : l.Trouble)}"))}]"; if (now != was) Log(was = now); };
+        host.Changed += () => { var now = $"{host.Pairing} {host.AskingName} {host.AskingDigits} here {host.AnyHere} [{string.Join(", ", host.Lines.Select(l => $"{l.Name} {(l.Up ? "up" : l.Trouble)}"))}]"; if (now != was) Log(was = now); host.Tell(); /* as the app does */ };
         if (old is not null) { host.Use([old], true, relays); Log($"knows {old.Name}"); } else Console.WriteLine($"CODE {host.StartPairing(relays)}");
         while (true)
         {
@@ -495,6 +495,7 @@ static class Phones
         // The code and the addresses
         var code = new PairCode(secret, "Büro PC", "").ToString();
         Check("the code", code.StartsWith("raptra://pair?s=") && PairCode.Bytes(code.Split("s=")[1].Split('&')[0])!.SequenceEqual(secret) && code.EndsWith("&n=B%C3%BCro%20PC"), code);
+        Check("the code for an iPhone: the same, as a web address", PairCode.ForWeb(code) is var web && web.StartsWith("https://") && web.Split('#')[1] == code.Split('?')[1] && Qr.Make(web).GetLength(0) <= 57, web.Length);
         var q = Qr.Make("raptra://pair?s=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8&n=TEST-PC");
         var bits = Convert.ToHexStringLower(SHA256.HashData([.. q.Cast<bool>().Select(b => (byte)(b ? 1 : 0))]))[..16];
         Check("the QR code is the one that another program could read", q.GetLength(0) == 37 && bits == KnownCode, $"{q.GetLength(0)} {bits}");

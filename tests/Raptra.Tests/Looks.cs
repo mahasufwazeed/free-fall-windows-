@@ -121,6 +121,9 @@ static class Looks
             app.Phones.StartPairing("tcp://127.0.0.1:1");
             Settle(900);
             Shoot(set, "settings-Phone-code");
+            All(set).OfType<System.Windows.Controls.RadioButton>().First(b => b.Content as string == "iPhone").RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Settle(400);
+            Shoot(set, "settings-Phone-iphone");
             app.Phones.StopPairing();
             // The list of what you can say, opened
             set.Go("Voice");

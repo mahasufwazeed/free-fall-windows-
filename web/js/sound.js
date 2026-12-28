@@ -39,7 +39,17 @@ export function unpack(b) {
   return o
 }
 
-export const SOUND = 0, QUIET = 1, HUSH = 2
+/** Eight bits a sample (G.711). For an order that has to be written down: with four, the PC hears commands nobody gave. */
+export function fine(pcm) {
+  const o = new Uint8Array(pcm.length)
+  for (let i = 0; i < pcm.length; i++) {
+    const sign = pcm[i] < 0 ? 128 : 0, x = Math.min(Math.abs(pcm[i]), 32635) + 132, e = 31 - Math.clz32(x) - 7
+    o[i] = ~(sign | e << 4 | x >> e + 3 & 15)
+  }
+  return o
+}
+
+export const SOUND = 0, QUIET = 1, HUSH = 2, FINE = 3
 /** One piece on its way: `round` says which conversation it belongs to, `n` counts from 1 in each direction. */
 export function piece(round, kind, n, body = new Uint8Array(0)) {
   const o = new Uint8Array(7 + body.length)
@@ -48,7 +58,7 @@ export function piece(round, kind, n, body = new Uint8Array(0)) {
   o.set(body, 7)
   return o
 }
-export const readPiece = b => b.length < 7 || b[0] !== 3 || b[2] > 2 ? null : { round: b[1], kind: b[2], n: new DataView(b.buffer, b.byteOffset).getUint32(3), body: b.subarray(7) }
+export const readPiece = b => b.length < 7 || b[0] !== 3 || b[2] > FINE ? null : { round: b[1], kind: b[2], n: new DataView(b.buffer, b.byteOffset).getUint32(3), body: b.subarray(7) }
 
 /** Each piece comes over both relays. Here they come out once and in their order; one that neither brought is waited for a moment. */
 export class InOrder {
