@@ -19,6 +19,7 @@ cp "$here/src/Raptra.Mac/raptra.icns" "$here/LICENSE" "$here"/src/Raptra/raptra_
 # Signed for this Mac only, without an Apple account: the first start needs "Open Anyway" in System Settings.
 codesign -f -s - "$app/Contents/MacOS"/*.dylib 2> /dev/null
 codesign -f -s - "$app" 2> /dev/null
-codesign --verify --strict --deep "$app" && plutil -lint "$app/Contents/Info.plist" > /dev/null
+codesign --verify --strict --deep "$app"
+plutil -lint "$app/Contents/Info.plist" > /dev/null
 ditto -c -k --keepParent "$app" "$out/Raptra-Mac-$name.zip"
 echo "Raptra $version for Macs with $name chips: $(du -sh "$app" | cut -f1), packed $(du -h "$out/Raptra-Mac-$name.zip" | cut -f1)"

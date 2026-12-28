@@ -15,6 +15,7 @@ jobs:
     runs-on: ${{ matrix.on }}
     concurrency: # a newer push waits for the machine and does not take it away from a test that runs
       group: mac-${{ github.ref_name }}-${{ matrix.on }}
+      cancel-in-progress: ${{ github.ref_name == 'feat/apple-platforms' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -78,6 +79,7 @@ jobs:
     runs-on: ${{ matrix.on }}
     concurrency:
       group: iphone-${{ github.ref_name }}-${{ matrix.on }}-${{ matrix.ios }}
+      cancel-in-progress: ${{ github.ref_name == 'feat/apple-platforms' }}
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
@@ -110,9 +112,10 @@ jobs:
         with:
           node-version: 22
       - run: node --test web/tests/parts.test.mjs
+      - run: python3 tests/apple_packaging.py -v
       - run: for f in web/js/*.js tools/ios_test.mjs; do node --check "$f"; done
   companion-browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -123,6 +126,9 @@ jobs:
       - run: npx --no-install playwright install --with-deps chromium webkit
       - run: node --test web/tests/companion.test.mjs
   ios-native:
+    concurrency:
+      group: ios-native-${{ github.ref_name }}-${{ matrix.on }}-${{ matrix.ios }}
+      cancel-in-progress: ${{ github.ref_name == 'feat/apple-platforms' }}
     strategy:
       fail-fast: false
       matrix:
