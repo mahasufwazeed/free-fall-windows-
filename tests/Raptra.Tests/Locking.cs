@@ -33,9 +33,11 @@ static class Locking
         check("not without Ctrl+Alt+Del", !Locks.Slips(true, true, 100_000, 0) && !Locks.Slips(true, true, 200_000, 95_000), null);
         check("not without the lock, and not for a normal window", !Locks.Slips(false, true, 100_000, 95_000) && !Locks.Slips(true, false, 100_000, 95_000), null);
         check("this PC shows no secure screen now", !Desk.Secure, null);
+#if !MAC // nothing there runs with more rights than the user
         check("Raptra's own rights are known", Desk.Admin(Processes.Self) == Desk.Admins, Desk.Admins);
         foreach (var p in System.Diagnostics.Process.GetProcessesByName("explorer").Take(1)) check("Explorer is no administrator", !Desk.Admin((uint)p.Id), null);
         foreach (var p in System.Diagnostics.Process.GetProcessesByName("winlogon").Take(1)) check("Windows' own sign-in is one", Desk.Admin((uint)p.Id), null);
+#endif
 
         // What the user says
         string Read(string s, bool asking = false) => Quick.Parse(s, new Around(false, false, asking, n => n is "notepad" ? "notepad" : null, _ => null)) is [{ What: Do.Guard } q] ? $"{q.Text} {(q.N == 1 ? "on" : "off")}" : "no";

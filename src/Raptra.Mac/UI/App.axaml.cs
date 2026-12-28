@@ -16,7 +16,7 @@ public partial class App : Avalonia.Application
     /// Tests: the look only.
     internal static bool Bare;
 
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize() { Names.HideSigns(); AvaloniaXamlLoader.Load(this); }
 
     public override void OnFrameworkInitializationCompleted()
     {

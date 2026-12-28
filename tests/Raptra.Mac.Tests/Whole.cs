@@ -97,6 +97,7 @@ static class Whole
             Look("app-code");
             var code = "";
             check("the code can be copied", Push("Copy the code") && Until(() => (code = Shell("/usr/bin/pbpaste")).StartsWith("raptra://pair?s="), 4), code.Length);
+            if (code.IndexOf("&n=") < 0) return;
             var secret = PairCode.Bytes(code[(code.IndexOf("s=") + 2)..code.IndexOf("&n=")]);
             if (secret is null) return;
             using var ph = new CodePhone(relay.Address, secret, "Test iPhone");

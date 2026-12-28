@@ -153,8 +153,8 @@ public sealed partial class Uia
     public string? Press(UiNode n, double? x = null)
     {
         int err;
-        if (n.Role is "row" or "cell" && n.Can.HasFlag(Can.Select)) err = SelectOnly(n);
-        else if (n.Does.Contains("AXPress")) err = Lib.AxDo(n.Com, "AXPress");
+        if (n.Does.Contains("AXPress")) err = Lib.AxDo(n.Com, "AXPress");
+        else if (n.Role is "row" or "cell" && n.Can.HasFlag(Can.Select)) err = SelectOnly(n);
         else if (n.Does.Contains("AXPick")) err = Lib.AxDo(n.Com, "AXPick");
         else if (n.Open is { } open) err = Lib.AxSet(n.Com, n.Kind == "AXRow" ? "AXDisclosing" : "AXExpanded", open ? 0 : 1);
         else return null;

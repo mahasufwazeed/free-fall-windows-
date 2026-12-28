@@ -1,4 +1,5 @@
 // What the windows of the PC say in the words of WPF, said to Avalonia. Only what they use.
+global using AutomationProperties = Raptra.UI.Names;
 global using Brush = Avalonia.Media.IBrush;
 global using Application = Raptra.UI.TheApp;
 global using ColorConverter = Raptra.UI.Colours;
@@ -10,6 +11,7 @@ global using FontStretches = Raptra.UI.Stretches;
 global using FormattedText = Raptra.UI.Lettering;
 global using FrameworkElement = Avalonia.Controls.Control;
 global using ImageSource = Avalonia.Media.IImage;
+global using ListBoxItem = Raptra.UI.RailItem;
 global using TextBox = Raptra.UI.Field;
 global using PasswordBox = Raptra.UI.SecretBox;
 global using PenLineCap = Avalonia.Media.PenLineCap;
@@ -120,6 +122,26 @@ namespace Raptra.UI
         protected double ActualHeight => Bounds.Height;
         protected abstract void OnRender(Drawing d);
         public sealed override void Render(Avalonia.Media.DrawingContext context) => OnRender(new(context));
+    }
+
+    /// What a screen reader says, in the words of a Mac.
+    public static class Names
+    {
+        public static void SetName(StyledElement e, string? name) => Avalonia.Automation.AutomationProperties.SetName(e, Core.Host.Here(name ?? ""));
+        public static string GetName(StyledElement e) => Avalonia.Automation.AutomationProperties.GetName(e) ?? "";
+        public static void SetLiveSetting(StyledElement e, AutomationLiveSetting how) => Avalonia.Automation.AutomationProperties.SetLiveSetting(e, how);
+        /// The signs are letters of a font of their own. Read out they would mean nothing.
+        public static void HideSigns() => TextBlock.TextProperty.Changed.AddClassHandler<TextBlock>((t, e) =>
+        {
+            if (e.NewValue is string { Length: 1 } s && s[0] is >= '\uE000' and <= '\uF8FF') Avalonia.Automation.AutomationProperties.SetAccessibilityView(t, AccessibilityView.Raw);
+        });
+    }
+    /// A row that can also be pressed. Without that a screen reader sees it and cannot choose it.
+    public sealed class RailItem : Avalonia.Controls.ListBoxItem
+    {
+        protected override Type StyleKeyOverride => typeof(Avalonia.Controls.ListBoxItem);
+        protected override Avalonia.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+        sealed class Peer(RailItem i) : Avalonia.Automation.Peers.ListItemAutomationPeer(i), Avalonia.Automation.Provider.IInvokeProvider { public void Invoke() => Select(); }
     }
 
     /// A text field. An empty one says "", not nothing.

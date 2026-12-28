@@ -201,11 +201,13 @@ Same("history is kept", 1, History.Load().Tasks.Count);
     h.Add(new TaskRecord { Id = "2", Title = "t", Landed = true, Ended = DateTime.UtcNow });
     free.Wait();
     Same("history is kept while something reads the file", 2, History.Load().Tasks.Count);
+#if !MAC // there a file can be replaced while something reads it
     var clock = System.Diagnostics.Stopwatch.StartNew();
     var gaveUp = false;
     using (new FileStream(Paths.File("history.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
         try { Paths.WriteAtomic(Paths.File("history.json"), "[]"); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { gaveUp = true; }
     Check("a file that stays locked does not hold Raptra up for long", gaveUp && clock.ElapsedMilliseconds < 2000 && History.Load().Tasks.Count == 2, clock.ElapsedMilliseconds);
+#endif
 }
 s.Mode = Mode.Drive; s.Save();
 Check("settings are kept", Settings.Load() is { Mode: Mode.Drive } sl && sl.Covers(["OpenAI"]));
