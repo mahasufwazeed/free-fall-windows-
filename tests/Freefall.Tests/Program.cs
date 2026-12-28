@@ -13,6 +13,7 @@ if (args is ["lists", ..]) return Freefall.Tests.Lists.Run(args[1..]);
 if (args is ["e2e", ..]) return Freefall.Tests.EndToEnd.Run(args[1..]);
 if (args is ["press", var place]) return Freefall.Tests.Pictures.Press(place);
 if (args is ["looks", var album]) return Freefall.Tests.Looks.Run(album);
+if (args is ["pictures", var pages]) return Freefall.Tests.Gallery.Run(pages);
 if (args is ["qr", var words, var to]) return Freefall.Tests.Phones.Code(words, to);
 if (args is ["relay", var number]) return Freefall.Tests.Phones.Serve(int.Parse(number));
 if (args is ["host", ..]) return Freefall.Tests.Phones.Host(args.ElementAtOrDefault(1) ?? "", args.ElementAtOrDefault(2));
@@ -21,7 +22,7 @@ if (args is ["talk", ..]) return Freefall.Tests.Talks.Run(args[1..]);
 if (args is ["livespeed"]) return Freefall.Tests.Live.Speed();
 if (args is ["slowline"]) return Freefall.Tests.SlowLine.Measure();
 if (args is ["windows"]) return Freefall.Tests.Pictures.Windows();
-if (args is ["capture", var folder]) return Freefall.Tests.Pictures.Run(folder);
+if (args is ["capture", var folder]) return Freefall.Tests.Gallery.Run(folder);
 if (args is ["curtain", ..]) return Freefall.Tests.Curtains.Run(args[1..]);
 
 int passed = 0, failed = 0;
