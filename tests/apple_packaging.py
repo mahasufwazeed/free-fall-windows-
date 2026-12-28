@@ -49,6 +49,18 @@ class Packaging(unittest.TestCase):
         self.assertFalse(self.lib.exists())
         self.assertFalse((self.root / "reached-lipo").exists())
 
+    def test_lipo_takes_input_before_architectures(self):
+        self.stub("swiftc", "exit 0")
+        self.stub("lipo", """if [ "$1" = -create ]; then
+    touch "$5"
+else
+    test -f "$1" && test "$2 $3 $4" = "-verify_arch arm64 x86_64"
+fi""")
+        self.stub("codesign", "exit 0")
+        result = self.build("mac")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.lib.exists())
+
     def test_failed_signature_stops_packaging(self):
         self.assertEqual(self.build("mac_app").returncode, 77)
         self.assertFalse((self.root / "packaged").exists())

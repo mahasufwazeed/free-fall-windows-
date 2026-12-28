@@ -16,7 +16,11 @@ if [ "$failed" = 1 ]; then
   for cpu in arm64 x86_64; do cat "$out/swift-$cpu.txt"; done
   exit 1
 fi
-lipo -create "$out/lib/arm64.dylib" "$out/lib/x86_64.dylib" -output "$out/libraptra.dylib"
-lipo -verify_arch arm64 x86_64 "$out/libraptra.dylib"
-codesign -s - -f "$out/libraptra.dylib"
-codesign --verify --strict "$out/libraptra.dylib"
+# Only publish a complete, verified library, even when an older build exists.
+candidate="$out/lib/universal.dylib"
+rm -f "$candidate"
+lipo -create "$out/lib/arm64.dylib" "$out/lib/x86_64.dylib" -output "$candidate"
+lipo "$candidate" -verify_arch arm64 x86_64
+codesign -s - -f "$candidate"
+codesign --verify --strict "$candidate"
+mv -f "$candidate" "$out/libraptra.dylib"
