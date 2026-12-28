@@ -4,6 +4,8 @@ using Raptra.Core;
 
 namespace Raptra.Native;
 
+public sealed partial class UiNode { internal IUIAutomationElement Com = null!; }
+
 /// Windows UI Automation: reads what is on screen and presses things without the mouse.
 public sealed partial class Uia
 {

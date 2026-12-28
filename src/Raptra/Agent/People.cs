@@ -1,5 +1,4 @@
 using System.IO;
-using Microsoft.Win32;
 using Raptra.Core;
 using Raptra.Native;
 
@@ -12,7 +11,7 @@ public sealed partial class AppState
     public Contacts Contacts { get; } = Contacts.Load();
     /// How a link such as whatsapp:// is opened. Tests put their own window there.
     internal Action<string> Launch = Opener.Shell;
-    internal Func<string, bool> Handles = scheme => { try { using var k = Registry.ClassesRoot.OpenSubKey(scheme); return k?.GetValue("URL Protocol") is not null; } catch (Exception e) when (e is System.Security.SecurityException or IOException or UnauthorizedAccessException) { return false; } };
+    internal Func<string, bool> Handles = Moments.Handles;
     internal string Messenger = "whatsapp";
 
     public string CountryCode => S.CountryCode.Length > 0 ? S.CountryCode : Contacts.CodeHere();

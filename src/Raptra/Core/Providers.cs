@@ -180,8 +180,8 @@ public sealed record Notice(string Short, string Full)
         : s.Contains("connect") || s.Contains("network") || s.Contains("offline") ? ("Could not reach the model", "Check your connection, then try again.")
         : null;
 
-    /// The brain was written for the Mac first; say it the Windows way.
-    public static string ForWindows(string s) => s
+    /// What the brain says, in the words of this app and this computer.
+    public static string Ours(string s) => Host.Mac ? s.Replace("Freefall.app", "Raptra").Replace("Freefall", "Raptra") : s
         .Replace("on this Mac", "on this PC").Replace("your Mac", "your PC").Replace("this Mac", "this PC")
         .Replace("Freefall.app", "Raptra").Replace("Freefall", "Raptra").Replace("menu-bar", "tray").Replace("menu bar", "tray")
         .Replace("your login Keychain", "Windows Credential Manager").Replace("Keychain", "Credential Manager");
@@ -192,15 +192,15 @@ public sealed record Notice(string Short, string Full)
         var (what, s) = (starting ? "did not start" : "stopped", $"Live {(starting ? "did not start" : "stopped")}");
         var lower = error.ToLowerInvariant();
         if (NoCredit(lower)) return new("Live: that account is out of credit", $"{name} {what}: that account is out of credit. Add credit on the company's website, or pick the other Live model in Settings > Voice.");
-        return new(s, Model(lower) is { } k ? $"{name} {what}. {k.Short}. {k.Step}" : $"{name} {what}: {ForWindows(error.Trim())}");
+        return new(s, Model(lower) is { } k ? $"{name} {what}. {k.Short}. {k.Step}" : $"{name} {what}: {Ours(error.Trim())}");
     }
 
     /// Why a conversation ended, in one line for the history. What Raptra itself says about it is said as it is.
-    public static string Ended(string name, string error) => Live(name, error, false) is var n && n.Short != "Live stopped" ? n.Short : ForWindows(error.Trim()) is { Length: > 0 } e ? char.ToUpperInvariant(e[0]) + e[1..] : n.Short;
+    public static string Ended(string name, string error) => Live(name, error, false) is var n && n.Short != "Live stopped" ? n.Short : Ours(error.Trim()) is { Length: > 0 } e ? char.ToUpperInvariant(e[0]) + e[1..] : n.Short;
 
     public static Notice Error(string code, string message, bool local = false)
     {
-        var msg = ForWindows(message.Trim());
+        var msg = Ours(message.Trim());
         var lower = msg.ToLowerInvariant();
         if (local && LocalModel(lower) is { } own) return new(own.Short, $"{own.Short}. {own.Step}");
         var known = Model(lower);

@@ -23,7 +23,7 @@ public static partial class LiveLog
         try { using var d = JsonDocument.Parse(line[Mark.Length..]); e = d.RootElement.Clone(); } catch (JsonException) { return null; }
         if (e.ValueKind != JsonValueKind.Object) return null;
         var ms = e.Num("ms") ?? 0;
-        var error = e.StrOrNull("error") is { } x ? Notice.ForWindows(x) : null;
+        var error = e.StrOrNull("error") is { } x ? Notice.Ours(x) : null;
         var target = Nice($"\"{e.Str("target")}\"");
         switch (e.Str("event"))
         {

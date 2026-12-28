@@ -48,7 +48,6 @@ public sealed partial class AppState
     }
     void WatchPhones()
     {
-        Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) => { if (e.Mode == Microsoft.Win32.PowerModes.Resume) _phones?.Again(); };
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += (_, _) => _phones?.Again();
         UsePhones();
     }
@@ -229,7 +228,6 @@ public sealed partial class AppState
         p.Tell();
     }
 
-    [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
     bool _awake;
     /// A PC that sleeps hears nothing. Runs on the UI thread: Windows ties the wish to the thread that has it.
     void KeepAwake()
@@ -237,7 +235,7 @@ public sealed partial class AppState
         var on = S.PhoneOn && S.Phones.Count > 0 && (S.PhoneAwake || _call is not null || _locks.Any);
         if (on == _awake) return;
         _awake = on;
-        SetThreadExecutionState(0x80000000 | (on ? 0x1u | 0x2u : 0)); // the system and the display: a dark display often locks the PC
+        Moments.Awake(on);
         Log.Write($"phone: the PC {(on ? "stays awake" : "may sleep again")}");
     }
 }

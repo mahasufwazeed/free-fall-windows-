@@ -465,7 +465,7 @@ public sealed partial class SettingsWindow : Hull
             }
             catch (JsonException) { }
         }
-        static string Reason(string o) { try { using var d = JsonDocument.Parse(o); return Notice.ForWindows(d.RootElement.Str("error", "The note was not saved.")); } catch (JsonException) { return "The note was not saved."; } }
+        static string Reason(string o) { try { using var d = JsonDocument.Parse(o); return Notice.Ours(d.RootElement.Str("error", "The note was not saved.")); } catch (JsonException) { return "The note was not saved."; } }
         static async System.Threading.Tasks.Task<(int, string)> Brain(params string[] a)
         {
             try { return await BrainProcess.Run(a); }

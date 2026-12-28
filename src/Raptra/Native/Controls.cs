@@ -7,7 +7,7 @@ namespace Raptra.Native;
 [Flags] public enum Can { None = 0, Invoke = 1, Toggle = 2, Select = 4, Expand = 8, Value = 16, Legacy = 32 }
 
 /// One element as read at one moment. Password fields carry only their place.
-public sealed class UiNode
+public sealed partial class UiNode
 {
     public string Role = "group";
     public int ControlType;
@@ -19,7 +19,6 @@ public sealed class UiNode
     public RectD Rect;
     public Can Can;
     public List<UiNode> Children = [];
-    internal IUIAutomationElement Com = null!;
 
     public bool IsField => Role is "field" or "combobox" or "document";
 }

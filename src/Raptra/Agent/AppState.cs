@@ -2,7 +2,9 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
+#if !MAC
 using System.Windows.Threading;
+#endif
 using Raptra.Core;
 using Raptra.Native;
 
@@ -84,7 +86,7 @@ public sealed partial class AppState : Observable, ISessionHost
     string _tongue = "en";
     readonly HashSet<string> _voiceless = [];
     public string InTongue => _tongue;
-    string T(string s) => Tongue.Put(s, _tongue);
+    string T(string s) => Host.Here(Tongue.Put(s, _tongue));
     string Fit(string s) => Notice.Fit(T(s));
     public bool IsBusy => Status is Status.Thinking or Status.Working or Status.Waiting;
     Link _link;
@@ -257,7 +259,7 @@ public sealed partial class AppState : Observable, ISessionHost
             Refresh();
         }
         catch (OperationCanceledException) { }
-        catch (Exception e) when (!cts.IsCancellationRequested) { Lost(Notice.ForWindows(e is System.Net.WebSockets.WebSocketException ? "Nothing answers at the brain's address." : e.Message)); }
+        catch (Exception e) when (!cts.IsCancellationRequested) { Lost(Notice.Ours(e is System.Net.WebSockets.WebSocketException ? "Nothing answers at the brain's address." : e.Message)); }
         catch (Exception e) { Log.Write($"connect: {e.Message}"); }
     }
 
@@ -592,8 +594,8 @@ public sealed partial class AppState : Observable, ISessionHost
     {
         switch (label)
         {
-            case "Thinking": Say(Status.Thinking, detail is null ? null : Notice.Fit(Notice.ForWindows(detail))); break;
-            case "Working": Say(Status.Working, detail is null ? null : Notice.Fit(Notice.ForWindows(detail))); break;
+            case "Thinking": Say(Status.Thinking, detail is null ? null : Notice.Fit(Notice.Ours(detail))); break;
+            case "Working": Say(Status.Working, detail is null ? null : Notice.Fit(Notice.Ours(detail))); break;
             case "Waiting for you": Say(Status.Waiting, null); break;
             case "Paused" when Environment.TickCount64 - _replacedAt < 1500: break; // about the task that was replaced
             case "Paused": if (Status is Status.Thinking or Status.Working or Status.Waiting) Say(Status.Paused, null, 2.5); break;
@@ -775,7 +777,7 @@ public sealed partial class AppState : Observable, ISessionHost
     void ISessionHost.LiveActivity(string who, bool active) { if (who == "user" == active) { _player.Flush(); _call?.Voice.Hush(); } }
     void ISessionHost.Voice(byte[] pcm) { if (_call is { } c) c.Voice.Play(pcm); else _player.Play(pcm); }
     void ISessionHost.Capture(string? problem) => On(() => { if (problem is not null) { Trouble = problem; Say(Status.Error, Notice.Fit(problem), 4); } });
-    void ISessionHost.Closed(string why) => On(() => { _attempt = 0; Lost(why.Length > 0 ? Notice.ForWindows(why) : "Lost the brain. Reconnecting"); });
+    void ISessionHost.Closed(string why) => On(() => { _attempt = 0; Lost(why.Length > 0 ? Notice.Ours(why) : "Lost the brain. Reconnecting"); });
     void ISessionHost.Tookover() { }
 
     // The clock

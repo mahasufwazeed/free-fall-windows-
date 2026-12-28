@@ -256,7 +256,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
             case Do.Keys:
                 if (q.Text == "enter" && cfg is { Confirm: true, AskEnter: true } && uia.Focused() is { } at && (at.Password || (at.IsField && Risk.EnterSends(at.Name, Processes.Exe(at.Pid)))) && (at.Password || !_now)
                     && AskUser?.Invoke($"press enter ({(at.Password ? "secure field" : at.Role)} \"{at.Name.Replace('"', '\'')}\")", null) != true) throw new LineException(Bad + NotAllowed);
-                Do1(new(Verb.Press) { Keys = q.Text.Split('+') });
+                Do1(new(Verb.Press) { Keys = Host.Chord(q.Text).Split('+') });
                 return q.Said;
             case Do.Type:
                 for (var i = 0; i < 40 && uia.Focused() is not { IsField: true }; i++) Thread.Sleep(30); // an app that just opened

@@ -179,11 +179,7 @@ public sealed partial class AppState
     (Workflow Flow, DateTime At)? _soon;
     long _lookAt;
     bool _locked;
-    void WatchLock() => Microsoft.Win32.SystemEvents.SessionSwitch += (_, e) => On(() =>
-    {
-        if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock) _locked = true;
-        if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock) { _locked = false; SignedIn(); }
-    });
+    void WatchLock() => Moments.Watch(() => On(() => _locked = true), () => On(() => { _locked = false; SignedIn(); }), () => _phones?.Again());
 
     void Timed()
     {

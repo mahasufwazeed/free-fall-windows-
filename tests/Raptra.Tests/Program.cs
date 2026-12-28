@@ -169,7 +169,7 @@ Check("a busy model is not called out of credit", Notice.Error("model", "gemini:
 Check("Live that ends by itself did not fail to start", Notice.Live("Gemini Live", "live session closed", false).Short == "Live stopped");
 Check("a model on this PC is found", new LocalModels(true, true, ["huihui_ai/qwen3.5-abliterated:9b", "qwen3.5:4b"]).Better("qwen3-vl:4b-instruct") == "qwen3.5:4b");
 Check("a model that is there stays", new LocalModels(true, true, ["a:latest", "b:1"]).Better("a") is null);
-Same("Mac words become Windows words", "on this PC", Notice.ForWindows("on this Mac"));
+Same("Mac words become Windows words", "on this PC", Notice.Ours("on this Mac"));
 Same("steps read like English", "Press Ctrl+Shift+T", Describe.Line("press ctrl+shift+t"));
 Same("typed text is not in the step", "Type 7 characters", Describe.Line("type \"hunter2\""));
 
