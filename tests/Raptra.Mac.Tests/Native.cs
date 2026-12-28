@@ -171,6 +171,10 @@ static partial class Native
         Do($"click {cx} {cy}");
         Lib.Cursor(out var px, out var py);
         check("the pointer is where the click went", Math.Abs(px - cx) <= 1 && Math.Abs(py - cy) <= 1, $"{px},{py} wanted {cx},{cy}");
+        Thread.Sleep(200);
+        var above = string.Join(" | ", (Lib.Windows()?.EnumerateArray() ?? default).Where(w => w.GetProperty("shown").GetBoolean() && Displays.Rect(w.GetProperty("rect")).Contains(cx, cy)).Take(6).Select(w => $"{w.Str("owner")}:{w.Str("title")}:{w.GetProperty("layer")}:{w.GetProperty("rect")}"));
+        Console.WriteLine($"     where it points: {above}");
+        check("the pointer itself is never what lies there", Desktop.WindowFromPoint(new() { X = cx, Y = cy }) == win.Hwnd && uia.At(cx, cy) is { IsField: true }, $"{Desktop.WindowFromPoint(new() { X = cx, Y = cy })}, wanted {win.Hwnd}: {above}");
         Do("press cmd+a");
         Do("type \"Hand: äöü தமிழ் 😀 a+b Two\"");
         check("typed text arrives whole", True(() => Uia.ValueOf(field) == "Hand: äöü தமிழ் 😀 a+b Two"), Uia.ValueOf(field));
