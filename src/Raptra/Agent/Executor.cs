@@ -567,7 +567,13 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
 
         var (pid, top) = KeyTarget();
         var front = InFront(pid);
-        GuardSecure(c, l, () => front ? uia.FocusIsSecure() : SecureIn(top));
+        GuardSecure(c, l, () =>
+        {
+            var (secret, why) = front ? (uia.FocusIsSecure(), "the field with the keyboard") : SecureIn(top);
+            // Only kinds and names of apps, never what stands in a field.
+            if (secret) Log.Write($"password check: {why}. Typing into {Processes.Name(pid)}, window {top}{(front ? ", in front" : $", in front is {(WindowList.Front() is { } f ? $"{Processes.Name(f.Pid)} {f.Hwnd}" : "nothing")}")}; clicked: {_clicked?.Role ?? "nothing readable"}, field: {_field?.Role ?? "none"}");
+            return secret;
+        });
         if ((front || Host.Mac) && NotForAnApp(l) is { } no) throw new LineException(no);
         if (front)
         {
@@ -598,13 +604,16 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
     }
     static bool InFront(uint pid) => WindowList.Front() is { } f && f.Pid == pid;
 
-    bool SecureIn(nint top)
+    (bool Secret, string Why) SecureIn(nint top)
     {
-        if (_field is { } f) return f.Password || Uia.IsPassword(f);
-        if (_clicked is { Password: true }) return true;
-        if (uia.Window(top) is not { } root) return true;
+        if (_field is { } f) return (f.Password || Uia.IsPassword(f), "the field that was clicked");
+        if (_clicked is { Password: true }) return (true, "what was clicked");
+        // An app that is busy for a moment is asked again. Without an answer it counts as a password.
+        var root = uia.Window(top);
+        for (var i = 0; root is null && i < 8 && Win32.IsWindow(top); i++) { Thread.Sleep(60); root = uia.Window(top); }
+        if (root is null) return (true, "its window could not be read");
         static bool Any(UiNode n) => n.Password ? n.Focused : n.Children.Any(Any);
-        return Any(root);
+        return (Any(root), "a password field in its window has the keyboard");
     }
 
     JsonObject BackgroundPointer(WireCommand c, Line l, List<InputEvent> events)
