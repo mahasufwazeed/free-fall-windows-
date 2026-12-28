@@ -9,7 +9,7 @@
 <p align="center"><b>Tell your PC what you want. Raptra finds the spot on the screen and does it for you.</b><br>On Windows, and from your Android phone. Free and open source.</p>
 
 <p align="center">
-  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/mahasufwazeed/free-fall-windows-?label=RELEASE&style=flat-square&labelColor=14181d&color=c8ff2e" alt="Latest release"></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/mahasufwazeed/raptra?label=RELEASE&style=flat-square&labelColor=14181d&color=c8ff2e" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/WINDOWS-10%20%7C%2011-c8ff2e?style=flat-square&labelColor=14181d" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/ANDROID-8%2B-c8ff2e?style=flat-square&labelColor=14181d" alt="Android 8 or newer">
   <a href="LICENSE"><img src="https://img.shields.io/badge/LICENSE-MIT-c8ff2e?style=flat-square&labelColor=14181d" alt="License: MIT"></a>
@@ -51,7 +51,7 @@
 <summary><b>You had "Freefall for Windows" from this page?</b></summary>
 <br>
 
-That was the name of this app until December 2026. Raptra moves in by itself: your settings, keys, memory, workflows and connected phones come along, and the old program is removed.
+That was the name of this app until December 2026. Run `RaptraSetup.exe` once: your settings, keys, memory, workflows and connected phones come along, and the old program is removed. The old program's own button for a new version does not find Raptra.
 
 On the phone, Raptra is a new app. Install it, connect it once with the code from Settings > Phone, and then remove the old one.
 </details>
