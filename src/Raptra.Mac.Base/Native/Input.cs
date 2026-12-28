@@ -47,10 +47,16 @@ public sealed class InputPoster
     ulong _flags;
     (MouseButton Button, double X, double Y, long At, int Count) _last;
 
+    /// When Raptra itself let go of such a key the last time.
+    long _letGo = long.MinValue / 2;
+
     void ModifierGuard()
     {
         var mine = Held.Keys.Select(k => Keys.TryVk(k, out var v) ? v : (ushort)0).ToHashSet();
-        if (Keys.ModifierVks.Any(v => !mine.Contains(v) && Desktop.GetAsyncKeyState(v) < 0))
+        bool Down() => Keys.ModifierVks.Any(v => !mine.Contains(v) && Desktop.GetAsyncKeyState(v) < 0);
+        // macOS takes keys in one after the other, so right behind a shortcut Raptra's own Command still counts as held.
+        while (Environment.TickCount64 - _letGo < 800 && !Cancelled() && Down()) Thread.Sleep(3);
+        if (Down())
             throw new LineException("release Shift, Control, Option and Command before Raptra types");
     }
 
@@ -131,7 +137,7 @@ public sealed class InputPoster
             foreach (var e in events)
             {
                 if (Cancelled()) throw new LineException("interrupted by the user");
-                if (e.Kind != EventKind.Unicode) { One(e, ref at, ref _flags, ref _buttons, ref _last, 0, 0); if (e.Kind != EventKind.Sleep) Held.Apply(e); continue; }
+                if (e.Kind != EventKind.Unicode) { One(e, ref at, ref _flags, ref _buttons, ref _last, 0, 0); if (e.Kind != EventKind.Sleep) Held.Apply(e); if (e.Kind == EventKind.KeyUp) _letGo = Environment.TickCount64; continue; }
                 var runes = e.Text.Replace("\r\n", "\n").EnumerateRunes().ToList();
                 for (var i = 0; i < runes.Count; i++)
                 {
@@ -164,7 +170,7 @@ public sealed class InputPoster
         foreach (var e in Held.ReleaseEvents(back))
             try { One(e, ref at, ref _flags, ref _buttons, ref _last, 0, 0); } catch (LineException) { }
         Held.Clear();
-        (_flags, _buttons) = (0, 0);
+        (_flags, _buttons, _letGo) = (0, 0, Environment.TickCount64);
         return names;
     }
 

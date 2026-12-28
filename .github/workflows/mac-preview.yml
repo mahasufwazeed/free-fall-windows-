@@ -5,16 +5,15 @@ on:
     branches: [next]
 permissions:
   contents: read
-concurrency:
-  group: mac-preview
-  cancel-in-progress: true
 jobs:
   mac:
     strategy:
       fail-fast: false
       matrix:
-        on: [macos-26, macos-15-intel] # an Apple chip and an Intel one
+        on: [macos-26, macos-15, macos-15-intel] # two with an Apple chip, one with Intel
     runs-on: ${{ matrix.on }}
+    concurrency: # a newer push waits for the machine and does not take it away from a test that runs
+      group: mac-${{ matrix.on }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -71,8 +70,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{ on: macos-26, ios: iOS-26 }, { on: macos-15-intel, ios: iOS-18 }]
+        include: [{ on: macos-26, ios: iOS-26 }, { on: macos-15, ios: iOS-26 }, { on: macos-15, ios: iOS-18 }]
     runs-on: ${{ matrix.on }}
+    concurrency:
+      group: iphone-${{ matrix.on }}-${{ matrix.ios }}
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
@@ -92,6 +93,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: seen-iphone-${{ matrix.on }}
+          name: seen-iphone-${{ matrix.on }}-${{ matrix.ios }}
           path: out/seen
           if-no-files-found: ignore

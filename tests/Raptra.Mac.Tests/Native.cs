@@ -108,17 +108,25 @@ static partial class Native
             void Do(string line) => hand.Drive(Planner.Plan(LineParser.Parse(line), map), (_, _) => true, _ => true);
             Do($"click {(int)(field.Rect.X + field.Rect.W / 2)} {(int)(field.Rect.Y + field.Rect.H / 2)}");
             var lost = new List<string>();
+            var early = 0; // rounds in which macOS still counted Command as held, although Raptra had let go of it
             for (var i = 0; i < 40; i++)
             {
                 var from = File.ReadAllLines(log).Length;
-                Do($"type \"old {i} \"");
-                Thread.Sleep(i % 4 * 25);
-                Do("press cmd+a");
-                Thread.Sleep(i % 3 * 20);
-                var held = Lib.Flags();
-                Do($"type \"New {i} வண\"");
+                var held = 0UL;
+                try
+                {
+                    Do($"type \"old {i} \"");
+                    Thread.Sleep(i % 4 * 25);
+                    Do("press cmd+a");
+                    Thread.Sleep(i % 3 * 20);
+                    held = Lib.Flags();
+                    if (held != 0) early++;
+                    Do($"type \"New {i} வண\"");
+                }
+                catch (LineException e) { lost.Add($"round {i}: refused: {e.Message} (held {held:x}, now {Lib.Flags():x})"); True(() => Lib.Flags() == 0, 1000); Do("press cmd+a"); Thread.Sleep(200); continue; }
                 if (!True(() => Uia.ValueOf(field) == $"New {i} வண", 1500)) lost.Add($"round {i}: “{Uia.ValueOf(field)}”, in front {(WindowList.Front() is { } f ? Processes.Name(f.Pid) : "nobody")}, held {held:x}, got\n" + string.Join("\n", File.ReadAllLines(log).Skip(from)));
             }
+            Console.WriteLine($"     Command still counted as held in {early} of 40 rounds");
             check("a shortcut and text behind it, 40 times", lost.Count == 0, $"{lost.Count} lost\n{string.Join("\n", lost.Take(3))}");
         }
         finally { p.Kill(); }
