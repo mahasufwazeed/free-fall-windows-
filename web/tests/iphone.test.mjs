@@ -9,7 +9,7 @@ import { serve } from './serve.mjs'
 
 const skip = !process.env.RAPTRA_TESTS ? 'RAPTRA_TESTS is not set' : process.platform !== 'darwin' ? 'no Mac' : false
 const wait = ms => new Promise(r => setTimeout(r, ms))
-const simctl = (...args) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', timeout: 720_000 })
+const simctl = (...args) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', timeout: 1_500_000 })
 const DRIVER = 'http://localhost:4790', ELEMENT = 'element-6066-11e4-a52e-4f735466cecf'
 let host, server, driver, session, phone, address, hash
 
@@ -66,7 +66,7 @@ before(async () => {
   // Safari's first start takes longer than its driver waits, so it is opened before, and asked more than once.
   try { simctl('openurl', phone.udid, address); await wait(20_000); shot('safari') } catch (e) { console.log(`opening Safari: ${e.message}`) }
   for (let i = 1; !session; i++) try { session = (await ask('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'safari', platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': phone.udid } } })).sessionId } catch (e) { console.log(`try ${i}: ${e.message}`); if (i === 6) throw e; await wait(5000) }
-}, { timeout: 900_000 })
+}, { timeout: 1_900_000 })
 after(async () => {
   host?.end(); server?.close()
   if (session) await ask('DELETE', `/session/${session}`).catch(() => { })

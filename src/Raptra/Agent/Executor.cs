@@ -472,9 +472,24 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         var keys = KeysGoTo(l, () => Soon(uia.Focused, 250));
         var hit = l is { Verb: Verb.Click, Button: MouseButton.Left, Count: 1 } ? Soon(() => uia.At(events[0].X, events[0].Y)) : null;
         var on = hit is null ? null : Soon(() => uia.Stateful(hit));
+        var was = Before(l, keys);
         Poster.Drive(events, (x, y) => Allowed(Win32.WindowFromPoint(new POINT { X = (int)Math.Floor(x), Y = (int)Math.Floor(y) })), Allowed);
-        return Went(Changed(Via("hid-events"), on), l, keys ?? hit);
+        return Arrived(Went(Changed(Via("hid-events"), on), l, keys ?? hit), l, keys, was);
     }
+
+    /// macOS now and then swallows what is typed right behind a shortcut. So the field is read before and after, and a model
+    /// hears it when nothing changed. It is not typed again by itself: some apps never show others what is in their fields.
+    static string? Before(Line l, UiNode? at) => Host.Mac && l.Verb == Verb.Type && at is { IsField: true, Password: false } ? Soon(() => Uia.ValueOf(at)) : null;
+    static JsonObject Arrived(JsonObject o, Line l, UiNode? at, string? was)
+    {
+        if (was is null || at is null) return o;
+        for (var i = 0; i < 6; i++) { if (!Untouched(was, Soon(() => Uia.ValueOf(at)), l.Text)) return o; Thread.Sleep(60); }
+        Log.Write("typing: the field shows the same text as before");
+        o["keys"] = $"{Say(at)} still shows the same text as before. Look whether yours is there. If not, click the field and type it again";
+        return o;
+    }
+    /// Text with Enter in it may be sent and gone already, so that says nothing.
+    public static bool Untouched(string was, string? now, string text) => now == was && text.Trim().Length > 0 && !text.AsSpan().ContainsAny("\n\r\t") && !now.Contains(text.Trim());
 
     /// What Windows can say within a moment, or null: a slow app must not hold up the work.
     static T? Soon<T>(Func<T?> read, int ms = 400) where T : class
@@ -559,8 +574,9 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
             if (PressesFocus(l)) GuardPress(c, uia.Focused);
             else if (TypesPress(l)) GuardPress(c, Button);
             var at = KeysGoTo(l, () => Soon(uia.Focused, 250));
+            var was = Before(l, at);
             Poster.Drive(events, (_, _) => false, h => h != 0 && WindowList.OwnerOf(h).Pid == pid);
-            return Went(Via("pid-events"), l, at);
+            return Arrived(Went(Via("pid-events"), l, at), l, at, was);
         }
         var to = KeysGoTo(l, () => _field ?? _clicked);
         if (l.Verb == Verb.Type && _field is { } f && !f.Password && f.Pid == pid && Uia.Append(f, l.Text)) return Went(Via("ax-value"), l, f);

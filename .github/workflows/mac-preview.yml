@@ -73,20 +73,20 @@ jobs:
       matrix:
         include: [{ on: macos-26, ios: iOS-26 }, { on: macos-15-intel, ios: iOS-18 }]
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
-      - name: Switch an iPhone on # takes minutes, so it does that beside the rest
-        run: |
-          id=$(xcrun simctl list devices available -j | jq -r '[.devices|to_entries[]|select(.key|contains("${{ matrix.ios }}"))|.value[]|select(.name|test("^iPhone 1[67]$"))][-1].udid')
-          echo "IPHONE_ID=$id" >> $GITHUB_ENV; nohup xcrun simctl boot $id > /dev/null 2>&1 &
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 11.0.x
-      - name: The other side
+      - name: The other side # first: an iPhone that starts leaves an Intel Mac no time for anything else
         run: |
           sh tools/mac.sh out/mac & dotnet build tests/Raptra.Mac.Tests -c Debug -o out/tests --nologo -v q; wait
           cp out/mac/libraptra.dylib out/tests/; mkdir -p out/seen
+      - name: Switch an iPhone on
+        run: |
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices|to_entries[]|select(.key|contains("${{ matrix.ios }}"))|.value[]|select(.name|test("^iPhone 1[67]$"))][-1].udid')
+          echo "IPHONE_ID=$id" >> $GITHUB_ENV; xcrun simctl boot $id
       - name: The iPhone
         run: sudo safaridriver --enable; SHOTS=$PWD/out/seen RAPTRA_TESTS=$PWD/out/tests/Raptra.Mac.Tests node --test --test-reporter=spec web/tests/iphone.test.mjs
       - uses: actions/upload-artifact@v4
