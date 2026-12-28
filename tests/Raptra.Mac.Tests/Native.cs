@@ -71,7 +71,7 @@ static partial class Native
         }
         else Console.WriteLine("     pictures left out: not allowed here");
 
-        if (may[Lib.Right.Accessibility] == 1) Hand(check, folder, may[Lib.Right.Screen] == 1);
+        if (may[Lib.Right.Accessibility] == 1) { Hand(check, folder, may[Lib.Right.Screen] == 1); Often(check, folder); }
         else Console.WriteLine("     windows and controls left out: not allowed here");
 
         // Sound
@@ -88,6 +88,39 @@ static partial class Native
         check("it speaks, and says when it is done", True(() => over, 45000), null);
         Console.WriteLine($"     said after {spoke.Elapsed.TotalSeconds:0.0} s");
         Console.WriteLine($"     settings: {SystemControl.Run(new Quick(Do.Battery), 0)} | {SystemControl.Run(new Quick(Do.Network), 0)}");
+    }
+
+    /// The real keyboard, many times: a shortcut, and text right behind it. None of it may get lost.
+    static void Often(Action<string, bool, object?> check, string folder)
+    {
+        var log = Path.Combine(folder, "keys.txt");
+        File.WriteAllText(log, "");
+        using var p = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Raptra-fixture"), [log, "keys"]) { UseShellExecute = false })!;
+        try
+        {
+            var win = Until(() => WindowList.All().FirstOrDefault(w => w.OnScreen && w.Pid == p.Id && w.Rect.W > 200), 20000);
+            if (win is null) { check("the test window opens", false, null); return; }
+            Desktop.Activate(win.Hwnd);
+            True(() => WindowList.Front()?.Hwnd == win.Hwnd);
+            var field = All(new Uia().Window(win.Hwnd)!).First(n => n.IsField);
+            var hand = new InputPoster();
+            var map = new Mapping(new RectD(0, 0, 2000, 2000), 2000, 2000);
+            void Do(string line) => hand.Drive(Planner.Plan(LineParser.Parse(line), map), (_, _) => true, _ => true);
+            Do($"click {(int)(field.Rect.X + field.Rect.W / 2)} {(int)(field.Rect.Y + field.Rect.H / 2)}");
+            var lost = new List<string>();
+            for (var i = 0; i < 40; i++)
+            {
+                var from = File.ReadAllLines(log).Length;
+                Do($"type \"old {i} \"");
+                Thread.Sleep(i % 4 * 25);
+                Do("press cmd+a");
+                Thread.Sleep(i % 3 * 20);
+                Do($"type \"New {i} வண\"");
+                if (!True(() => Uia.ValueOf(field) == $"New {i} வண", 1500)) lost.Add($"round {i}: “{Uia.ValueOf(field)}”, in front {WindowList.Front()?.Title}, got\n" + string.Join("\n", File.ReadAllLines(log).Skip(from)));
+            }
+            check("a shortcut and text behind it, 40 times", lost.Count == 0, $"{lost.Count} lost\n{string.Join("\n", lost.Take(3))}");
+        }
+        finally { p.Kill(); }
     }
 
     /// TextEdit, by its controls and by hand.

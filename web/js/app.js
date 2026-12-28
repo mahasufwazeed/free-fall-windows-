@@ -208,6 +208,10 @@ function iconsCame(o) {
 
 const mark = async code => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code)))].slice(0, 8).join('.')
 async function join(code) {
+  // Whatever goes wrong inside, a tap never ends in silence.
+  try { await linkTo(code) } catch (e) { cancelJoin(); ui.joinProblem = `This browser could not link it: ${e?.message || e}`; changed() }
+}
+async function linkTo(code) {
   const p = readCode(code)
   if (!p) { ui.joinProblem = 'That is not the code of a PC. On the PC open Raptra, Settings, Phone, and choose “Connect a phone”.'; changed(); return }
   cancelJoin()

@@ -23,12 +23,24 @@ const go = url => ask('POST', `/session/${session}/url`, { url })
 const run = (f, ...args) => ask('POST', `/session/${session}/execute/sync`, { script: `return (${f})(...arguments)`, args })
 const later = (f, ...args) => ask('POST', `/session/${session}/execute/async`, { script: `const done = arguments[arguments.length - 1]; (${f})(...[...arguments].slice(0, -1)).then(done, e => done('failed: ' + e))`, args })
 const text = () => run(() => [...document.querySelectorAll('.page')].at(-1)?.innerText ?? '')
-async function until(what, f, ms = 20_000) { for (const end = Date.now() + ms; ;) { const x = await f(); if (x) return x; if (Date.now() > end) throw new Error(`never: ${what}. On the screen:\n${await text()}\nThe PC:\n${host.all.slice(-8).join('\n')}`); await wait(150) } }
+const errors = () => run(() => (window.seen ?? []).join('\n'))
+async function until(what, f, ms = 20_000) { for (const end = Date.now() + ms; ;) { const x = await f(); if (x) return x; if (Date.now() > end) throw new Error(`never: ${what}. On the screen:\n${await text()}\nThe page:\n${await errors()}\nThe PC:\n${host.all.slice(-8).join('\n')}`); await wait(150) } }
 const sees = (what, ms) => until(`${what}`, async () => what.exec(await text()), ms)
 async function tap(name) {
   const b = await until(`a button “${name}”`, () => run(name => [...document.querySelectorAll('button')].filter(b => !b.closest('[inert]') && !b.disabled && (b.getAttribute('aria-label') === name || b.innerText.trim() === name)).at(-1) ?? null, name))
+  await run(() => {
+    if (!window.seen) {
+      window.seen = []; window.taps = 0
+      for (const k of ['pointerdown', 'click']) addEventListener(k, e => { seen.push(`${k} at ${Math.round(e.clientX)},${Math.round(e.clientY)} on ${e.target.closest?.('button')?.innerText?.trim() || e.target.nodeName}`); if (k === 'click') taps++ }, true)
+      addEventListener('error', e => seen.push(`error: ${e.message}`)); addEventListener('unhandledrejection', e => seen.push(`rejected: ${e.reason?.message ?? e.reason}`))
+    }
+    seen.length = taps = 0
+  })
   await ask('POST', `/session/${session}/element/${b[ELEMENT]}/click`, {})
-  await wait(120)
+  await wait(200)
+  // The driver's finger can miss on a new iOS. Then the page is pressed from inside, and the log says so.
+  const missed = await run(b => { if (taps) return null; const r = b.getBoundingClientRect(); return `“${b.innerText.trim()}” lies at ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}×${Math.round(r.height)} of ${innerWidth}×${innerHeight}, view ${Math.round(visualViewport.offsetTop)} ${Math.round(visualViewport.height)}; seen: ${seen.join(' | ') || 'nothing'}` }, b)
+  if (missed) { console.log(`the driver missed: ${missed}`); await run(b => b.click(), b); await wait(200) }
 }
 async function type(words) {
   const e = await run(() => [...document.querySelectorAll('textarea')].at(-1))

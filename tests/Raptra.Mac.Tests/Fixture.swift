@@ -26,6 +26,12 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        if CommandLine.arguments.count > 2 { // every key as it arrives, with the modifiers it brings
+            NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { e in
+                self.say("key \(e.keyCode) \(String(e.modifierFlags.rawValue, radix: 16)) \(e.type == .keyDown ? e.characters ?? "" : "-")")
+                return e
+            }
+        }
         say("ready")
     }
     @objc func pressed(_ b: NSButton) { say("click " + b.title.lowercased()) }
