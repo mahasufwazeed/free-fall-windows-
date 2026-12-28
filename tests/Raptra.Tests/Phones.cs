@@ -169,10 +169,9 @@ static class Phones
     /// `host [relays] [picture.jpg]`: a PC without a Raptra, to try the Android app with. It allows every phone and plays
     /// what a PC would say: a task with steps, a question before "delete", an answer. "Remove this phone" does that.
     /// A PC without a Raptra, for a phone anywhere in the world: FarTest.kt with the same word in RAPTRA_FAR. Over the real relays.
-    /// RAPTRA_ONLY=443: as if this PC's network let nothing else through.
     public static int Far(string word, double minutes)
     {
-        if (int.TryParse(Environment.GetEnvironmentVariable("RAPTRA_ONLY"), out var only)) Relay.Swallowed = (_, port) => port != only;
+        Narrow();
         var dev = new PhoneDevice { Id = "far", Name = "Far" };
         void Log(string s) => Console.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {s}");
         KeyVault.Save("phone-far", Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(word))));
@@ -190,9 +189,13 @@ static class Phones
         finally { KeyVault.Delete("phone-far"); }
     }
 
+    /// RAPTRA_ONLY=443: as if this PC's network let nothing else through.
+    static void Narrow() { if (int.TryParse(Environment.GetEnvironmentVariable("RAPTRA_ONLY"), out var only)) Relay.Swallowed = (_, port) => port != only; }
+
     public static int Host(string relays, string? picture)
     {
-        var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "1.0.0", ["live"] = true, ["mode"] = "Shadow", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
+        Narrow();
+        var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "1.0.0", ["live"] = true, ["hotspot"] = Environment.GetEnvironmentVariable("RAPTRA_HOTSPOT") is not null, ["mode"] = "Shadow", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
         var gate = new Lock();
         var askedAt = 0L;
         string Now() { lock (gate) { if (state["question"] is JsonObject q) q["left"] = Math.Max(0, 60 - (int)((Environment.TickCount64 - askedAt) / 1000)); return Said(state).ToJsonString(); } }

@@ -319,7 +319,7 @@ function joinPage() {
 function remote() {
   const s = ui.state, on = here(), q = s?.question, busy = on && s.busy, task = s?.task, done = task?.ended, pc = ui.pc.name, asks = s?.asks || ''
   const mood = order.on ? 'listening' : !on || q || asks || s.locked || s.ready === false ? 'waiting' : busy || ui.sending || order.waits ? 'working' : done ? (task.landed ? 'done' : 'trouble') : 'ready'
-  const line = ui.line === 'nonet' ? 'No connection. Is the phone online?' : ui.line === 'silent' ? (s?.hotspot ? 'The PC does not answer. It was online through a phone’s hotspot: when that phone leaves, it is offline.' : 'The PC does not answer. Is it on, awake and online?') : !on ? 'Finding it' : s.locked ? 'Linked. The PC is locked' : s.ready === false ? 'Linked. Raptra is starting there' : `Linked · ${stance(s.mode)}`
+  const line = ui.line === 'nonet' ? 'No connection. Is the phone online?' : ui.line === 'silent' ? (s?.hotspot ? 'No answer from the PC. It was on a phone’s hotspot, which may be gone.' : 'The PC does not answer. Is it on, awake and online?') : !on ? 'Finding it' : s.locked ? 'Linked. The PC is locked' : s.ready === false ? 'Linked. Raptra is starting there' : `Linked · ${stance(s.mode)}`
   const send = () => { const t = ui.text; if (!t.trim()) return; sent(); ask(t) }
   const answered = s?.answer && !asks, trouble = s?.trouble && s.trouble !== task?.problem && s.trouble
   return h('div.page.remote', { key: 'remote' },
