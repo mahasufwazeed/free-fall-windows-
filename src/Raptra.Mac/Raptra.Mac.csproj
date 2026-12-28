@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Raptra for macOS, a preview. What Raptra thinks is the same code as on Windows (Core and Agent); only the hands, the
+       eyes and the windows are made for the Mac. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);MAC</DefineConstants>
+    <AssemblyName>Raptra</AssemblyName>
+    <RootNamespace>Raptra</RootNamespace>
+    <Version>1.1.0</Version>
+    <Product>Raptra</Product>
+    <Copyright>Raptra contributors, parts by the Freefall contributors. MIT License.</Copyright>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <DebugType>embedded</DebugType>
+    <PathMap>$(MSBuildProjectDirectory)=Raptra</PathMap>
+    <NoWarn>$(NoWarn);CA1416;SYSLIB1054</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Raptra\Core\**\*.cs" LinkBase="Core" Exclude="..\Raptra\Core\Heritage.cs" />
+    <Compile Include="..\Raptra\Agent\**\*.cs" LinkBase="Agent" />
+    <Compile Include="..\Raptra\Native\Controls.cs;..\Raptra\Native\Places.cs;..\Raptra\Native\PhoneHost.cs;..\Raptra\Native\Relay.cs;..\Raptra\Native\VoiceLine.cs;..\Raptra\Native\LiveView.cs" LinkBase="Native" />
+    <EmbeddedResource Include="..\..\phone\app\src\main\assets\tongues.txt" LogicalName="tongues.txt" />
+  </ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="Raptra.Mac.Tests" /></ItemGroup>
+</Project>

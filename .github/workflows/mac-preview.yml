@@ -1,0 +1,35 @@
+# Builds and tries the Mac preview on one of GitHub's Macs. It publishes nothing.
+name: Mac preview
+on:
+  push:
+    branches: [next]
+permissions:
+  contents: read
+concurrency:
+  group: mac-preview
+  cancel-in-progress: true
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - name: The native library
+        run: sw_vers; swiftc --version; sh tools/mac.sh out/mac
+      - name: The tests
+        run: |
+          dotnet build tests/Raptra.Mac.Tests -c Debug -o out/tests --nologo -v q
+          cp out/mac/libraptra.dylib out/tests/
+      - name: Hands and eyes
+        run: perl -e 'alarm 240; exec @ARGV' out/tests/Raptra.Mac.Tests native out/seen
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seen
+          path: |
+            out/seen
+            out/mac/*.txt
+          if-no-files-found: ignore
