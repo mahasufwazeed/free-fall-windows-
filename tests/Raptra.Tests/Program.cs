@@ -89,6 +89,10 @@ Check("return is Enter", Keys.TryVk("return", out vk) && vk == 0x0D, vk);
 Check("delete is Delete and backspace is Backspace", Keys.TryVk("delete", out vk) && vk == 0x2E && Keys.TryVk("backspace", out vk) && vk == 0x08);
 Check("other scripts' digits and spaces", LineParser.Parse("click\u3000\uff11\uff10\u3000\uff12") is { X: 10, Y: 2 });
 Check("never locks or signs out", Keys.IsSessionChord(["win", "l"]) && Keys.IsSessionChord(["ctrl", "alt", "delete"]) && Keys.IsSessionChord(["command", "l"]) && Keys.IsSessionChord(["rightctrl", "alt", "del"]) && !Keys.IsSessionChord(["ctrl", "l"]));
+Host.Mac = true;
+Check("nor on a Mac", Keys.IsSessionChord(["ctrl", "cmd", "q"]) && Keys.IsSessionChord(["cmd", "shift", "q"]) && Keys.IsSessionChord(["option", "shift", "command", "q"]) && !Keys.IsSessionChord(["cmd", "q"]) && !Keys.IsSessionChord(["cmd", "c"]) && !Keys.IsSessionChord(["ctrl", "q"]));
+Check("a Mac looks for its own file", Updates.Program.StartsWith("Raptra-Mac-") && Updates.Program.EndsWith(".zip"), Updates.Program);
+Host.Mac = false;
 #if !MAC
 Check("shortcut text", Raptra.UI.Tray.Parse("Ctrl+Shift+Space") is { Mods: 6, Vk: 0x20 }, Raptra.UI.Tray.Parse("Ctrl+Shift+Space"));
 #endif

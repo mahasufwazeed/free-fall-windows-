@@ -58,3 +58,24 @@ jobs:
             out/seen
             out/mac/*.txt
           if-no-files-found: ignore
+  iphone: # The web app in Safari on a simulated iPhone, linked to the PC's own code
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - name: The other side
+        run: |
+          (xcrun simctl list devices available | grep "iPhone\|iOS"; xcodebuild -version) 2>&1 | head -30
+          sh tools/mac.sh out/mac & dotnet build tests/Raptra.Mac.Tests -c Debug -o out/tests --nologo -v q; wait
+          cp out/mac/libraptra.dylib out/tests/; mkdir -p out/seen
+      - name: The iPhone
+        run: SHOTS=$PWD/out/seen RAPTRA_TESTS=$PWD/out/tests/Raptra.Mac.Tests node --test --test-reporter=spec web/tests/iphone.test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seen-iphone
+          path: out/seen
+          if-no-files-found: ignore

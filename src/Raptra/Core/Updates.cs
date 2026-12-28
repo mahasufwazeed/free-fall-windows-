@@ -11,9 +11,11 @@ namespace Raptra.Core;
 /// newest version is and what the file must look like; a file that is anything else is not started.
 public sealed class Updates
 {
-    public const string Project = "https://github.com/mahasufwazeed/free-fall-windows-", Latest = "https://api.github.com/repos/mahasufwazeed/free-fall-windows-/releases/latest", Program = "RaptraSetup.exe";
-    /// The project's address is from before Raptra had its name. Should it move here, GitHub sends on whoever asks at the old one.
-    const string Next = "https://github.com/mahasufwazeed/raptra";
+    public const string Project = "https://github.com/mahasufwazeed/raptra", Latest = "https://api.github.com/repos/mahasufwazeed/raptra/releases/latest";
+    /// The address from before Raptra had its name. GitHub sends on whoever asks there, and may still answer with it.
+    const string Before = "https://github.com/mahasufwazeed/free-fall-windows-";
+    /// The file for this computer.
+    public static string Program => !Host.Mac ? "RaptraSetup.exe" : System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "Raptra-Mac-Apple.zip" : "Raptra-Mac-Intel.zip";
 
     /// `Sha` is empty when GitHub does not say it. Then it can only be downloaded by hand.
     public sealed record Release(string Version, string Page, string File, long Size, string Sha);
@@ -36,7 +38,7 @@ public sealed class Updates
     /// The arguments are for tests.
     public Updates(string? mine = null, string? from = null, string? files = null)
     {
-        (_mine, _from, _files) = (mine ?? Log.AppVersion, from ?? Latest, files is not null ? [files] : from is null ? [$"{Project}/releases/download/", $"{Next}/releases/download/"] : [from]);
+        (_mine, _from, _files) = (mine ?? Log.AppVersion, from ?? Latest, files is not null ? [files] : from is null ? [$"{Project}/releases/download/", $"{Before}/releases/download/"] : [from]);
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("Raptra"); // GitHub wants a name. It gets nothing else.
         _http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json, application/octet-stream;q=0.9, */*;q=0.1");
     }

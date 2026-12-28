@@ -187,9 +187,9 @@ public sealed partial record Quick(Do What, string Text = "", int N = 0)
         return o;
     }
     static bool Web(string s) => s.StartsWith("http", StringComparison.Ordinal);
-    public static bool IsBrowser(string app) => app.ToLowerInvariant().Trim() is var a && (a is "chrome" or "msedge" or "edge" or "firefox" or "brave" or "opera" or "vivaldi" or "arc" or "chromium" or "zen" || a.Contains("chrome") || a.Contains("firefox") || a.Contains("microsoft edge") || a.StartsWith("brave") || a.StartsWith("opera"));
+    public static bool IsBrowser(string app) => app.ToLowerInvariant().Trim() is var a && (a is "chrome" or "msedge" or "edge" or "firefox" or "brave" or "opera" or "vivaldi" or "arc" or "chromium" or "zen" or "safari" || a.Contains("chrome") || a.Contains("firefox") || a.Contains("microsoft edge") || a.StartsWith("brave") || a.StartsWith("opera"));
     /// Windows with tabs that take the usual shortcuts.
-    public static bool HasTabs(string exe) => IsBrowser(exe) || exe.ToLowerInvariant() is "explorer" or "windowsterminal" or "notepad";
+    public static bool HasTabs(string exe) => IsBrowser(exe) || exe.ToLowerInvariant() is "explorer" or "windowsterminal" or "notepad" or "finder" or "terminal" or "iterm2";
 
     static Quick? One(string raw, Around at)
     {
