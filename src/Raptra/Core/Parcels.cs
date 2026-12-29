@@ -237,7 +237,7 @@ public static class FileNames
     /// Where the user's downloads are, also when they moved that folder to another disk.
     public static string Downloads()
     {
-        if (!Host.Mac && SHGetKnownFolderPath(new("374DE290-123F-4565-9164-39C4925E467B"), 0, 0, out var p) == 0)
+        if (OperatingSystem.IsWindows() && SHGetKnownFolderPath(new("374DE290-123F-4565-9164-39C4925E467B"), 0, 0, out var p) == 0)
             try { if (System.Runtime.InteropServices.Marshal.PtrToStringUni(p) is { Length: > 0 } s) return s; } finally { System.Runtime.InteropServices.Marshal.FreeCoTaskMem(p); }
         return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
     }

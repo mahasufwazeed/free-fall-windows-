@@ -2101,7 +2101,7 @@ static class EndToEnd
                     StopApp();
                     StartApp(with, fresh: false);
                     lock (ph.Got) ph.Got.RemoveAll(o => o.Text("t") == "state"); // that one was from before
-                    Check("after a restart it keeps watch on", ph.Join(10) && Until(() => Watched() is [var one] && one.StartsWith("the export is done, then: click save|"), 15), string.Join(" / ", Watched()) + LogTail());
+                    Check("after a restart it keeps watch on", Until(() => { ph.Again(); return ph.Session is not null; }, 15) && Until(() => Watched() is [var one] && one.StartsWith("the export is done, then: click save|"), 15), string.Join(" / ", Watched()) + LogTail());
                     Front(fx.Window);
                     Check("it has happened: what was to follow is done", Until(() => { Bells(); return fx.Saw("click save"); }, 60), string.Join(" / ", fx.New) + $" {_model.Requests.Count} requests" + LogTail());
                     Check("the model was sure of it twice", _model.Requests.Count >= 2, _model.Requests.Count);
