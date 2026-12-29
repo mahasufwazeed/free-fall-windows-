@@ -2,7 +2,7 @@ namespace Raptra.Core;
 
 /// What waits to go out over one relay. The free relay of EMQX takes ten messages a second from one client and throws the
 /// rest away without a word, so a voice in small pieces arrived with holes. Here nothing goes out faster than the relay
-/// takes it: sound first, and of what only says how things are now, such as the state of the PC, only the newest.
+/// takes it: sound first, the pieces of a file last, and of what only says how things are now, such as the state of the PC, only the newest.
 /// The same as Outbox.kt on the phone.
 public sealed class Outbox(int perSecond)
 {
@@ -14,15 +14,15 @@ public sealed class Outbox(int perSecond)
 
     const int Most = 64, Old = 15_000;
     sealed record Item(byte[] Packet, long At, string? Key);
-    readonly List<Item> _first = [], _rest = [];
+    readonly List<Item> _first = [], _rest = [], _last = [];
     readonly Queue<long> _went = [];
 
-    public int Count => _first.Count + _rest.Count;
+    public int Count => _first.Count + _rest.Count + _last.Count;
 
-    /// `key`: takes the place of what still waits under the same name.
-    public void Add(byte[] packet, long now, bool first = false, string? key = null)
+    /// `key`: takes the place of what still waits under the same name. `last`: everything else goes before it.
+    public void Add(byte[] packet, long now, bool first = false, string? key = null, bool last = false)
     {
-        var to = first ? _first : _rest;
+        var to = first ? _first : last ? _last : _rest;
         var item = new Item(packet, now, key);
         if (key is not null && to.FindIndex(x => x.Key == key) is >= 0 and var i) { to[i] = item; return; }
         to.Add(item);
@@ -34,16 +34,17 @@ public sealed class Outbox(int perSecond)
     {
         _first.RemoveAll(x => now - x.At > Old);
         _rest.RemoveAll(x => now - x.At > Old);
+        _last.RemoveAll(x => now - x.At > Old);
         if (Count == 0) return (null, -1);
         while (_went.Count > 0 && now - _went.Peek() >= 1000) _went.Dequeue();
         // The last place is for sound, so that a piece of it never has to wait for the others.
-        var from = _first.Count > 0 ? _first : _rest;
-        if (_went.Count >= (from == _first ? perSecond : Math.Max(1, perSecond - 1))) return (null, (int)Math.Max(1, 1000 - (now - _went.Peek())));
+        var from = _first.Count > 0 ? _first : _rest.Count > 0 ? _rest : _last;
+        if (_went.Count >= Math.Max(1, perSecond - (from == _first ? 0 : from == _rest ? 1 : 2))) return (null, (int)Math.Max(1, 1000 - (now - _went.Peek())));
         var next = from[0];
         from.RemoveAt(0);
         _went.Enqueue(now);
         return (next.Packet, 0);
     }
 
-    public void Clear() { _first.Clear(); _rest.Clear(); }
+    public void Clear() { _first.Clear(); _rest.Clear(); _last.Clear(); }
 }

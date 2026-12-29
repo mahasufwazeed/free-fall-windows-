@@ -75,6 +75,8 @@ export async function welcomed(secret, hello, p) {
   } catch { return null }
 }
 
+/** Two relays deliver out of order, and a piece of a file lets hundreds of pieces of sound go first. */
+const WINDOW = 1024
 /** One conversation. Each packet has a number that is used once: a copy that somebody sends again does not open. */
 export class Session {
   #next = 0
@@ -94,10 +96,10 @@ export class Session {
     if (!plain || this.#known(n)) return null // the other relay brought it meanwhile
     this.#highest = Math.max(this.#highest, n)
     this.#seen.add(n)
-    if (this.#seen.size > 200) for (const x of this.#seen) if (x <= this.#highest - 64) this.#seen.delete(x)
+    if (this.#seen.size > 2 * WINDOW) for (const x of this.#seen) if (x <= this.#highest - WINDOW) this.#seen.delete(x)
     return plain
   }
-  #known(n) { return !(n > 0) || n <= this.#highest - 64 || this.#seen.has(n) }
+  #known(n) { return !(n > 0) || n <= this.#highest - WINDOW || this.#seen.has(n) }
 
   /** The PC shows the same four digits. */
   async digits() { const h = await sha(cat(utf8('freefall digits'), this.id)); return String(new DataView(h.buffer).getUint32(0) % 10000).padStart(4, '0') }
@@ -142,31 +144,34 @@ export function relays(list) {
 
 /**
  * What waits to go out over one relay. The free one of EMQX takes ten messages a second and throws the rest away without a
- * word, so nothing goes out faster than that: sound first, and of what only says how things are now, the newest.
+ * word, so nothing goes out faster than that: sound first, the pieces of a file last, and of what only says how things are
+ * now, the newest.
  */
 export class Outbox {
   #first = []
   #rest = []
+  #last = []
   #went = []
   constructor(perSecond) { this.perSecond = perSecond }
   static takes = host => host.toLowerCase().endsWith('emqx.io') ? 8 : 60
-  add(packet, now, first = false, key = null) {
-    const to = first ? this.#first : this.#rest, old = key === null ? -1 : to.findIndex(x => x.key === key)
+  add(packet, now, first = false, key = null, last = false) {
+    const to = first ? this.#first : last ? this.#last : this.#rest, old = key === null ? -1 : to.findIndex(x => x.key === key)
     if (old >= 0) { to[old] = { packet, at: now, key }; return }
     to.push({ packet, at: now, key })
     if (to.length > 64) to.shift()
   }
-  /** The next one, or how long to wait until there can be one. -1: nothing waits. */
-  next(now) {
-    for (const l of [this.#first, this.#rest]) while (l.length && now - l[0].at > 15_000) l.shift()
-    if (!this.#first.length && !this.#rest.length) return { wait: -1 }
+  /** The next one, or how long to wait until there can be one. -1: nothing waits. `full`: the line still has enough to do, so a file waits. */
+  next(now, full = false) {
+    for (const l of [this.#first, this.#rest, this.#last]) while (l.length && now - l[0].at > 15_000) l.shift()
+    if (!this.#first.length && !this.#rest.length && !this.#last.length) return { wait: -1 }
     while (this.#went.length && now - this.#went[0] >= 1000) this.#went.shift()
-    const from = this.#first.length ? this.#first : this.#rest
-    if (this.#went.length >= (from === this.#first ? this.perSecond : Math.max(1, this.perSecond - 1))) return { wait: Math.max(1, 1000 - (now - this.#went[0])) }
+    const from = this.#first.length ? this.#first : this.#rest.length ? this.#rest : this.#last
+    if (from === this.#last && full) return { wait: 40 }
+    if (this.#went.length >= Math.max(1, this.perSecond - (from === this.#first ? 0 : from === this.#rest ? 1 : 2))) return { wait: Math.max(1, 1000 - (now - this.#went[0])) }
     this.#went.push(now)
     return { packet: from.shift().packet, wait: 0 }
   }
-  clear() { this.#first = []; this.#rest = [] }
+  clear() { this.#first = []; this.#rest = []; this.#last = [] }
 }
 
 const word = s => { const b = typeof s === 'string' ? utf8(s) : s; return cat([b.length >> 8, b.length & 255], b) }
@@ -252,11 +257,16 @@ export class Relay {
     clearTimeout(this.wait)
     this.wait = setTimeout(() => this.#open(), Math.min(30, 2 ** Math.min(this.#tries++, 5)) * 1000 * (0.5 + Math.random() / 2))
   }
-  send(topic, body, first = false, key = null) { if (this.up) { this.out.add(packet(0x30, cat(word(topic), body)), Date.now(), first, key); if (!this.soon) this.#pump() } }
+  send(topic, body, first = false, key = null, last = false) {
+    if (!this.up) return
+    this.out.add(packet(0x30, cat(word(topic), body)), Date.now(), first, key, last)
+    // A file may be waiting for the line. Whatever else there is does not.
+    if (!this.soon || !last) { clearTimeout(this.soon); this.#pump() }
+  }
   #pump() {
     this.soon = null
     while (this.up) {
-      const { packet: p, wait } = this.out.next(Date.now())
+      const { packet: p, wait } = this.out.next(Date.now(), this.ws.bufferedAmount > 100_000)
       if (!p) { if (wait > 0) this.soon = setTimeout(() => this.#pump(), wait); return }
       this.ws.send(p)
     }
@@ -272,7 +282,7 @@ const GONE = 20_000
 
 /**
  * Says hello, keeps in touch, sends again what did not arrive, and never does anything twice. `told` hears of it:
- * line('nonet'|'looking'|'silent'|'here'), said(object), film(bytes), picture(jpeg), sound(bytes), digits(four), lost(what), arrived(id).
+ * line('nonet'|'looking'|'silent'|'here'), said(object), film(bytes), picture(jpeg), sound(bytes), piece(bytes), digits(four), lost(what), arrived(id).
  */
 export class Link {
   #hellos = []
@@ -316,6 +326,14 @@ export class Link {
   seen(n, missing) { if (this.#session) this.#post({ t: 'seen', n, ...(missing ? { whole: true } : {}) }, missing ? null : 'seen') }
   /** What the microphone hears. Over two relays: the PC takes each piece once. */
   sound(bytes) { if (this.#session) this.#out(bytes, true) }
+  /** Something that needs no answer, such as what has come of a file. `key`: only the newest of this name goes out. */
+  post(o, key = null) { if (this.#session) this.#post(o, key) }
+  /** A piece of a file: over one relay, the quicker one, and behind everything else. `other`: another one, because that one swallows them. */
+  piece(bytes, other = 0) {
+    if (!this.#session) return
+    const packed = this.#session.pack(bytes)
+    this.#sending = this.#sending.then(async () => { const p = await packed, ways = this.relays.filter(r => r.up).sort((a, b) => b.brought - a.brought); ways[other % ways.length]?.send(this.to, p, false, null, true) }).catch(() => { })
+  }
   again() { this.#moved = Date.now(); for (const r of this.relays) r.again() }
   async end() {
     if (this.#over) return
@@ -396,6 +414,7 @@ export class Link {
     if (kind === 1) this.told.picture?.(plain.subarray(1))
     else if (kind === 2) this.told.film?.(plain)
     else if (kind === 3) this.told.sound?.(plain)
+    else if (kind === 4) this.told.piece?.(plain)
     else if (kind === 0) {
       let o
       try { o = JSON.parse(read.decode(plain.subarray(1))) } catch { return }

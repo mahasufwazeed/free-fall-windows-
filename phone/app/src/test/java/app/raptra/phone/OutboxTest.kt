@@ -23,6 +23,17 @@ class OutboxTest {
         assertTrue(went.any { it.second == 3 && it.first < 4500 })
     }
 
+    @Test fun aFileNeverHoldsUpAnythingElse() {
+        val box = Outbox(8)
+        repeat(4) { box.add(byteArrayOf(4), 0, late = true) }
+        box.add(byteArrayOf(0), 0)
+        box.add(byteArrayOf(3), 0, true)
+        assertEquals(listOf(3, 0, 4), List(3) { box.next(0).first!![0].toInt() })
+        // The last two places a second stay free of it.
+        assertEquals(3, generateSequence { box.next(0).first }.count())
+        assertEquals(-1L, box.next(0).second)
+    }
+
     @Test fun onlyTheNewestState() {
         val few = Outbox(1)
         few.add(byteArrayOf(1), 0)

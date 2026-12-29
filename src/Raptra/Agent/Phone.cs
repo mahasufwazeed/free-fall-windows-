@@ -28,6 +28,8 @@ public sealed partial class AppState
         p.Wants += (d, said) => { var m = said.Clone(); On(() => FromPhone(d, m)); };
         p.Seen += (d, n, whole) => { if (_views.TryGetValue(d.Id, out var v)) v.Seen(n, whole); };
         p.Heard += PhoneSound;
+        p.Filed += (d, said) => { if (S.PhoneOn) Files.Said(d, said); };
+        p.Piece += (d, piece) => Files.Got(d, piece);
         var asked = false;
         p.Changed += () => On(() =>
         {
@@ -85,6 +87,9 @@ public sealed partial class AppState
     {
         Phones.Remove(d);
         S.Phones.RemoveAll(x => x.Id == d.Id);
+        _bells?.Forget(d.Id);
+        _places.Remove(d.Id);
+        KeyVault.Delete($"push-{d.Id}");
         S.Save();
         Log.Write("phone: removed");
         UsePhones();
@@ -96,11 +101,12 @@ public sealed partial class AppState
         switch (m.Text("t"))
         {
             case "do":
+                if (FilesOf(m) is { Count: > 0 } ids) { OrderWithFiles(d, m.Text("text"), m.TryGetProperty("spoken", out var sp) && sp.ValueKind == JsonValueKind.True, Heard(m, m.Text("text")), ids); break; }
                 if (!OrderFromPhone(d, m.Text("text"), m.TryGetProperty("spoken", out var s) && s.ValueKind == JsonValueKind.True, Heard(m, m.Text("text")))) return;
                 break;
             case "voice": VoiceFromPhone(d, m); break;
             case "answer" when Confirming is { } c && c.Id == m.Text("q"): AnswerConfirm(m.TryGetProperty("yes", out var y) && y.ValueKind == JsonValueKind.True, "you, on the phone"); break;
-            case "stop": StopAll("you stopped it on the phone"); break;
+            case "stop": _waits = null; StopAll("you stopped it on the phone"); break;
             case "clear": if (!IsBusy) DismissAnswer(); _phoneNote = null; break;
             case "screen": _ = ShowPhone(d); break;
             case "live": View(d, m); return;
@@ -115,6 +121,10 @@ public sealed partial class AppState
                 if (_views.TryGetValue(d.Id, out var looks)) looks.Awake();
                 OpenFromPhone(d, m.Text("app"));
                 return;
+            case "bellgot": _bells?.Got(d, m.Text("id")); return;
+            case "unwatch": Unwatch(m.Text("id")); break;
+            case "push": PushFromPhone(d, m); break;
+            case "away": if (m.TryGetProperty("on", out var gone) && gone.ValueKind == JsonValueKind.True) _asleep.Add(d.Id); else _asleep.Remove(d.Id); return;
             case "leave": RemovePhone(d); return;
         }
         TellPhones(true);
@@ -130,7 +140,7 @@ public sealed partial class AppState
         if (_views.TryGetValue(d.Id, out var view)) view.Awake();
         if (_locked && !OnlyThePc(text)) { _phoneNote = "The PC is locked. Unlock it first: nobody can click on a locked screen, not even Raptra."; _tongue = lang ?? Tongue.Of(text, _tongue); return true; }
         if (Mode == Mode.Guide) { _phoneNote = "Raptra is a Coach on the PC: it only shows, and never clicks. Switch to Strike or Shadow there."; }
-        _phoneSpeaks = true;
+        (_phoneSpeaks, _orderFrom) = (true, d);
         _phoneTongue = lang;
         try { Submit(text, spoken); }
         finally { _phoneSpeaks = false; _phoneTongue = null; }
@@ -204,7 +214,7 @@ public sealed partial class AppState
     static JsonArray Rows(IEnumerable<StepView> steps) => new([.. steps.Select(s => (JsonNode)new JsonObject { ["text"] = Cut(s.Text, 200), ["state"] = s.State, ["time"] = Cut(s.Time, 80) })]);
 
     /// Called with every tick: the phones hear of a change within a fifth of a second.
-    void TellPhones(bool now = false)
+    internal void TellPhones(bool now = false)
     {
         if (_phones is not { } p) return;
         if (Environment.TickCount64 - _phoneLook > 1000)
@@ -223,8 +233,13 @@ public sealed partial class AppState
             // The language to speak in, and whether the line says more than the name of a state.
             ["lang"] = _tongue, ["news"] = Pill is not null, ["talk"] = LiveForPhone(), ["lock"] = LocksForPhone(),
             // What this version can do for the phone: a list of its apps, and text for the Live model. Another brain than Raptra's own cannot read text.
-            ["apps"] = true, ["writes"] = Missions, ["hears"] = true,
+            ["apps"] = true, ["writes"] = Missions, ["hears"] = true, ["files"] = FilesMost(),
         };
+        // What it keeps watch for, and how a closed page can be woken.
+        o["watch"] = new JsonArray([.. Vigils.All.Select(v => (JsonNode)new JsonObject { ["id"] = v.Id, ["what"] = Cut(v.Line, 300), ["seen"] = Cut(v.Seen, 200), ["until"] = new DateTimeOffset(v.Until).ToUnixTimeMilliseconds() })]);
+        if (Alarms.All.Count > 0) o["due"] = new DateTimeOffset(Alarms.All[0].At).ToUnixTimeMilliseconds();
+        if (S.Phones.Count > 0) o["push"] = WebPush.Public(PushKey);
+        if (_waits is { } waits) o["waits"] = waits.Ids.Count(f => !Files.All(waits.From, [f]));
         if (Task is { } t)
         {
             o["task"] = new JsonObject { ["id"] = t.Id, ["title"] = Cut(t.Title, 600), ["ended"] = t.Ended is not null, ["landed"] = t.Landed, ["problem"] = t.Problem, ["end"] = _end };
@@ -239,6 +254,7 @@ public sealed partial class AppState
         var key = o.ToJsonString();
         if (key == _phoneKey && !now) return;
         _phoneKey = key;
+        PushNews();
         // What runs on by itself is no news: the phone counts on from here.
         if (Task is { } r) o["task"]!["seconds"] = Math.Round(r.Seconds, 1);
         if (Confirming is not null) o["question"]!["left"] = _confirmFor == Confirming.At ? ConfirmLeft : (int)Confirming.Seconds; // the clock starts with the next tick
@@ -250,7 +266,7 @@ public sealed partial class AppState
     /// A PC that sleeps hears nothing. Runs on the UI thread: Windows ties the wish to the thread that has it.
     void KeepAwake()
     {
-        var on = S.PhoneOn && S.Phones.Count > 0 && (S.PhoneAwake || _call is not null || _locks.Any);
+        var on = S.PhoneOn && S.Phones.Count > 0 && (S.PhoneAwake || _call is not null || _locks.Any) || Vigils.All.Count > 0;
         if (on == _awake) return;
         _awake = on;
         Moments.Awake(on);

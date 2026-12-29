@@ -93,19 +93,22 @@ export class Live {
     this.#opening = false
   }
   /** Written instead of said, in the same conversation. If there is none yet, it begins now. */
-  write(text) {
+  write(text, files = []) {
     if (!this.on) this.start(true)
-    Object.assign(this, { you: text, it: '', note: null })
+    Object.assign(this, { you: text || (files.length > 1 ? `${files.length} files` : 'A file'), it: '', note: null })
     this.#newsAt = Date.now()
-    this.#written.push(text)
+    this.#written.push({ text, ...(files.length ? { files } : {}) })
     this.#post()
     this.changed()
   }
-  #post() { while (this.on && this.live && this.#written.length) this.to.ask('say', { text: this.#written.shift(), round: this.#round }) }
+  #post() { while (this.on && this.live && this.#written.length) this.to.ask('say', { ...this.#written.shift(), round: this.#round }) }
   lost() { if (this.on) { this.note = `That did not reach ${this.app().pc}. Please send it again.`; this.changed() } }
 
   end(why = null, tell = true) {
     if (!this.on) return
+    // What was written has not gone out: its files stay with the user.
+    if (this.#written.some(w => w.files)) this.to.unsent()
+    this.#written = []
     if (tell) this.to.talk(false, this.#round)
     clearTimeout(this.#clock)
     this.#mic?.()

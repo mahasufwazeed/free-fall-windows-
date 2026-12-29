@@ -110,16 +110,20 @@ internal fun Live(app: App, close: () -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     val writes = !agent || s?.on("writes") == true
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    var adding by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(app.draft) { app.draft?.let { text = it; app.draft = null } }
     fun send() {
         val t = text.trim()
-        if (t.isEmpty() || !here) return
+        val along = app.luggage.picked.isNotEmpty() && question == null
+        if (t.isEmpty() && !along || !here || along && app.luggage.stuck()) return
         text = ""
+        adding = false
         // What happens now is on the screen of the PC, and that needs the room.
         focus.clearFocus()
         keyboard?.hide()
         app.problem = null
         refused = false
-        if (agent && question != null) app.reply(question.text("id"), t) else if (agent) { begun = true; a.write(t) } else talk.write(t)
+        if (agent && question != null) app.reply(question.text("id"), t) else if (agent && along) { begun = true; app.luggage.give(t) { a.write(t, it) } } else if (agent) { begun = true; a.write(t) } else talk.write(t)
     }
 
     var locks by rememberSaveable { mutableStateOf(false) }
@@ -197,8 +201,10 @@ internal fun Live(app: App, close: () -> Unit) {
                 }, align = TextAlign.Center)
                 Spacer(Modifier.height(10.dp))
             }
+            if (writes) { TravellingSmall(app); Packed(app, adding) { adding = false } }
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.Bottom) {
-                if (writes) TextBar(text, { text = it }, if (question != null || (!agent && asks(s))) "Your answer" else "Type an order", Modifier.weight(1f), 3) { send() } else Spacer(Modifier.weight(1f))
+                if (writes) Plus(app, adding) { adding = it }
+                if (writes) TextBar(text, { text = it }, if (question != null || (!agent && asks(s))) "Your answer" else if (app.luggage.picked.isNotEmpty()) (if (app.luggage.picked.size > 1) "What to do with them?" else "What to do with it?") else "Type an order", Modifier.weight(1f), 3, app.luggage.picked.isNotEmpty() && question == null) { send() } else Spacer(Modifier.weight(1f))
                 if (typing && writes) return@Row
                 if (busy) Key(R.drawable.stop, "Stop", { app.stop() }, size = 56.dp, plate = c.bad, tint = if (c.dark) Color.Black else Color.White, sign = 26.dp)
                 Key(if (loud) R.drawable.sound else if (agent && (a.muted || a.on && a.silent)) R.drawable.mic_off else R.drawable.mic, if (loud) "Interrupt" else if (!listens) "Talk" else if (agent) "Close the microphone" else "Pause the conversation",

@@ -1,9 +1,11 @@
 // Raptra on an iPhone: what the screen shows, and what a tap does. The same pages as on Android.
+import { Bells, Push, vigils } from './bells.js'
 import { h, show } from './dom.js'
 import { diamond, hunt, monitor, raptor, sign, wings, wordmark } from './draw.js'
 import { Film } from './film.js'
 import { Live } from './live.js'
 import { Order } from './order.js'
+import { Files, kindOf, lookAt, size, typeOf } from './parcel.js'
 import { Speak } from './speak.js'
 import { Tongue } from './tongue.js'
 import { Link, Secret, fromBase64, readCode, everyRelay as relays } from './wire.js'
@@ -25,6 +27,7 @@ const ui = {
   pc: null, line: 'looking', state: null, stateAt: 0, sending: null, problem: null, locking: null, locking0: 0, pictureProblem: null,
   page: '', text: '', check: false, typing: false, code: '', closer: false, sure: false, search: '', full: false, copied: false,
   joining: null, digits: null, joinProblem: null, offered: null, ready: false,
+  picked: [], bundle: null, filesNote: null, came: [],
   apps: [], appsProblem: null, opening: null, said: null, icons: new Map(),
 }
 let link = null, pairing = null
@@ -35,11 +38,23 @@ function changed() { due ||= requestAnimationFrame(() => { due = 0; draw() }) }
 const film = new Film(() => { if (film.now && ui.pictureProblem) ui.pictureProblem = null; if (film.now !== film.was || film.old !== film.wasOld) { film.was = film.now; film.wasOld = film.old; changed() } })
 const here = () => ui.line === 'here' && !!ui.state
 const to = {
-  ask: (kind, more, instead) => { open(); return link?.ask(kind, more, instead) }, sound: b => link?.sound(b),
+  ask: (kind, more, instead) => { open(); const id = link?.ask(kind, more, instead); if (more?.files && ui.bundle) ui.bundle.order = id; return id }, sound: b => link?.sound(b),
+  along: () => along(), unsent: () => unsent(),
   talk: (on, round) => { open(); link?.ask('talk', { on, round }, true); if (watching) watch(false) },
 }
+const files = new Files({
+  post: (o, key) => link?.post(o, key), piece: (b, other) => link?.piece(b, other), here: () => here(),
+  changed: () => { stayAwake(files.busy || ui.page === 'live'); settled(); changed() }, came: (blob, name) => { const c = { id: crypto.randomUUID(), name, blob, at: Date.now() }; ui.came.unshift(c); kept.keepCame(c.id, blob, name); if (!live.on && ui.touched && store.talk) chime().catch(() => { }); top(); changed() },
+})
 const order = new Order(to, changed)
 const live = new Live(() => ({ state: ui.state, here: here(), pc: ui.pc?.name ?? 'The PC' }), to, changed)
+const push = new Push(store, place => to.ask('push', { place }, true), changed)
+const bells = new Bells(o => link?.post(o), b => {
+  if (document.visibilityState !== 'visible') return
+  // In a talk with the Live model the card is enough.
+  if (!live.on && store.talk && ui.touched) { chime().catch(() => { }); setTimeout(() => { if (!live.on && document.visibilityState === 'visible') speak.say(b.text, ui.state?.lang || 'en') }, 900) }
+  top()
+})
 const speak = new Speak(() => ({ state: ui.state, here: ui.line === 'here', delivered: !ui.sending, hearing: order.on || order.waits || live.on }), changed)
 
 // The link
@@ -50,14 +65,16 @@ function open() {
   const mine = link = new Link(ui.pc, phone, {})
   const on = f => (...a) => { if (link === mine) { f(...a); changed() } }
   mine.told = {
-    line: on(now => { const back = now === 'here' && ui.line !== now; ui.line = now; if (back && watching) watch(true) }),
+    line: on(now => { const back = now === 'here' && ui.line !== now; ui.line = now; if (back && watching) watch(true); if (back) files.anew() }),
     said: on(hear), sound: b => { if (link === mine) live.sound(b) },
     picture: on(jpeg => { ui.pictureProblem = null; film.show(jpeg, () => { }) }),
+    piece: b => { if (link === mine) files.got(b) },
     film: p => { if (link === mine) film.show(p, (n, missing) => mine.seen(n, missing)) },
-    arrived: on(id => { order.arrived(id); if (ui.sending?.id === id) { ui.sending = null; speak.look() } }),
+    arrived: on(id => { order.arrived(id); if (ui.bundle?.order === id) { ui.bundle.told = true; settled() } if (ui.sending?.id === id) { ui.sending = null; speak.look() } }),
     lost: on(what => {
       const pc = ui.pc?.name ?? 'The PC'
       if (ui.sending?.id === what.id) ui.sending = null
+      if (what.files) unsent()
       if (what.t === 'do') ui.problem = `Not sent: ${pc} did not answer. Is it on, and is Raptra running there?`
       else if (what.t === 'voice') { order.over(); order.problem = `${pc} did not answer. Is it on, and is Raptra running there?` }
       else if (what.t === 'screen' || what.t === 'live') { if (watching && !film.now) ui.pictureProblem = `${pc} did not answer.` }
@@ -73,12 +90,72 @@ function open() {
 }
 function close() { link?.end(); link = null }
 
+// Files that go along with an order. They start travelling as soon as they are chosen.
+
+const chooser = document.body.appendChild(Object.assign(document.createElement('input'), { type: 'file', multiple: true, hidden: true }))
+chooser.addEventListener('change', () => { add([...chooser.files]); chooser.value = '' })
+const TOGETHER = 20
+/** Why no file can go. Null: one can. The camera and the photos cover this page for a while, so the PC may just be coming back: then what it said last counts. */
+function noFiles() {
+  const pc = ui.pc?.name ?? 'The PC', most = ui.state?.files
+  return !ui.state ? null : most === undefined ? 'To send files, update Raptra on the PC.' : !most ? `${pc} takes no files. That is switched off there, in Settings > Phone.` : null
+}
+function choosing() { ui.filesNote = here() ? noFiles() : 'The PC is not there yet.'; if (!ui.filesNote) chooser.click(); changed() }
+function add(list) {
+  if (!list.length) return
+  if (ui.filesNote = noFiles()) { changed(); return }
+  const most = ui.state?.files ?? Infinity, large = list.filter(f => f.size > most), fine = list.filter(f => f.size <= most), room = TOGETHER - ui.picked.length
+  if (large.length) ui.filesNote = `${large.length > 1 ? `${large.length} files are` : `${large[0].name} is`} larger than ${size(most)}, the most over this connection.`
+  else if (fine.length > room) ui.filesNote = `${TOGETHER} files at once are the most.`
+  for (const file of fine.slice(0, room)) {
+    const type = file.type || typeOf(file.name), kind = kindOf(file.name, type), p = { file, name: file.name, type, kind, item: files.send(file, file.name, type), thumb: kind === 'photo' ? URL.createObjectURL(file) : null, look: null }
+    p.ready = lookAt(file, file.name, type).then(l => { if (!l || p.item.state === 'gone') return; p.look = l.look; if (l.small) p.thumb = URL.createObjectURL(l.small); files.send(l.look, 'look.jpg', 'image/jpeg', p.item.f); changed() })
+    ui.picked.push(p)
+  }
+  changed()
+}
+function putOff(p) { files.drop(p.item); if (p.thumb) URL.revokeObjectURL(p.thumb); ui.picked = ui.picked.filter(x => x !== p); if (!ui.picked.length) ui.filesNote = null; changed() }
+function again(p) { files.drop(p.item); p.item = files.send(p.file, p.name, p.type); if (p.look) files.send(p.look, 'look.jpg', 'image/jpeg', p.item.f); ui.filesNote = null; changed() }
+const failed = () => { if (!ui.picked.some(p => p.item.state === 'failed')) return false; ui.filesNote = 'Not all of them can go. Tap one to try again, or take it off.'; changed(); return true }
+/** Their numbers, once what the phone makes of them for the model is on its way, too. */
+const numbers = async all => { await Promise.race([Promise.all(all.map(p => p.ready)), new Promise(r => setTimeout(r, 15_000))]); return all.map(p => p.item.f) }
+/** For an order that was spoken. Until the PC has understood it, they stay in sight. */
+async function along() { return ui.state?.question ? [] : numbers(ui.picked.filter(p => p.item.state !== 'failed')) }
+/** An order has them now. What is still travelling is shown until it is there. */
+function hand(text, told = false) { if (!ui.picked.length) return; ui.bundle = { all: ui.picked, text, told }; ui.picked = []; ui.filesNote = null; settled() }
+function settled() {
+  const all = ui.bundle?.all
+  // An order that has not reached the PC yet may still come back, and they with it.
+  if (!all || !ui.bundle.told || all.some(p => ['waits', 'goes'].includes(p.item.state))) return
+  ui.bundle = null
+  files.forget(all.map(p => p.item))
+  for (const p of all) if (p.thumb) URL.revokeObjectURL(p.thumb)
+}
+/** The order did not get out: they are where they were. */
+function unsent() { const b = ui.bundle; if (!b) return; ui.picked = [...b.all, ...ui.picked]; ui.text ||= b.text; ui.bundle = null }
+function takeBack() { for (const p of ui.bundle?.all ?? []) files.drop(p.item); ui.bundle = ui.sending = null; to.ask('stop'); changed() }
+document.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() })
+document.addEventListener('drop', e => { if (e.dataTransfer?.files.length) { e.preventDefault(); if (ui.pc) add([...e.dataTransfer.files]) } })
+
+// Files that came from the PC
+
+const shares = c => { try { return navigator.canShare?.({ files: [new File([c.blob], c.name, { type: c.blob.type || typeOf(c.name) })] }) } catch { return false } }
+async function save(c) {
+  if (shares(c)) { try { await navigator.share({ files: [new File([c.blob], c.name, { type: c.blob.type || typeOf(c.name) })] }); return } catch (e) { if (e.name === 'AbortError') return } }
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(c.blob), download: c.name })
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
+}
+async function take(c) { try { await navigator.clipboard.writeText(c.words); c.taken = true } catch { ui.problem = 'It could not be copied. Hold a finger on the text to select it.' } changed() }
+function putAway(c) { if (c.url) URL.revokeObjectURL(c.url); ui.came = ui.came.filter(x => x !== c); kept.dropCame(c.id); changed() }
+
 function hear(o) {
   const pc = ui.pc?.name ?? 'The PC'
   if (o.t === 'state') {
     if (ui.locking && (same(locksOf(o), ui.locking) || !same(locksOf(o), locksOf(ui.state)) || o.lock?.note)) ui.locking = null
     ui.state = o
     ui.stateAt = performance.now()
+    push.look(o.push)
     if (o.note && order.waits) order.over()
     speak.look()
     live.look()
@@ -89,13 +166,17 @@ function hear(o) {
     if (!o.text) { order.problem = 'I could not hear that. Please say it again.'; speak.say(Tongue.say('I could not hear that. Please say it again.', store.tongue), store.tongue); return }
     if (!o.sure && !Tongue.answer(o.text)) { ui.text = o.text; ui.check = true; return }
     ui.you = o.text
-    remember(o.text)
+    if (!ui.picked.length) remember(o.text)
+    if (order.took) hand(o.text, true)
+    order.took = false
     speak.asked(true)
   } else if (o.t === 'words') live.words(o)
+  else if (o.t === 'bell') bells.heard(o)
   else if (o.t === 'apps') { const all = apps(o.apps); ui.appsProblem = o.why || null; if (all.length) { ui.apps = all; keepShortcuts(store.shortcuts.map(c => all.find(a => a[0] === c[0]) ?? c)) } }
   else if (o.t === 'icons') iconsCame(o)
   else if (o.t === 'opened') { if (o.app === ui.opening) opened(o.said, !!o.ok) }
   else if (o.t === 'noscreen') ui.pictureProblem = o.why
+  else if (/^file/.test(o.t)) files.said(o)
   else if (o.t === 'gone') forget(`${pc} removed this phone. Connect it again if that was not meant.`)
 }
 
@@ -112,6 +193,22 @@ function ask(text, spoken = false) {
   remember(t)
   speak.asked(spoken)
   top()
+  changed()
+}
+/** The same with the files that were chosen. Without words they are only kept on the PC. */
+async function askWith(text) {
+  const t = text.trim(), all = ui.picked
+  ui.problem = order.problem = ui.you = null
+  hand(t)
+  top()
+  changed()
+  const numbered = await numbers(all)
+  if (all.some(p => p.item.state === 'gone')) return // taken back meanwhile
+  const id = to.ask('do', { text: t, spoken: false, files: numbered })
+  if (!id) return
+  ui.sending = { id, text: t || 'Keep it on the PC' }
+  if (t) store.tongue = Tongue.of(t, store.tongue)
+  speak.asked(false)
   changed()
 }
 const small = t => !!Tongue.answer(t) || /^(yes|yeah|yep|ok|okay|sure|do it( now)?|go ahead|stop|cancel|never mind|thank you|thanks|that's all|continue the task)$/i.test(t.trim().replace(/[.!]+$/, ''))
@@ -250,14 +347,18 @@ function forget(why) {
   live.end(null, false)
   order.cancel()
   speak.drop()
+  bells.forget()
+  if (store.bells) push.off(false)
   unwatch()
   film.end()
   stayAwake(false)
   kept.forgetPc().catch(() => { })
   kept.forget()
+  kept.dropCame()
+  for (const p of [...ui.picked, ...ui.bundle?.all ?? []]) files.drop(p.item)
   for (const u of ui.icons.values()) if (u) URL.revokeObjectURL(u)
   ui.icons.clear()
-  Object.assign(ui, { pc: null, state: null, page: '', locking: null, sending: null, problem: null, order: null, you: null, apps: [], said: null, joinProblem: why, sure: false })
+  Object.assign(ui, { pc: null, state: null, page: '', locking: null, sending: null, problem: null, order: null, you: null, picked: [], bundle: null, filesNote: null, came: [], apps: [], said: null, joinProblem: why, sure: false })
 }
 
 // Pieces of the page
@@ -281,9 +382,42 @@ let breaks = false
 function bar(hint, send) {
   const grow = e => { e.style.height = '56px'; e.style.height = Math.min(144, e.scrollHeight) + 'px' }
   return h('label.field.cut.grow', {}, h('textarea', { rows: 1, placeholder: hint, 'aria-label': hint, enterkeyhint: 'send', autocapitalize: 'sentences', value: ui.text,
-    oninput: e => { ui.text = e.target.value; grow(e.target); changed() }, onkeydown: e => { breaks = e.shiftKey; if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send() } },
+    onvalue: grow, oninput: e => { ui.text = e.target.value; grow(e.target); changed() }, onpaste: e => { const f = [...e.clipboardData?.files ?? []]; if (f.length) { e.preventDefault(); add(f) } }, onkeydown: e => { breaks = e.shiftKey; if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send() } },
     // Some keyboards of an iPhone name no key and only say that a new line is wanted.
-    onbeforeinput: e => { if (/^insert(LineBreak|Paragraph)$/.test(e.inputType) && !breaks) { e.preventDefault(); send() } } }), ui.text.trim() && key('send', 'Send', send, '.accent'))
+    onbeforeinput: e => { if (/^insert(LineBreak|Paragraph)$/.test(e.inputType) && !breaks) { e.preventDefault(); send() } } }), (ui.text.trim() || ui.picked.length > 0) && key('send', 'Send', send, '.accent'))
+}
+const plus = () => key('add', 'Add photos, videos or files', choosing, '.plus')
+const SIGN = { photo: 'photo', film: 'film', sound: 'music', paper: 'paper' }
+const progress = i => i.state === 'there' ? size(i.size) : i.state === 'failed' ? 'Tap to try again' : i.part > 0 ? `${Math.min(99, Math.floor(i.part * 100))} % of ${size(i.size)}` : size(i.size)
+/** One file: what it looks like, its name, and how far it is. */
+const parcel = (p, off) => h('div.parcel.cut' + (p.item.state === 'failed' ? '.b' : ''), { key: p.item.f, role: 'group', 'aria-label': p.name },
+  h('button.what', { type: 'button', disabled: p.item.state !== 'failed', 'aria-label': p.item.state === 'failed' ? `Try ${p.name} again` : p.name, onclick: () => again(p) }, h('span.thumb', {}, p.thumb ? h('img', { src: p.thumb, alt: '' }) : sign(SIGN[p.kind], 24)), h('span.grow', {}, h('span.one', {}, p.name), h('span.far' + (p.item.state === 'failed' ? '.bad' : ''), {}, p.item.state === 'failed' && p.item.why ? p.item.why : progress(p.item)))),
+  off && key('close', `Take ${p.name} off`, off, '.off'), ['waits', 'goes'].includes(p.item.state) && h('div.load', {}, h('div', { css: { width: `${p.item.part * 100}%` } })))
+/** Above the field: what will go along. */
+const picked = () => [ui.filesNote && h('div', { key: 'filesnote', css: { 'padding-bottom': '8px' } }, note(ui.filesNote, 'wait')), ui.picked.length > 0 && h('div.picked', { key: 'picked' }, ui.picked.map(p => parcel(p, () => putOff(p))))]
+const hintWith = hint => !ui.picked.length ? hint : ui.state?.question || ui.state?.asks ? 'Your answer' : ui.picked.length > 1 ? 'What to do with them?' : 'What to do with it?'
+/** An order whose files are still on their way. */
+const travelling = () => ui.bundle && h('div.card.cut.p', { key: 'bundle' }, part(`On its way to ${ui.pc.name}`, 'accent'), ui.bundle.text && h('div', {}, ui.bundle.text), h('div.col', { css: { gap: '8px' } }, ui.bundle.all.map(p => parcel(p))), note(`${ui.pc.name} begins when all of it is there. Keep Raptra open until then.`), h('div', {}, say('Take it back', takeBack, '.soft')))
+const arriving = () => { const i = files.coming; return i && h('div.card.cut.g', { key: 'coming', role: 'group', 'aria-label': `${i.name} is coming` }, part(`Coming from ${ui.pc.name}`, 'good'), h('div.one', {}, i.name), note(`${Math.min(99, Math.floor(i.into.part * 100))} % of ${size(i.size)}`), h('div.load', {}, h('div', { css: { width: `${i.into.part * 100}%` } }))) }
+/** What the PC sent to this phone. */
+const arrivals = () => ui.came.map(c => { const kind = kindOf(c.name, c.blob.type); c.url ??= kind === 'photo' ? URL.createObjectURL(c.blob) : null
+  // A short text, such as a link that was copied on the PC, is there to be read and used at once.
+  if (c.words === undefined) { c.words = null; if (/\.txt$/i.test(c.name) && c.blob.size <= 20_000) c.blob.text().then(t => { c.words = t.trim() || null; changed() }) }
+  return h('div.card.cut.g', { key: c.id }, part(`From ${ui.pc.name}`, 'good'), c.url && h('img.sent', { src: c.url, alt: c.name }), h('div.row', {}, !c.url && sign(SIGN[kind], 28), h('div.grow', {}, h('div.one', {}, c.name), note(size(c.blob.size)))), c.words && h('div.text.came', {}, /^https:\/\/\S+$/i.test(c.words) ? h('a', { href: c.words, target: '_blank', rel: 'noopener noreferrer' }, c.words) : c.words), h('div.pair', {}, act('Put away', () => putAway(c)), c.words ? act(c.taken ? 'Copied' : 'Copy', () => take(c), '.main') : act(navigator.canShare ? 'Save or share' : 'Save', () => save(c), '.main'))) })
+const ringing = () => bells.all.map(b => h('div.card.cut.g', { key: `bell-${b.id}` }, h('div.row', {}, h('div.grow', {}, part(b.title, 'good')), b.at > 0 && note(new Date(b.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))),
+  h('div.ask', {}, b.text), h('div', {}, say('Put it away', () => { bells.away(b); changed() }, '.soft'))))
+/** Only a page on the home screen of an iPhone may send messages while it is closed. */
+function closed() {
+  const name = phone === 'Browser' || phone === 'Mac' ? 'browser' : phone
+  if (push.on) return note(`You can close Raptra. This ${name} shows a message when it has happened.`)
+  if (!ui.state.push || native) return note('Leave Raptra open here to hear it. On the PC you hear it too.')
+  if (!push.can) return note(apple && !inside ? 'To hear it while Raptra is closed, put Raptra on the home screen: Share, then “Add to Home Screen”.' : 'Leave Raptra open here to hear it. On the PC you hear it too.')
+  if (push.refused) return note(`Messages are switched off for Raptra in the settings of this ${name}. Until they are on, leave Raptra open here to hear it.`)
+  return [push.problem && note(push.problem, 'bad'), act('Also tell me while Raptra is closed', () => push.allow(ui.state.push), '', { disabled: push.busy })]
+}
+function vigil() {
+  const all = vigils(ui.state)
+  return all.length > 0 && h('div.card.cut.p', { key: 'watch' }, part('Keeping watch'), all.map(v => h('div.row', { key: v.id }, h('div.grow', {}, h('div', {}, v.what), v.seen && note(v.seen)), act('End', () => to.ask('unwatch', { id: v.id }), '', { 'aria-label': `Stop keeping watch: ${v.what}` }))), closed())
 }
 function sent() { const e = document.activeElement; if (e?.tagName === 'TEXTAREA') { e.value = ''; e.style.height = '56px'; e.blur() } ui.text = ''; ui.check = false }
 
@@ -324,18 +458,24 @@ function remote() {
   const s = ui.state, on = here(), q = s?.question, busy = on && s.busy, task = s?.task, done = task?.ended, pc = ui.pc.name, asks = s?.asks || ''
   const mood = order.on ? 'listening' : !on || q || asks || s.locked || s.ready === false ? 'waiting' : busy || ui.sending || order.waits ? 'working' : done ? (task.landed ? 'done' : 'trouble') : 'ready'
   const line = ui.line === 'nonet' ? 'No connection. Is the phone online?' : ui.line === 'silent' ? (s?.hotspot ? 'No answer from the PC. It was on a phone’s hotspot, which may be gone.' : 'The PC does not answer. Is it on, awake and online?') : !on ? 'Finding it' : s.locked ? 'Linked. The PC is locked' : s.ready === false ? 'Linked. Raptra is starting there' : `Linked · ${stance(s.mode)}`
-  const send = () => { const t = ui.text; if (!t.trim()) return; sent(); ask(t) }
+  const send = () => { const t = ui.text; if (ui.picked.length && !small(t) && (t.trim() || !q)) { if (failed()) return; sent(); askWith(t); return } if (!t.trim()) return; sent(); ask(t) }
   const answered = s?.answer && !asks, trouble = s?.trouble && s.trouble !== task?.problem && s.trouble
   return h('div.page.remote', { key: 'remote' },
     h('div.head', {}, raptor(42, mood), h('div.grow', {}, title(pc, 20, '.one'), note(line)), key(store.talk ? 'sound' : 'silent', store.talk ? 'Talking is on' : 'Talking is off', () => { store.talk = !store.talk; if (!store.talk) speak.drop(); changed() }), key('more', 'Settings', () => { ui.page = 'settings'; ui.sure = false; changed() })),
     h('div.scroll', {}, h('div.stage', { 'aria-live': 'polite' },
       ui.problem && card('b', note(ui.problem, 'ink')), s?.note && card('w', note(s.note, 'ink')), ui.joinProblem && card('w', note(ui.joinProblem, 'ink')),
       q && question(q),
+      ringing(),
+      arriving(),
+      arrivals(),
       h('div.tiles', { key: 'tiles' },
         h('div.tilebox', {}, h('button.tile.cut', { type: 'button', 'aria-label': 'Live: see the PC and talk', disabled: !on, onclick: openLive }, sign('screen'), h('div', {}, title('Live view'), note(store.agent && live.names.length ? `With ${live.name}` : 'See it and talk')))),
         seal(on)),
       (s?.apps || store.shortcuts.length > 0) && shortcuts(),
-      ui.sending && card('', part(`On its way to ${pc}`), h('div', {}, ui.sending.text)),
+      vigil(),
+      travelling(),
+      s?.waits > 0 && !ui.bundle && !ui.picked.length && !ui.sending && card('w', note(`${pc} waits for files that were on their way when Raptra was closed here. Please choose them again.`, 'ink'), h('div', {}, say('Never mind', () => to.ask('stop'), '.soft'))),
+      ui.sending && !ui.bundle && card('', part(`On its way to ${pc}`), h('div', {}, ui.sending.text)),
       ui.you && !task && !asks && card('', part('You said'), h('div', {}, ui.you)),
       task && h('div.card.cut' + (done ? (task.landed ? '.g' : '.b') : '.p'), { key: 'task' }, part(!done ? 'On target' : task.landed ? 'Struck' : 'Missed', !done ? 'accent' : task.landed ? 'good' : 'bad'), title(task.title, 19),
         h('div', { css: { 'font-weight': '600', 'font-size': '14px', color: !done ? 'var(--accent)' : task.landed ? 'var(--good)' : 'var(--bad)' } }, !done ? s.line : Tongue.say(task.landed ? 'Done.' : 'Not done.', s.lang).replace(/[.।]+$/, '')), done && task.problem && note(task.problem, 'bad'),
@@ -343,10 +483,11 @@ function remote() {
       asks ? card('w', part('Raptra asks', 'wait'), h('div.text', {}, asks), note('Say or type your answer.')) : answered && h('div.card.cut.g', { key: 'answer' }, h('div.row', { css: { 'align-items': 'flex-start' } }, h('div.text.grow', { css: { 'font-size': '17px', 'line-height': '25px' } }, s.answer), key('sound', 'Say it', () => speak.say(s.answer, s.lang || 'en')))),
       trouble && card('b', note(trouble, 'ink')),
       task && !busy && !q && h('div', {}, say('Clear', clear, '.soft')),
-      !task && !answered && !asks && !ui.sending && !q && !ui.you && ideas(s?.left))),
-    h('div.dock', {}, order.on ? listening(q, asks) : [
+      !task && !answered && !asks && !ui.sending && !ui.bundle && !q && !ui.you && ideas(s?.left))),
+    h('div.dock', {}, order.on ? [!q && picked(), listening(q, asks)] : [
       (order.problem || ui.check || speak.trouble || order.waits) && h('div', { css: { 'padding-bottom': '8px' } }, order.problem ? note(order.problem, 'bad') : order.waits ? h('div.row', {}, hunt(20), note(`${pc} is writing it down`)) : note(ui.check ? 'Is this right? Then send it.' : speak.trouble, 'wait')),
-      h('div.bar', {}, bar(asks ? 'Your answer' : busy ? 'Type' : 'Type an order', send), busy && key('stop', 'Stop', stop, '.big.stop'), key('mic', 'Talk', talk, '.big.fill', { disabled: order.waits })),
+      picked(),
+      h('div.bar', {}, plus(), bar(hintWith(asks ? 'Your answer' : busy ? 'Type' : 'Type an order'), send), busy && key('stop', 'Stop', stop, '.big.stop'), key('mic', 'Talk', talk, '.big.fill', { disabled: order.waits })),
       speak.speaking && h('div.space', {}, h('span'), say('Quiet', () => speak.quiet()))]))
 }
 function talk() {
@@ -365,7 +506,7 @@ function ideas(left) {
   return h('div.col', { key: 'ideas', css: { gap: '14px' } }, title('Give it a target', 26), note('Say it in your language, and the answer comes in the same one. For example: “Open Chrome and search for trains to Madurai”.'),
     left && h('button.card.cut.p', { type: 'button', onclick: () => ask('continue the task') }, part('Still open'), left, note('Tap to go on with it')),
     recent.length ? [part('Strike again'), h('div.col', { css: { gap: '8px' } }, recent.map(t => h('button.idea.cut', { type: 'button', onclick: () => ask(t) }, h('span.grow', {}, t), sign('refresh', 18))))]
-      : h('div.chips', {}, ['What is on the screen?', 'Pause the music', 'Volume 40', 'Battery'].map(t => h('button.chip.cut', { type: 'button', onclick: () => ask(t) }, t))))
+      : h('div.chips', {}, ['What is on the screen?', 'Pause the music', 'Volume 40', 'Battery', ...ui.state?.files > 0 ? ['Send me a screenshot'] : [], ...ui.state?.watch ? ['Tell me when the download is finished'] : []].map(t => h('button.chip.cut', { type: 'button', onclick: () => ask(t) }, t))))
 }
 function seal(on) {
   const now = locksOf(ui.state), any = now?.display || now?.input, both = now?.display && now?.input
@@ -404,7 +545,9 @@ const icon2 = a => insight.has(a[0]) ? icon(a, SMALL) : h('span.icon.none.cut.sm
 function livePage() {
   const s = ui.state, on = here(), q = s?.question, busy = on && s.busy, agent = live.on || (store.agent && live.names.length > 0), writes = !agent || s?.writes, lit = agent ? live.on && !live.muted && !live.silent : order.on, loud = agent ? live.speaking : speak.speaking
   const mood = !on || q ? 'waiting' : loud ? 'ready' : busy ? 'working' : lit ? 'listening' : 'ready', now = locksOf(s), locked = now?.display || now?.input, picture = film.size, moving = on && film.now && !ui.pictureProblem
-  const send = () => { const t = ui.text.trim(); if (!t || !on) return; sent(); ui.problem = null; if (agent && q) to.ask('reply', { q: q.id, text: t }); else if (agent) live.write(t); else ask(t); changed() }
+  const send = () => { const t = ui.text.trim(); if (!on) return
+    if (ui.picked.length && !(agent && q)) { if (failed()) return; const all = ui.picked; sent(); ui.problem = null; if (agent) { hand(t); numbers(all).then(n => { if (!all.some(p => p.item.state === 'gone')) live.write(t, n) }) } else askWith(t); changed(); return }
+    if (!t) return; sent(); ui.problem = null; if (agent && q) to.ask('reply', { q: q.id, text: t }); else if (agent) live.write(t); else ask(t); changed() }
   const problem = ui.problem || s?.note || (on && !s.live ? 'For a moving picture, update Raptra on the PC.' : on && !writes ? 'To write here, too, update Raptra on the PC.' : on && store.agent && !agent ? (s.talk ? 'To talk with a Live model here, add a key from Google (Gemini) or OpenAI on the PC, in Settings > Models.' : 'To talk with a Live model here, such as Gemini Live, update Raptra on the PC.') : null)
   const last = s?.steps?.at(-1), hint = agent ? (!live.on ? `Tap the microphone to talk with ${live.name}` : !on ? 'Finding the PC' : !live.live ? `Starting ${live.name}` : live.speaking ? 'Talk or tap to interrupt' : live.silent ? 'Type here. Tap the microphone to talk, too' : live.muted ? 'It does not hear you. Tap to go on' : writes ? 'Just talk, or type' : 'Just talk')
     : order.waits ? `${ui.pc.name} is writing it down` : !on ? 'Finding the PC' : speak.speaking ? 'Tap to interrupt' : 'Tap the microphone and say an order, or type'
@@ -420,8 +563,9 @@ function livePage() {
       : [ui.sending ? h('div', { css: { color: 'var(--ink2)' } }, ui.sending.text) : ui.you && h('div', { css: { color: 'var(--ink2)' } }, ui.you),
         !q && (s?.asks ? h('div', { css: { 'font-size': '18px' } }, s.asks) : busy ? (last ? step(last, true) : h('div.accent', {}, s.line)) : s?.answer ? h('div.text', {}, s.answer) : s?.task?.ended && h('div' + (s.task.landed ? '.good' : '.bad'), {}, s.task.landed ? Tongue.say('Done.', s.lang) : s.task.problem || Tongue.say('That did not work.', s.lang))),
         ui.check && note('Is this right? Then send it.', 'wait'), order.problem && note(order.problem, 'bad'), speak.trouble && note(speak.trouble, 'wait')])),
-    h('div.dock.foot', {}, q ? question(q, true) : !agent && order.on ? listening(q, s?.asks) : [h('canvas.wings', { key: 'wings', made: e => wings(e, () => ({ level: live.on ? live.level : 0, mood: ui.mood }), 38) }), h('div', { css: { 'padding-bottom': '10px' } }, h('div.note.center', {}, hint))],
-      (agent || !order.on) && h('div.bar', {}, writes ? bar(q || s?.asks ? 'Your answer' : 'Type an order', send) : h('div.grow'), busy && key('stop', 'Stop', stop, '.big.stop'),
+    h('div.dock.foot', {}, q ? question(q, true) : !agent && order.on ? [picked(), listening(q, s?.asks)] : [h('canvas.wings', { key: 'wings', made: e => wings(e, () => ({ level: live.on ? live.level : 0, mood: ui.mood }), 38) }), h('div', { css: { 'padding-bottom': '10px' } }, h('div.note.center', {}, hint))],
+      (agent || !order.on) && [ui.bundle && h('div.picked', { key: 'bundle' }, ui.bundle.all.map(p => parcel(p))), writes && picked()],
+      (agent || !order.on) && h('div.bar', {}, writes && plus(), writes ? bar(hintWith(q || s?.asks ? 'Your answer' : 'Type an order'), send) : h('div.grow'), busy && key('stop', 'Stop', stop, '.big.stop'),
         key(loud ? 'sound' : agent && live.on && (live.muted || live.silent) ? 'micoff' : 'mic', loud ? 'Interrupt' : !lit ? 'Talk' : 'Close the microphone', mic, '.big' + (lit ? '.fill' : '.calm'), { disabled: !agent && order.waits })),
       agent && live.on && !q && say('End the talk', () => live.end(), '.soft')), (ui.mood = mood, null))
 }
@@ -434,7 +578,7 @@ function settings(back) {
     group('Its voice', choice('Raptra talks to you', 'On this phone, in your language: answers, questions and what became of an order.', store.talk, v => { store.talk = v; if (!v) speak.drop() }), store.talk && [choice('Also when I type', null, store.talkTyped, v => { store.talkTyped = v }), pick('English', [['Indian', 'IN'], ['American', 'US'], ['British', 'GB']], store.accent, v => { store.accent = v }), pick('Speed', [['Slow', 0.8], ['Normal', 1], ['Fast', 1.25]], store.speed, v => { store.speed = v }), act('Try it', () => speak.say(Tongue.say('This is how I talk to you.', store.tongue), store.tongue), '', {}, 'sound'), speak.trouble && note(speak.trouble, 'bad')]),
     group('Live talk', choice('Live agent', names.length ? `In the live view ${live.name} listens, answers and works, as on the PC. Your voice goes through the PC to ${live.company}. Off: you give single orders there.` : ui.state?.talk ? 'Needs a key from Google (Gemini) or OpenAI on the PC, in Settings > Models.' : 'Gemini Live or OpenAI Realtime in the live view, with a newer Raptra on the PC.', store.agent, v => { store.agent = v }), store.agent && names.length > 1 && pick('Talk with', names.map(n => [n, n]), live.name, n => { ui.state.talk.name = n; to.ask('agent', { name: n }, true) }),
       choice('Save mobile data', 'A smaller live picture that moves less.', store.saving, v => { store.saving = v })),
-    group('While Raptra is closed', note(`${apple ? `An ${phone}` : 'This browser'} lets a web app listen, talk and show a question only while it is open on the screen. The PC works on without it. A question that nobody answers counts as no.`)),
+    group('While Raptra is closed', ui.state?.push && !native && (push.can && !push.refused ? choice('Messages', 'What you waited for, timers, reminders, questions and results come as a message of this phone, also while Raptra is closed.', push.on, v => { if (v) push.allow(ui.state.push); else push.off() }) : note(push.refused ? 'Messages are switched off for Raptra in the settings of the phone.' : apple && !inside ? 'Put Raptra on the home screen to get messages while it is closed: Share, then “Add to Home Screen”.' : 'This browser takes no messages for a page that is closed.')), push.problem && note(push.problem, 'bad'), note(`${apple ? `An ${phone}` : 'This browser'} lets a web app listen, talk and show a question only while it is open on the screen. The PC works on without it. A question that nobody answers counts as no.`)),
     group('The link', h('b', {}, `Linked to ${ui.pc.name}`), note(`Encrypted from this phone to the PC. The relay in between (${relays(ui.pc.relays).map(r => r.host).join(', ')}) sees that something is sent, never what.`), act(ui.sure ? 'Really cut the link?' : 'Cut the link', () => { if (!ui.sure) ui.sure = true; else leave(); changed() }, '.warn')),
     group('About', h('div.row', {}, raptor(44), h('div', {}, wordmark(16), note('For iPhone'))), note(native ? 'This companion is packaged with Raptra for iOS. Update it by installing the next app build.' : 'The newest version comes by itself when you open Raptra with the internet. Nothing about you is sent for that.'), note('Raptra is free and open source, under the MIT License. The part on the PC that plans the steps comes from the open-source project Freefall.'))])
 }
@@ -463,9 +607,13 @@ document.addEventListener('visibilitychange', () => {
     order.cancel()
     speak.quiet()
     unwatch()
-    gone = setTimeout(close, 15_000)
+    if (push.on) link?.ask('away', { on: true }, true)
+    // A file goes on as long as the phone lets it.
+    const rest = () => { if (files.busy) gone = setTimeout(rest, 15_000); else close() }
+    gone = setTimeout(rest, 15_000)
   } else {
     if (link) link.again(); else open()
+    if (push.on) link?.ask('away', { on: false }, true)
     if (ui.page === 'live') { watch(); stayAwake(true) }
     changed()
   }
@@ -487,6 +635,7 @@ async function offer() {
 async function begin() {
   const words = fetch('tongues.txt').then(r => r.text()).then(t => Tongue.load(t)).catch(() => { })
   const pc = await kept.readPc()
+  if (pc) ui.came = await kept.readCame()
   await Promise.all([words, offer()])
   ui.pc = pc
   // A new code, although a PC is linked: the user wants another one, or the same again.
@@ -508,4 +657,4 @@ if (native) globalThis.raptraNativeOffer = code => {
 }
 begin()
 // For the tests
-if (location.hostname === 'localhost') Object.assign(globalThis, { raptra: { ui, live, order, speak, film, store, get link() { return link } } })
+if (location.hostname === 'localhost') Object.assign(globalThis, { raptra: { ui, live, order, speak, film, store, files, add, get link() { return link } } })

@@ -363,6 +363,63 @@ asyncio.run(loop.Brain._finalize(brain, NS(verb="type", args={}), None))
 check("a question about typing keeps the old rule", seen == [True, False])
 sending.stale, loop.Brain._small_change, loop.Brain._finalize = old_stale, old_small, old_finalize
 
+# A file for the user's own phone goes to nobody else
+from freefall.commands import Command  # noqa: E402
+from freefall.safety import gate as safety  # noqa: E402
+
+rule = safety.SafetyGate.assess
+
+
+async def careful(self, cmd, *a, **k):
+    return safety.Verdict("confirm", "looks like sending")
+
+safety.SafetyGate.assess = careful
+windows.own_phone()
+asked = lambda text, verb="open": asyncio.run(safety.SafetyGate.assess(None, Command(verb, {"text": text}, ""))).action == "confirm"  # noqa: E731
+check("a file for the own phone needs no question", not asked("system send C:/a/Steuer.pdf to my phone") and not asked("system send the selected file to my phone"))
+check("anything else that sends does", asked("system send a.pdf to Priya") and asked("system send a.pdf to my phone and delete it") and asked("send to my phone") and asked("system send a.pdf to my phone", "type"))
+safety.SafetyGate.assess = rule
+
+# What the PC does itself opens no window
+kept = loop.Brain._app_check, loop.Brain._verify_done, loop.Brain._report
+loop.Brain._report = lambda *a: None
+heard = []
+
+
+async def look(self, summary):
+    heard.append(summary)
+    return 0.9
+loop.Brain._verify_done = look
+windows.no_window()
+
+
+def b(opened):
+    """After that line. As in the real one, what was opened is known by the app's own answer."""
+    brain = NS(_opened=None, confirmed=[f'open "{opened}" (ok)'], cfg=NS(dry_run=False, background=False), frontmost_app=lambda: "Notepad")
+    loop.Brain._report(brain, Command("open", {"text": opened}, ""), [], None, None)
+    brain._opened = "It is done now" if opened.startswith("system ") else opened
+    return brain
+
+
+check("nobody waits for a window called “system volume 40”", loop.Brain._app_check(b("system volume 40")) is None)
+check("an app that was opened has to be there", "not in front" in (loop.Brain._app_check(b("Calculator")) or "") and loop.Brain._app_check(b("Notepad")) is None)
+mixed = b("system volume 40")
+mixed._all_ours = False
+asyncio.run(loop.Brain._verify_done(mixed, "It is at 40"))
+asyncio.run(loop.Brain._verify_done(b("Notepad"), "It is open"))
+check("the second look knows what the PC confirmed", "system volume 40" in heard[0] and heard[1] == "It is open", heard)
+ran = b("system send a.pdf to my phone")
+heard.clear()
+check("what only the PC did needs no look at the screen", asyncio.run(loop.Brain._verify_done(ran, "It went")) == 1.0 and not heard, heard)
+loop.Brain._report(ran, Command("click", {"x": 1, "y": 2}, ""), [], None, None)
+loop.Brain._report(ran, Command("open", {"text": "system send a.pdf to my phone"}, ""), [], None, None)
+check("with anything else before it, it does", asyncio.run(loop.Brain._verify_done(ran, "It went")) == 0.9 and len(heard) == 1, heard)
+bad = b("Notepad")
+bad.confirmed = ['open "system volume 40" (error: x)']
+loop.Brain._report(bad, Command("open", {"text": "system volume 40"}, ""), [], None, None)
+check("and when it did not work", asyncio.run(loop.Brain._verify_done(bad, "It is at 40")) == 0.9)
+loop.Brain._app_check, loop.Brain._verify_done, loop.Brain._report = kept
+
 agent.teach()
 check("the brain takes it", server.Session.plan.__name__ == "planned" and server.MAX_MEMORY_CHARS == 4000)
 print(f"{passed} passed, {failed} failed")

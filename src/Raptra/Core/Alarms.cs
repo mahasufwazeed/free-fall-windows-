@@ -9,7 +9,7 @@ namespace Raptra.Core;
 public sealed class Alarm
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..12];
-    /// timer, alarm or reminder
+    /// timer, alarm or reminder, or watch: something the user waited for has happened
     public string Kind { get; set; } = "timer";
     /// What the reminder is about, or the name of the timer.
     public string Text { get; set; } = "";
@@ -21,6 +21,7 @@ public sealed class Alarm
     public string Rings => Kind switch
     {
         "reminder" => $"Reminder: {Text}",
+        "watch" => Text,
         "alarm" => $"It is {At.ToString("t", CultureInfo.CurrentCulture)}",
         _ => $"{(Text.Length > 0 ? $"{char.ToUpperInvariant(Text[0])}{Text[1..]}" : "Timer")}: {Alarms.Span(Seconds)} {(Seconds is 1 or 60 or 3600 ? "is" : "are")} over",
     };

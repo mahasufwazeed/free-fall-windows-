@@ -19,6 +19,6 @@
   <key>NSHumanReadableCopyright</key><string>Raptra contributors, parts by the Freefall contributors. MIT License.</string>
   <key>NSMicrophoneUsageDescription</key><string>Raptra listens while you hold the talk key, during a live conversation, and for its name if you switch that on.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>macOS writes down what you say, so that Raptra can read it.</string>
-  <key>NSAppleEventsUsageDescription</key><string>Raptra asks System Events to restart, shut down or sign out when you tell it to.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Raptra asks System Events to restart, shut down or sign out when you tell it to, and the Finder which files you selected when you send them to your phone.</string>
 </dict>
 </plist>

@@ -16,7 +16,7 @@ jobs:
       url: ${{ steps.put.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - run: node --test web/tests/parts.test.mjs && mkdir -p out && cp -r web out/page && rm -r out/page/tests
+      - run: node --test web/tests/parts.test.mjs web/tests/files.test.mjs web/tests/bells.test.mjs && mkdir -p out && cp -r web out/page && rm -r out/page/tests
       - uses: actions/upload-pages-artifact@v3
         with:
           path: out/page

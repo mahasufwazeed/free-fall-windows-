@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Windows.Automation;
+using Raptra.Agent;
 using Raptra.Core;
 using Raptra.Native;
 
@@ -270,6 +271,7 @@ static class EndToEnd
         i.Environment["RAPTRA_MICROPHONE"] = Clip; // nobody is recorded: silence, or a recording this test puts there
         i.Environment["RAPTRA_POWER"] = "pretend"; // never locks or shuts down this PC
         i.Environment["RAPTRA_SILENT"] = "1"; // no voice and no tone comes out of this PC
+        i.Environment["RAPTRA_PLACES"] = Places; // and nobody looks through the user's files
         i.Environment["RAPTRA_LOCK"] = "polite"; // a real hand at this PC ends its display, keyboard and mouse lock at once
         i.Environment["RAPTRA_SCREENSHOTS"] = Path.Combine(_work, "shots");
         i.Environment["FREEFALL_GEMINI_BASE_URL"] = $"http://localhost:{LiveServer.Port}/v1beta";
@@ -281,6 +283,7 @@ static class EndToEnd
         Thread.Sleep(700);
     }
     static string Clip => Path.Combine(_work, "say.pcm");
+    static string Places => Path.Combine(_work, "places");
     /// Computer voices say each phrase once, into files.
     static void Record(params string[] phrases)
     {
@@ -364,7 +367,7 @@ static class EndToEnd
             var k = 1366 / d.Bounds.W;
             string At(string name, double dx = 0.5, double dy = 0.5) { var r = fx.Rect(name); return $"{Math.Round((r.X + r.W * dx - d.Bounds.X) * k)} {Math.Round((r.Y + r.H * dy - d.Bounds.Y) * k)}"; }
             object Settings(string mode, bool drive = false, bool priv = false, bool seen = true) => new { Onboarded = true, OpenKeys = "Ctrl+Alt+Shift+F11", TalkKeys = "Ctrl+Alt+Shift+F12", Mode = mode, DriveAllowed = drive, Provider = "Local", Models = new Dictionary<string, string> { ["Local"] = "scripted" }, ModelSeesRaptra = seen, Accepted = Array.Empty<string>(), PrivateMode = priv, PrivateApp = priv ? "Raptra-fixture" : "", Countdown = 6, ShowCompanion = true };
-            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("hey", Hey), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("phone", Phone), ("watch", Watch), ("call", Calling), ("locks", Locked), ("android", Android), ("real", Real), ("reallong", RealLong) };
+            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("hey", Hey), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("phone", Phone), ("files", Handing), ("vigil", Watching), ("watch", Watch), ("call", Calling), ("locks", Locked), ("android", Android), ("real", Real), ("reallong", RealLong) };
             foreach (var (name, go) in suites) if (only.Length == 0 ? name is not ("real" or "android") : only.Split(',').Contains(name)) { Console.WriteLine($"{name}  ({clock.Elapsed.TotalSeconds:0} s)"); go(); }
 
             void Background()
@@ -1958,6 +1961,164 @@ static class EndToEnd
                 finally { StopApp(); KeyVault.Delete($"phone-{id}"); }
             }
 
+            // Files from a phone made of code, and to it.
+            void Handing()
+            {
+                if (KeyVault.Vault != Vault) throw new InvalidOperationException("the tests would touch the user's own keys, so nothing was tried");
+                using var relay = new FakeRelay();
+                var secret = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+                const string id = "e2efiles";
+                var hand = Path.Combine(_work, "hand");
+                foreach (var d in new[] { hand, Places }) { if (Directory.Exists(d)) Directory.Delete(d, true); Directory.CreateDirectory(d); }
+                string Make(string folder, string name, byte[] what) { var f = Path.Combine(folder, name); File.WriteAllBytes(f, what); return f; }
+                static byte[] Some(int n) => System.Security.Cryptography.RandomNumberGenerator.GetBytes(n);
+                try
+                {
+                    KeyVault.Save($"phone-{id}", Convert.ToBase64String(secret));
+                    var phones = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["Id"] = id, ["Name"] = "Test phone" });
+                    StartApp(Knowing(("PhoneOn", true), ("Phones", phones), ("PhoneRelay", relay.Address), ("DriveAllowed", true), ("Mode", "Drive"), ("PhoneSees", true)));
+                    using var ph = new CodePhone(relay.Address, secret, "Test phone");
+                    var pc = new PhoneDevice { Id = "pc" };
+                    var came = new System.Collections.Concurrent.ConcurrentQueue<PhoneFile>();
+                    // The same two ends as in the app; the other one here stands for the phone.
+                    using var files = new PhoneFiles((_, o, _) => ph.Say(o), (_, p, _) => ph.Parcel(p), () => hand, () => PhoneFiles.Free) { Here = _ => ph.Session is not null };
+                    files.Came += (_, f) => came.Enqueue(f);
+                    var numbers = new List<string>();
+                    ph.Filed = o => { if (o.Text("t") == "filegot") lock (numbers) if (!numbers.Contains(o.Text("f"))) numbers.Add(o.Text("f")); files.Said(pc, o); };
+                    ph.Piece = p => files.Got(pc, p);
+                    JsonElement S() { ph.Ping(); return ph.Last("state") ?? default; }
+                    void With(string text, params string[] paths)
+                    {
+                        lock (numbers) numbers.Clear();
+                        foreach (var p in paths) files.Send(pc, p);
+                        Until(() => { lock (numbers) return numbers.Count == paths.Length; }, 8);
+                        lock (numbers) ph.Say(new() { ["t"] = "do", ["id"] = Guid.NewGuid().ToString("N"), ["text"] = text, ["spoken"] = false, ["files"] = new System.Text.Json.Nodes.JsonArray([.. numbers.Select(n => (System.Text.Json.Nodes.JsonNode)n)]) });
+                    }
+                    bool Same(string name, byte[] what, double seconds = 10) => Until(() => came.Any(f => f.Name == name && File.ReadAllBytes(f.Path).AsSpan().SequenceEqual(what)), seconds);
+                    Check("the phone reaches the PC", ph.Join(8) && Until(() => S().Text("pc") == Environment.MachineName && S().GetProperty("ready").GetBoolean(), 8), LogTail());
+                    Check("and hears how large a file may be", S().TryGetProperty("files", out var most) && most.GetInt64() > 1_000_000, S().ToString());
+
+                    var kept = Path.Combine(Data, "Raptra");
+                    var letter = Some(700_000);
+                    With("", Make(hand, "letter வணக்கம்.pdf", letter));
+                    Check("a file without words is put into the folder", Until(() => File.Exists(Path.Combine(kept, "letter வணக்கம்.pdf")), 10) && File.ReadAllBytes(Path.Combine(kept, "letter வணக்கம்.pdf")).AsSpan().SequenceEqual(letter), LogTail());
+
+                    var n = Tasks().Count;
+                    _model.Play("ANSWER\nThe rent is 850 euros a month.");
+                    With("what is the rent", Make(hand, "rent.txt", "The rent is 850 euros a month, due on the first."u8.ToArray()));
+                    Check("a question about a document is answered on the phone", Until(() => S().Text("answer").Contains("850 euros"), 20), S() + LogTail());
+                    Check("the model read what is in it", _model.Requests.Any(r => r.Contains("due on the first") && r.Contains("what is the rent")), $"{_model.Requests.Count} requests");
+                    Check("and nothing was clicked for that", Until(() => Tasks().Count > n, 4) && Tasks()[0] is { Landed: true, Steps.Count: 0 }, Say(Tasks().FirstOrDefault()));
+
+                    fx.Mark(); _model.Play($"WORK\nThe name of the new page is Harbour 7.\n---\nclick {At("save")}\ndone \"saved\"\n"); Front(fx.Window);
+                    n = Tasks().Count;
+                    With("save this page under the name in the note please", Make(hand, "note.txt", "Harbour 7"u8.ToArray()));
+                    Check("work that needs a file is done on the PC", Until(() => Tasks().Count > n, 20) && fx.Saw("click save"), string.Join(" / ", fx.New) + Say(Tasks().FirstOrDefault()));
+                    Check("and the work knows what the file says", _model.Requests.Count > 1 && _model.Requests.Skip(1).Any(r => r.Contains("Harbour 7") && r.Contains("system copy file 1")), $"{_model.Requests.Count} requests");
+
+                    // To the phone
+                    var plan = Some(900_000);
+                    Directory.CreateDirectory(Path.Combine(Places, "work"));
+                    Make(Path.Combine(Places, "work"), "Harbour plan 2026.pdf", plan);
+                    var draft = Make(Places, "Harbour draft.pdf", Some(2000));
+                    _model.Play("done \"not needed\"\n");
+                    ph.Do("send me the harbour plan file");
+                    Check("“send me the harbour plan file” finds it and sends it, without a model", Same("Harbour plan 2026.pdf", plan) && _model.Requests.Count == 0, LogTail() + S());
+                    ph.Do("send the harbour pdf to my phone");
+                    Check("two that fit: it says which, and sends none", Until(() => S().ToString() is var s && s.Contains("Harbour draft.pdf") && s.Contains("Harbour plan 2026.pdf"), 6) && came.Count == 1, S().ToString());
+                    ph.Do("send a screenshot to my phone");
+                    Check("a picture of the screen", Until(() => came.Any(f => f.Name.StartsWith("Screenshot ") && f.Size > 5000), 10), LogTail());
+                    ph.Do(@$"send {draft} to my phone");
+                    Check("a file by its whole path", Same("Harbour draft.pdf", File.ReadAllBytes(draft)), LogTail());
+
+                    // What is found by no name is for the model, and it knows the way.
+                    var tax = Some(3000);
+                    var hidden = Make(hand, "Steuer.pdf", tax);
+                    n = Tasks().Count;
+                    _model.Play($"open \"system send {hidden.Replace('\\', '/')} to my phone\"\n---\ndone \"It is on your phone\"\n");
+                    ph.Do("send the tax papers of last year to my phone");
+                    Check("what is not found by its name goes to the model, and it sends it", Same("Steuer.pdf", tax, 20) && Until(() => Tasks().Count > n, 8), string.Join(" / ", came.Select(f => f.Name)) + LogTail() + Say(Tasks().FirstOrDefault()) + string.Join("\n#### ", _model.Requests.Select(r => System.Text.RegularExpressions.Regex.Replace(r, "base64,[A-Za-z0-9+/=]+", "…") is var x ? x[Math.Max(0, x.Length - 1500)..] : "")));
+                    Check("the model was told how", _model.Requests.Count > 0 && _model.Requests[0].Contains("to my phone"), _model.Requests.Count);
+
+                    // “Send to > My phone” in the Explorer
+                    var (one, two) = (Some(40_000), Some(50_000));
+                    var i = new ProcessStartInfo(_exe) { ArgumentList = { "--to-phone", Make(hand, "right one.docx", one), Make(hand, "right zwei.docx", two) }, UseShellExecute = false };
+                    i.Environment["RAPTRA_DATA"] = Data; i.Environment["RAPTRA_VAULT"] = Vault;
+                    using (var second = Process.Start(i)!) second.WaitForExit(8000);
+                    Check("“Send to” in the Explorer sends all that is selected", Same("right one.docx", one) && Same("right zwei.docx", two), LogTail());
+                    Check("and opens no window for it", Win("Raptra") is null, null);
+                    Check("the log names no file", !LogTail(4000).Contains("arbour") && !LogTail(4000).Contains("Steuer") && !LogTail(4000).Contains("rent"), string.Join(" / ", LogTail(4000).Split('\n').Where(l => l.Contains("arbour") || l.Contains("Steuer") || l.Contains("rent")).Take(4)));
+                }
+                finally { StopApp(); KeyVault.Delete($"phone-{id}"); }
+            }
+            // “Tell me when …”, asked on a phone, and what comes to it without being asked.
+            void Watching()
+            {
+                if (KeyVault.Vault != Vault) throw new InvalidOperationException("the tests would touch the user's own keys, so nothing was tried");
+                using var relay = new FakeRelay();
+                var secret = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+                const string id = "e2ewatch";
+                if (Directory.Exists(Places)) Directory.Delete(Places, true);
+                Directory.CreateDirectory(Places);
+                try
+                {
+                    KeyVault.Save($"phone-{id}", Convert.ToBase64String(secret));
+                    var phones = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["Id"] = id, ["Name"] = "Test phone" });
+                    var with = Knowing(("PhoneOn", true), ("Phones", phones), ("PhoneRelay", relay.Address), ("DriveAllowed", true), ("Mode", "Drive"), ("PhoneSees", true));
+                    StartApp(with);
+                    using var ph = new CodePhone(relay.Address, secret, "Test phone");
+                    JsonElement S() { ph.Ping(); return ph.Last("state") ?? default; }
+                    string[] Watched() => S() is { ValueKind: JsonValueKind.Object } s && s.TryGetProperty("watch", out var w) ? [.. w.EnumerateArray().Select(v => $"{v.Text("what")}|{v.Text("seen")}|{v.Text("id")}")] : ["?"];
+                    var answered = new HashSet<string>();
+                    // As a phone does it: every bell is answered, and shown once.
+                    List<JsonElement> Bells() { List<JsonElement> all; lock (ph.Got) all = ph.Got.Where(o => o.Text("t") == "bell").GroupBy(o => o.Text("id")).Select(g => g.First()).ToList(); foreach (var b in all) if (answered.Add(b.Text("id"))) ph.Say(new() { ["t"] = "bellgot", ["id"] = b.Text("id") }); return all; }
+                    bool Rang(string text, double seconds) => Until(() => Bells().Any(b => b.Text("text").Contains(text)), seconds);
+                    Check("the phone reaches the PC", ph.Join(8) && Until(() => S().Text("pc") == Environment.MachineName && S().GetProperty("ready").GetBoolean(), 8), LogTail());
+
+                    var part = Path.Combine(Places, "harbour film.mp4.crdownload");
+                    File.WriteAllBytes(part, new byte[1000]);
+                    _model.Play("done \"not needed\"\n");
+                    ph.Do("tell me when the download is finished");
+                    Check("the PC keeps watch, and the phone sees it", Until(() => Watched() is [var one] && one.StartsWith("the download is finished|still loading|"), 10) && _model.Requests.Count == 0, string.Join(" / ", Watched()) + LogTail());
+                    Check("it says so", S().Text("answer").Contains("I keep watch") && S().Text("answer").Contains("on your phone"), S().Text("answer"));
+                    Check("and in its window on the PC", Until(() => Part("Raptra", "Stop keeping watch: the download is finished") is not null, 4) || Win("Raptra") is null, null);
+                    Check("nothing rings before it has happened", Bells().Count == 0);
+                    File.Move(part, Path.Combine(Places, "harbour film.mp4"));
+                    Check("it has happened: the phone hears it", Rang("harbour film.mp4", 20) && Watched().Length == 0, LogTail());
+                    var had = Bells().Count;
+                    Thread.Sleep(5000);
+                    int Times() { lock (ph.Got) return ph.Got.Count(o => o.Text("t") == "bell" && o.Text("text").Contains("harbour film.mp4")); }
+                    Check("once, because the phone said that it heard it", Bells().Count == had && Times() <= 2, Times());
+
+                    // What only the model can see, and something to do after it
+                    fx.Mark(); Front(fx.Window);
+                    _model.Play("NO: 43 percent\n---\nYES: The export is done\n---\nYES: The export is done\n");
+                    ph.Do("tell me when the export is done, then click save");
+                    Check("the model looks, and the phone hears what it sees", Until(() => Watched() is [var one] && one.Contains("the export is done, then: click save|43 percent"), 15), string.Join(" / ", Watched()) + LogTail());
+                    Check("it was asked with what is waited for, and a picture", _model.Requests.Count == 1 && _model.Requests[0].Contains("the export is done") && _model.Requests[0].Contains("image"), _model.Requests.Count);
+
+                    // A restart in the middle of it
+                    StopApp();
+                    StartApp(with, fresh: false);
+                    lock (ph.Got) ph.Got.RemoveAll(o => o.Text("t") == "state"); // that one was from before
+                    Check("after a restart it keeps watch on", Until(() => { ph.Again(); return ph.Session is not null; }, 15) && Until(() => Watched() is [var one] && one.StartsWith("the export is done, then: click save|"), 15), string.Join(" / ", Watched()) + LogTail());
+                    Front(fx.Window);
+                    Check("it has happened: what was to follow is done", Until(() => { Bells(); return fx.Saw("click save"); }, 60), string.Join(" / ", fx.New) + $" {_model.Requests.Count} requests" + LogTail());
+                    Check("the model was sure of it twice", _model.Requests.Count >= 2, _model.Requests.Count);
+                    Check("and the phone heard both", Rang("click save", 4), string.Join(" / ", Bells().Select(b => b.Text("text"))));
+
+                    ph.Do("set a timer for 2 seconds");
+                    Check("a timer rings on the phone, too", Rang("is over", 8) || Rang("are over", 1), string.Join(" / ", Bells().Select(b => b.Text("text"))) + LogTail());
+
+                    _model.Play("NO: nothing yet\n");
+                    ph.Do("keep an eye on the price and tell me when it changes");
+                    var there = Until(() => Watched().Length == 1, 8);
+                    if (there) ph.Say(new() { ["t"] = "unwatch", ["id"] = Watched()[0].Split('|')[^1] });
+                    Check("ended on the phone", there && Until(() => Watched().Length == 0, 5), string.Join(" / ", Watched()));
+                    Check("the log does not say what it was about", !LogTail(4000).Contains("export") && !LogTail(4000).Contains("harbour") && !LogTail(4000).Contains("43 percent"), string.Join(" / ", LogTail(4000).Split('\n').Where(l => l.Contains("export") || l.Contains("harbour") || l.Contains("43 percent")).Take(4)));
+                }
+                finally { StopApp(); KeyVault.Delete($"phone-{id}"); }
+            }
             // A phone made of code, through a relay of our own. Nobody touches the PC.
             void Phone()
             {

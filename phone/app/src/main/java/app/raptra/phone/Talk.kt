@@ -57,6 +57,8 @@ object Talk {
     }
     /** That did not arrive, or the PC is gone. */
     fun lost(app: App, words: String) { if (replies.open) { replies.drop(); if (may(app)) say(app, Tongue.say(words, app.store.tongue), Replies.Kind.Result, lang = app.store.tongue) } }
+    /** Something came that nobody asked for just now. */
+    fun tell(app: App, words: String) { if (app.store.talk && !app.agent.on && !hearing) say(app, words) }
     fun drop() { replies.drop(); quiet() }
 
     private fun tick(app: App) { main.removeCallbacksAndMessages(TICK); if (replies.open) main.postAtTime({ look(app) }, TICK, SystemClock.uptimeMillis() + 350) }

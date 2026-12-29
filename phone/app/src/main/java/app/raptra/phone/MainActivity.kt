@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.delay
@@ -73,14 +75,27 @@ import kotlinx.serialization.json.JsonObject
 class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); asked(intent) }
     /** The assistant button of the phone, or that of a headset: it listens at once. */
-    private fun asked(i: Intent?) { if (i?.action == Intent.ACTION_ASSIST || i?.action == Intent.ACTION_VOICE_COMMAND) Hey.pressed++ }
+    private fun asked(i: Intent?) {
+        if (i?.action == Intent.ACTION_ASSIST || i?.action == Intent.ACTION_VOICE_COMMAND) Hey.pressed++
+        if (i?.action == Intent.ACTION_SEND || i?.action == Intent.ACTION_SEND_MULTIPLE) shared(i)
+    }
+    /** From the Share menu of another app. Nothing happens on the PC before the user says what to do with it. */
+    private fun shared(i: Intent) {
+        val app = application as App
+        if (app.pc == null) { app.joinProblem = "Link a PC first. Then share it again."; return }
+        val all = if (i.action == Intent.ACTION_SEND) listOfNotNull(IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java)) else IntentCompat.getParcelableArrayListExtra(i, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+        val words = i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        app.luggage.add(all)
+        if (words.isNotEmpty() && all.isEmpty()) app.draft = words.take(4000)
+    }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         enableEdgeToEdge()
         volumeControlStream = AudioManager.STREAM_MUSIC // the volume keys are for the voice, also between two sentences
         val app = application as App
-        if (b == null) asked(intent)
+        // Not again when it only comes back from the list of recent apps.
+        if (b == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) asked(intent)
         setContent {
             val dark = isSystemInDarkTheme()
             val c = if (dark) Dark else Light
@@ -218,7 +233,10 @@ private fun Remote(app: App) {
         settings = false
         if (Hey.may(context)) voice.start(app.store.tags, true) else assistant.launch(Manifest.permission.RECORD_AUDIO)
     }
-    fun send() { if (text.isBlank()) return; Hey.called = false; app.ask(text, false); text = ""; check = false; focus.clearFocus(); mayNotify() }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(app.draft, looking) { if (!looking) app.draft?.let { text = it; app.draft = null; voice.cancel() } }
+    val along = app.luggage.picked.isNotEmpty() && app.state?.part("question") == null
+    fun send() { if (text.isBlank() && !along || app.luggage.picked.isNotEmpty() && !Sort.small(text.trim()) && app.luggage.stuck()) return; Hey.called = false; app.ask(text, false); text = ""; check = false; adding = false; focus.clearFocus(); mayNotify() }
     fun talk() {
         if (voice.on) { voice.stop(); return }
         Hey.called = false
@@ -279,6 +297,8 @@ private fun Remote(app: App) {
             s?.text("note")?.takeIf { it.isNotEmpty() }?.let { Card(spark = c.wait) { Note(it, color = c.ink) } }
             // Somebody waits for the answer: nothing stands above it.
             if (question != null) Question(question, app) { voice.cancel() }
+            BellCards(app)
+            Arrivals(app)
             // On top, also before the PC is there: nothing may push them away under a finger that aims at one.
             Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
                 Tile(R.drawable.screen, "Live view", if (app.store.agent && app.agent.names.isNotEmpty()) "With ${app.agent.name}" else "See it and talk", "Live: see the PC and talk", here, false, Modifier.weight(1f).fillMaxHeight()) { voice.cancel(); looking = true }
@@ -287,7 +307,10 @@ private fun Remote(app: App) {
             val opens = s?.on("apps") == true
             if (opens || app.shortcuts.chosen.isNotEmpty()) ShortcutCard(app) else if (here) Note("To open apps of the PC from here, update Raptra on the PC.")
             Spacer(Modifier.onPlaced { stream = it.positionInParent().y.toInt() })
-            app.sending?.let { (_, t) -> Card { Part("On its way to ${pc.name}"); Spacer(Modifier.height(8.dp)); Text(t) } }
+            WatchCard(app)
+            Travelling(app)
+            if ((s?.number("waits") ?: 0.0) > 0 && app.luggage.bundle == null && app.luggage.picked.isEmpty() && app.sending == null) Card(spark = c.wait) { Note("${pc.name} waits for files that were on their way when Raptra was closed here. Please choose them again.", color = c.ink); Say("Never mind", { app.never() }, Modifier.offset(x = (-10).dp), c.ink2) }
+            if (app.luggage.bundle == null) app.sending?.let { (_, t) -> Card { Part("On its way to ${pc.name}"); Spacer(Modifier.height(8.dp)); Text(t) } }
             if (task != null) Task(s, task)
             if (asks.isNotEmpty()) Card(spark = c.wait) { Part("Raptra asks", color = c.wait, bar = c.wait); Spacer(Modifier.height(8.dp)); SelectionContainer { Text(asks) }; Spacer(Modifier.height(6.dp)); Note("Say or type your answer.") }
             else if (answer.isNotEmpty()) Card(spark = c.good) {
@@ -300,7 +323,7 @@ private fun Remote(app: App) {
             val trouble = s?.text("trouble").orEmpty()
             if (trouble.isNotEmpty() && trouble != task?.text("problem")) Card(spark = c.bad) { Note(trouble, color = c.ink) }
             if (task != null && !busy && question == null) Say("Clear", { app.clear() }, color = c.ink2)
-            if (task == null && answer.isEmpty() && app.sending == null && question == null) Ideas(app, s?.text("left").orEmpty()) { app.ask(it, false); mayNotify() }
+            if (task == null && answer.isEmpty() && app.sending == null && app.luggage.bundle == null && question == null) Ideas(app, s?.text("left").orEmpty()) { app.ask(it, false, alone = true); mayNotify() }
         }
     }
     // The dock: words on the left, the voice on the right.
@@ -308,6 +331,7 @@ private fun Remote(app: App) {
         Column(Modifier.fillMaxWidth().background(c.sunken)) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(c.edge))
             Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 8.dp)) {
+                Packed(app, adding && !voice.on) { adding = false }
                 val shown = voice.problem ?: if (check) "Is this right? Then send it." else Talk.trouble
                 if (voice.on) {
                     Text(voice.words.ifEmpty { if (question != null) "Listening. ${sayIt(app)}." else if (asks(s)) "Listening for your answer" else "Listening" }, Modifier.fillMaxWidth().padding(bottom = 10.dp), color = if (voice.words.isEmpty()) c.ink2 else c.ink, fontSize = 18.sp, lineHeight = 25.sp, textAlign = TextAlign.Center, maxLines = 5)
@@ -316,7 +340,8 @@ private fun Remote(app: App) {
                 } else {
                     if (shown != null) Note(shown, Modifier.fillMaxWidth().padding(bottom = 8.dp), color = if (voice.problem != null) c.bad else c.wait)
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TextBar(text, { text = it }, if (asks(s)) "Your answer" else if (busy) "Type" else if (Hey.on) "“Hey Raptra”, or type" else "Type an order", Modifier.weight(1f)) { send() }
+                        Plus(app, adding) { adding = it }
+                        TextBar(text, { text = it }, if (asks(s) || question != null && app.luggage.picked.isNotEmpty()) "Your answer" else if (along) (if (app.luggage.picked.size > 1) "What to do with them?" else "What to do with it?") else if (busy) "Type" else if (Hey.on) "“Hey Raptra”, or type" else "Type an order", Modifier.weight(1f), can = along) { send() }
                         if (busy) Key(R.drawable.stop, "Stop", { app.stop() }, size = 56.dp, plate = c.bad, tint = if (c.dark) Color.Black else Color.White, sign = 26.dp)
                         Key(R.drawable.mic, "Talk", { talk() }, size = 56.dp, plate = c.fill, tint = c.onFill, sign = 28.dp)
                     }
@@ -336,6 +361,8 @@ private fun Remote(app: App) {
             }
         }
     }
+    // The keyboard belongs to the field on this page. Another page over it would open half covered.
+    LaunchedEffect(looking, settings, sealing) { if (looking || settings || sealing) focus.clearFocus() }
     // What lies under another page is not read aloud.
     val under = Modifier.fillMaxSize().safeDrawingPadding().imePadding().then(if (looking || settings || sealing) Modifier.clearAndSetSemantics {} else Modifier)
     // Held sideways, the page is on the left and everything to talk with on the right, as in the live view.
@@ -369,10 +396,10 @@ internal fun Field(text: String, change: (String) -> Unit, hint: String, modifie
 
 /** Enter sends. A pasted text may have lines. */
 @Composable
-internal fun TextBar(text: String, change: (String) -> Unit, hint: String, modifier: Modifier = Modifier, lines: Int = 5, send: () -> Unit) {
+internal fun TextBar(text: String, change: (String) -> Unit, hint: String, modifier: Modifier = Modifier, lines: Int = 5, can: Boolean = false, send: () -> Unit) {
     val c = LocalPaint.current
     Field(text, { if (it.endsWith("\n") && it.trim() == text.trim()) send() else change(it) }, hint, modifier, lines = lines, options = KeyboardOptions(imeAction = ImeAction.Send), actions = KeyboardActions(onSend = { send() }),
-        after = if (text.isBlank()) null else { { Key(R.drawable.send, "Send", send, tint = c.accentText) } })
+        after = if (text.isBlank() && !can) null else { { Key(R.drawable.send, "Send", send, tint = c.accentText) } })
 }
 
 /** One of the two large plates on the first page. */
@@ -529,7 +556,7 @@ private fun Ideas(app: App, left: String, pick: (String) -> Unit) {
             }
         }
     } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (t in listOf("What is on the screen?", "Pause the music", "Volume 40", "Battery"))
+        for (t in listOf("What is on the screen?", "Pause the music", "Volume 40", "Battery") + (if ((app.state?.number("files") ?: 0.0) > 0) listOf("Send me a screenshot") else emptyList()) + (if (app.state?.containsKey("watch") == true) listOf("Tell me when the download is finished") else emptyList()))
             Box(Modifier.heightIn(min = 44.dp).clip(Medium).background(c.raised).border(1.dp, c.edge, Medium).clickable(role = Role.Button) { pick(t) }.padding(horizontal = 16.dp), Alignment.Center) { Text(t, fontFamily = Narrow, fontWeight = FontWeight.Medium, fontSize = 16.sp) }
     }
 }

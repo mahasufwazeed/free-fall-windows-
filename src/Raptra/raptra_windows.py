@@ -12,7 +12,8 @@ worked, which unticks a box or sends twice. They get one more line after each st
 On a Mac the brain has the line for `open` already. There it only learns what else Raptra can do with it.
 
 What Live and the brain's questions need is in raptra_windows_live.py, long tasks are in
-raptra_windows_agent.py. The user is answered in the language they ask in: raptra_windows_tongue.py.
+raptra_windows_agent.py. The user is answered in the language they ask in: raptra_windows_tongue.py. What the user sends
+from the phone is read in raptra_windows_files.py, and raptra_windows_watch.py looks for what the user waits for.
 """
 
 import importlib.util
@@ -22,6 +23,8 @@ import sys
 START_LINE = "- Press win to open Start, ctrl+l for the browser address bar, ctrl+t for a new tab and alt+tab to switch apps."
 OPEN_LINES = """- To open an app, a folder or a website, or to switch to an app, write open "Name" (open "Notepad", open "Downloads", open "https://example.com"). Never use the Start menu (win) or alt+tab for that: system-wide shortcuts do not reach the app you are working in.
 - The PC's own controls work the same way: open "system volume 40", "system mute", "system brightness 70", "system play", "system pause", "system minimise", "system maximise", "system snap left", "system close window", "system show desktop", "system screenshot", "system battery", "system settings bluetooth", "system lock", "system sleep", "system restart", "system shut down". Raptra asks the user itself where that is needed.
+- To put a file on the user's own phone: open "system send budget.xlsx to my phone" (its name or whole path), "system send the selected file to my phone" for what is selected in the file manager, "system send a screenshot to my phone", "system send the clipboard to my phone". It needs no email, no cable and no other app.
+- When the user wants to be told later that something has happened ("tell me when the export is done"), do not wait for it yourself: open "system tell me when the export is done", then done. Raptra keeps watch and tells the user on the PC and on the phone.
 - Prefer keyboard shortcuts inside an app: ctrl+l focuses a browser address bar, ctrl+t opens a new tab, ctrl+n a new window or document.
 - To pick several items of a list: click the first, then hold ctrl, click each other one, release ctrl.
 - Look at a tick box before you click it, and click only when its state must change. The note after a click says its new state ("Agree" is now checked): then it is done, do not click it again."""
@@ -155,6 +158,59 @@ def patient():
     loop.Brain._finalize, loop.Brain._small_change = _finalize, _small_change
 
 
+def own_phone():
+    """“send” is a risky word, and rightly so. But a file for the phone that the user linked themselves goes to nobody else,
+    and the app sends it nowhere else: that needs no question."""
+    import re
+
+    from freefall.safety import gate
+
+    assess = gate.SafetyGate.assess
+    ours = re.compile(r"system send [^\r\n]{1,600} to (?:my|the) phone", re.IGNORECASE)
+
+    async def assessed(self, cmd, *args, **kw):
+        if cmd.verb == "open" and any(isinstance(v, str) and ours.fullmatch(v.strip()) for v in cmd.args.values()):
+            return gate.Verdict("allow", "to the user's own phone")
+        return await assess(self, cmd, *args, **kw)
+
+    gate.SafetyGate.assess = assessed
+
+
+def no_window():
+    """`open "system volume 40"` opens nothing: the app does it and says whether it worked. But the brain waited for an app of
+    that name in front, refused every "done" after it, and asked the model again and again."""
+    from freefall.brain import loop
+
+    B = loop.Brain
+    check, verify, report = B._app_check, B._verify_done, B._report
+    # What stands in `_opened` is the app's answer, such as “Volume 40%”, so the line itself is remembered.
+    ours = lambda self: getattr(self, "_ours", None)
+
+    def _app_check(self):
+        return None if ours(self) else check(self)
+
+    def _report(self, cmd, *args, **kw):
+        if cmd.verb in loop.MUTATING:
+            line = str(cmd.args.get("text", "")) if cmd.verb == "open" else ""
+            here = line.strip().lower().startswith("system ")
+            ok = bool(self.confirmed) and self.confirmed[-1].endswith("(ok)")
+            self._all_ours = here and ok and getattr(self, "_all_ours", True)
+            if cmd.verb == "open" and ok:
+                self._ours = line.strip() if here else None
+        return report(self, cmd, *args, **kw)
+
+    async def _verify_done(self, summary):
+        # Nothing but that was done, and the app said it worked. A file that went to the phone is on no screenshot, and a
+        # second try would send it twice.
+        if ours(self) and getattr(self, "_all_ours", False):
+            return 1.0
+        if ours(self):
+            summary = f"{summary}\n(The computer itself did this and confirmed it, and a screenshot need not show it: {ours(self)[:200]})"
+        return await verify(self, summary)
+
+    B._app_check, B._verify_done, B._report = _app_check, _verify_done, _report
+
+
 def teach_more(name):
     # By its path: this folder is not one that Python looks in.
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
@@ -165,7 +221,7 @@ def teach_more(name):
 
 
 if __name__ == "__main__":
-    for what, lesson in (("name", own_name), ("instructions", lambda: teach(on_this_pc(sys.argv))), ("patience", patient), ("answers in the user's language", lambda: teach_more("raptra_windows_tongue")), ("live tools", lambda: teach_more("raptra_windows_live")), ("long tasks", lambda: teach_more("raptra_windows_agent"))):
+    for what, lesson in (("name", own_name), ("instructions", lambda: teach(on_this_pc(sys.argv))), ("patience", patient), ("own phone", own_phone), ("orders to the PC itself", no_window), ("answers in the user's language", lambda: teach_more("raptra_windows_tongue")), ("live tools", lambda: teach_more("raptra_windows_live")), ("long tasks", lambda: teach_more("raptra_windows_agent")), ("files from the phone", lambda: teach_more("raptra_windows_files")), ("keeping watch", lambda: teach_more("raptra_windows_watch"))):
         try:
             lesson()
         except (ImportError, AttributeError, OSError) as e:

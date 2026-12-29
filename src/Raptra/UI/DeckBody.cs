@@ -92,6 +92,16 @@ public partial class Deck
         var left = _app.Left;
         LeftCard.Visibility = left is null ? Visibility.Collapsed : Visibility.Visible;
         if (left is not null) LeftText.Text = $"{(left.Title.Length > 140 ? left.Title[..140] + "…" : left.Title)}\n{(left.Steps.Count > 1 ? $"{left.Done} of {left.Steps.Count + left.Then.Count} parts done. " : "")}{left.Summary}";
+        WatchCard.Visibility = _app.Vigils.All.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        WatchList.Children.Clear();
+        foreach (var v in _app.Vigils.All)
+        {
+            var end = Ui.Button("End", () => _app.Unwatch(v.Id), "Ghost");
+            AutomationProperties.SetName(end, $"Stop keeping watch: {v.Line}");
+            var row = SettingsWindow.Row(v.Line, v.Seen.Length > 0 ? v.Seen : null, end);
+            row.Margin = new(0, 6, 0, 0);
+            WatchList.Children.Add(row);
+        }
         MemoryCard.Visibility = _app.OffersMemory && !_app.IsBusy && !_app.NeedsConsent ? Visibility.Visible : Visibility.Collapsed;
         FlowPanel.Visibility = _app.Workflows.All.Count > 0 && !_app.IsBusy ? Visibility.Visible : Visibility.Collapsed;
         FlowList.Children.Clear();

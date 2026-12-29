@@ -55,8 +55,20 @@ class PhoneTest: XCTestCase {
         field.tap()
         _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
         field.typeText(text)
-        let now = field.value as? String ?? ""
-        say("in the field “\(name)”: \(now.count) of \(text.count) characters")
+        // The page lives in a process of its own, and what it shows is known here a moment later. Nothing is typed a second time.
+        let typed = Date()
+        var now = "", seen: [String] = []
+        repeat {
+            now = field.value as? String ?? ""
+            if seen.last != "\(now.count)" { seen.append("\(now.count)") }
+            if now.lowercased() == text.lowercased() { break }
+            usleep(200_000)
+        } while Date().timeIntervalSince(typed) < 12
+        say(String(format: "in the field “%@”: %d of %d characters after %.1f s, seen on the way: %@", name, now.count, text.count, Date().timeIntervalSince(typed), seen.joined(separator: " ")))
+        if now.lowercased() != text.lowercased() {
+            shot("not-typed")
+            say("the keyboard is \(app.keyboards.firstMatch.exists ? "there" : "not there"), the field has \(field.value(forKey: "hasKeyboardFocus") as? Bool == true ? "the" : "no") focus")
+        }
         XCTAssertEqual(now.lowercased(), text.lowercased(), "the keyboard did not bring everything into “\(name)”")
     }
     /// The four digits are there for as long as the PC has not said yes, so they are read in one go.
@@ -85,8 +97,13 @@ final class CompanionTests: PhoneTest {
         app.launch()
         try need(button("Scan the code"), "the page inside the app", 60)
         shot("first")
-        try tap("Paste the code")
-        try write("not a pairing code", in: "Code")
+        // Several times from a fresh start: in one of three runs the field was still empty right after the typing.
+        for round in 1...5 {
+            try tap("Paste the code", 40)
+            say("round \(round)")
+            try write("not a pairing code", in: "Code")
+            if round < 5 { app.terminate(); app.launch() }
+        }
         try tap("Connect")
         try need(words("That is not the code"), "that this is no code")
         guard let code = env["RAPTRA_CODE"], !code.isEmpty else { throw XCTSkip("Start with tools/ios_test.mjs to test the real encrypted link.") }
@@ -116,6 +133,46 @@ final class CompanionTests: PhoneTest {
         app.launch()
         try need(words("Linked · "), "the link after a new start", 40)
         shot("again")
+        try cut()
+    }
+}
+
+/// The +: a photo of this iPhone goes to the PC with an order. In the app of this folder, whose page gets the iPhone's own picker.
+@MainActor
+final class PlusTests: PhoneTest {
+    func testSendPhoto() throws {
+        continueAfterFailure = false
+        guard let code = env["RAPTRA_CODE"], !code.isEmpty else { throw XCTSkip("Start with tools/ios_test.mjs.") }
+        app = XCUIApplication()
+        app.launch()
+        try tap("Paste the code", 60)
+        try write(code, in: "Code")
+        try tap("Connect")
+        try digits()
+        try need(words("Linked · Shadow"), "the link", 60)
+        let plus = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", "Add photos, videos or files")).firstMatch
+        try need(plus, "the +").tap()
+        // iOS asks where from, then shows its photos.
+        let library = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Photo Library")).firstMatch
+        if library.waitForExistence(timeout: 15) { shot("where"); library.tap() }
+        let photo = app.images.matching(NSPredicate(format: "identifier == %@ OR label BEGINSWITH[c] %@", "PXGGridLayout-Info", "Photo,")).firstMatch
+        if !photo.waitForExistence(timeout: 40) { shot("failed"); print("ON THE SCREEN\n\(app.debugDescription)"); throw Missing(what: "a photo") }
+        sleep(2)
+        shot("photos")
+        // The photos belong to another program, so they are there but cannot be tapped by name.
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        sleep(2)
+        shot("chosen")
+        for name in ["Add", "Done"] where app.buttons[name].exists { app.buttons[name].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); say("chose with \(name)"); break }
+        try need(app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] %@ AND label ENDSWITH[c] %@", "Take ", " off")).firstMatch, "the photo above the text", 40)
+        shot("picked")
+        try write("what is in this photo", in: "What to do with it?")
+        try tap("Send")
+        // On its way, or done already: a small photo is quicker than this test.
+        try need(words("what is in this photo"), "the order that went with it", 20)
+        try need(button("Add photos, videos or files").exists ? button("Add photos, videos or files") : plus, "the first page again", 60)
+        sleep(6)
+        shot("sent")
         try cut()
     }
 }

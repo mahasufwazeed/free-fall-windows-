@@ -25,12 +25,12 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Raptra Setup")]
 [assembly: AssemblyProduct("Raptra")]
 [assembly: AssemblyCopyright("Raptra contributors, MIT License")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 static class Setup
 {
-    public const string Name = "Raptra", Version = "1.2.0", Marker = "raptra-files.txt";
+    public const string Name = "Raptra", Version = "1.3.0", Marker = "raptra-files.txt";
     const string Uninstalls = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\", AppKey = Uninstalls + "Raptra", RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     // The name before version 1.0.
     const string OldName = "Freefall for Windows", OldKey = Uninstalls + "FreefallForWindows", OldMarker = "freefall-files.txt";
@@ -44,6 +44,8 @@ static class Setup
     public static bool HasFiles { get { return Assembly.GetExecutingAssembly().GetManifestResourceInfo("files.zip") != null; } }
     public static string DefaultFolder { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\Raptra"); } }
     static string StartMenu(string name) { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), name + ".lnk"); }
+    /// "Send to" in the menu of the right mouse button.
+    static string SendTo { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.SendTo), "My phone (Raptra).lnk"); } }
     static string Desktop(string name) { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), name + ".lnk"); }
 
     [STAThread]
@@ -182,6 +184,7 @@ static class Setup
         if (filesOnly) return;
 
         Shortcut(StartMenu(Name), exe, folder);
+        Shortcut(SendTo, exe, folder, "--to-phone");
         if (desktop || old != null && File.Exists(Desktop(OldName))) Shortcut(Desktop(Name), exe, folder);
         if (old != null)
         {
@@ -206,11 +209,12 @@ static class Setup
         SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);
     }
 
-    static void Shortcut(string file, string exe, string folder)
+    static void Shortcut(string file, string exe, string folder, string with = "")
     {
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
         dynamic l = shell.CreateShortcut(file);
         l.TargetPath = exe;
+        l.Arguments = with;
         l.WorkingDirectory = folder;
         l.Description = "Sees. Dives. Strikes.";
         l.Save();
@@ -261,7 +265,7 @@ static class Setup
         RemoveFiles(folder, Marker);
         if (!args.Contains("/FILESONLY"))
         {
-            foreach (var l in new[] { StartMenu(Name), Desktop(Name) }) try { File.Delete(l); } catch (IOException) { }
+            foreach (var l in new[] { StartMenu(Name), Desktop(Name), SendTo }) try { File.Delete(l); } catch (IOException) { }
             Registry.CurrentUser.DeleteSubKeyTree(AppKey, false);
             using (var run = Registry.CurrentUser.OpenSubKey(RunKey, true)) if (run != null) run.DeleteValue(Name, false);
             if (data) RemoveData();

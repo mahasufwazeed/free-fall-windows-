@@ -21,7 +21,7 @@ public sealed partial class AppState
     {
         var h = _session?.Worked() ?? WindowList.Front()?.Hwnd ?? 0;
         var exe = h == 0 ? "" : Processes.Exe(WindowList.OwnerOf(h).Pid);
-        return new(Quick.HasTabs(exe), Quick.IsBrowser(exe), Confirming is not null, Opener.Known, SystemControl.RunningApp);
+        return new(Quick.HasTabs(exe), Quick.IsBrowser(exe), Confirming is not null, Opener.Known, SystemControl.RunningApp) { Phone = _viaPhone };
     }
 
     /// True when it was a command: it is being done, or was answered.
@@ -88,6 +88,12 @@ public sealed partial class AppState
             if (!beside) Steps.Add(step);
             (var how, said) = await One(q, t, step, beside, i == 0, spoken, phone);
             if (how == Went.Gone) return (Stopped, "");
+            if (how == Went.Model && q.What == Do.ToPhone && !beside && all.Count == 1 && asked is not null)
+            {
+                if (ReferenceEquals(Task, t)) { Task = null; Steps.Clear(); ToModel(asked, spoken, false); }
+                return (null, "");
+            }
+            if (how == Went.Model && q.What == Do.ToPhone) { said = "I found no file like that"; (step.State, step.Record.Status) = ("failed", "failed"); how = Went.Failed; }
             if (how == Went.Model && all.Count == 1)
             {
                 // Nothing of exactly that name: the model looks at the screen instead.
@@ -134,7 +140,7 @@ public sealed partial class AppState
                 if (q.Asks && !q.Now && !await AskDirect(q, step)) throw new LineException("bad_command: " + Executor.NotAllowed);
                 if (!beside && (!ReferenceEquals(Task, t) || t.Ended is not null)) return (Went.Gone, "");
                 var h = _session?.Worked() ?? WindowList.Front()?.Hwnd ?? 0;
-                var done = q.What == Do.Guard ? Guarded(q, phone) : q.Clocked ? Clocked(q) : q.System ? await System.Threading.Tasks.Task.Run(() => SystemControl.Run(q, h)) : q.What == Do.CloseApp ? await System.Threading.Tasks.Task.Run(() => SystemControl.CloseApp(q.Text))
+                var done = q.What == Do.Guard ? Guarded(q, phone) : q.What == Do.ToPhone ? await CarryOut(q.Text, h, phone) : q.Clocked ? Clocked(q) : q.System ? await System.Threading.Tasks.Task.Run(() => SystemControl.Run(q, h)) : q.What == Do.CloseApp ? await System.Threading.Tasks.Task.Run(() => SystemControl.CloseApp(q.Text))
                     : _session is { Open: true } s ? await s.Direct(q, first) : throw new LineException("no_target_app");
                 if (done is null) return (Went.Model, "");
                 said = done;
@@ -148,7 +154,8 @@ public sealed partial class AppState
             said = e.Message.StartsWith("open_failed: ") ? char.ToUpperInvariant(e.Message[13]) + e.Message[14..] : e.Message.StartsWith("open_not_found: ") ? char.ToUpperInvariant(e.Message[16]) + e.Message[17..] : Describe.Failure(e.Message);
             (step.State, step.Record.Status, step.Time) = ("failed", "failed", "");
         }
-        Log.Write($"command: {q.Said}: {(ok ? "done" : "failed, " + said)} ({(_run is not null ? "workflow" : spoken ? "voice" : "typed")}, {clock.ElapsedMilliseconds} ms)");
+        // The names of the user's files are nobody's business who gets to read the log.
+        Log.Write($"command: {(q.What == Do.ToPhone ? "Send to the phone" : q.Said)}: {(ok ? "done" : q.What == Do.ToPhone ? "failed" : "failed, " + said)} ({(_run is not null ? "workflow" : spoken ? "voice" : "typed")}, {clock.ElapsedMilliseconds} ms)");
         return (ok ? Went.Done : Went.Failed, said);
     }
 

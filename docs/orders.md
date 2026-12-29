@@ -2,7 +2,7 @@
 
 What you can ask Raptra for, and how it goes about it. [Back to the front page](../README.md)
 
-**On this page:** [Clear orders](#clear-orders) / [Long tasks](#long-tasks) / [Memory](#memory) / [Workflows](#workflows) / [Your language](#your-language) / [Stances](#stances) / [Brains](#brains) / [Live](#live)
+**On this page:** [Clear orders](#clear-orders) / [Keep watch](#keep-watch) / [Files and your phone](#files-and-your-phone) / [Long tasks](#long-tasks) / [Memory](#memory) / [Workflows](#workflows) / [Your language](#your-language) / [Stances](#stances) / [Brains](#brains) / [Live](#live)
 
 ## Clear orders
 
@@ -23,6 +23,38 @@ These need no model and no internet. Your PC understands them itself, and Raptra
 - **In Tamil as well**: "நோட்பேட் ஓபன் பண்ணு", "வால்யூம் 40 வை", "யூடியூப்ல இளையராஜா பாட்டு தேடு", or in Latin letters, "volume kammi pannu".
 - **It asks first** before it closes a window or an app, sends, deletes, restarts, shuts down or signs out. "Do it now" or "yes" goes ahead, "no" leaves it. "Restart the computer, do it now" skips the question.
 - **Passwords, signing in and payments need your click.** A spoken yes is not enough, because anyone in the room could say it.
+
+## Keep watch
+
+"Tell me when the download is finished." Go and do something else: Raptra looks now and then, and rings when it has happened, on the PC and on your phone.
+
+| Say this | How it looks |
+| --- | --- |
+| "Tell me when the download is finished" | At your Downloads folder, every few seconds, without a model |
+| "Tell me when the battery is at 80 percent" | At the battery, without a model |
+| "Let me know when Photoshop has closed" | At the apps that run, without a model |
+| "Tell me when the export is done", "keep an eye on the price and tell me when it changes" | At the screen, with your model |
+| "Tell me when the export is done, **then shut down the computer**" | The same, and then it does that. Something risky still waits for your yes |
+
+- **"What are you watching?"** lists it, and **"stop watching"** ends it. So does *End* in the deck, in Settings > Voice or on the phone.
+- **What it costs with a model**: one picture each time, every 15 seconds in the first ten minutes, then every 40 seconds, and every two minutes after an hour. While nothing on the screen changes, nothing is asked and nothing is paid.
+- It watches the window that was in front when you asked, also when others lie over it. When the PC is locked it cannot look, and says so.
+- Up to five things at once, for six hours, or as long as you say ("for the next two hours"), at most a day. It goes on after a restart of Raptra.
+- When the model cannot be reached six times in a row it tells you, instead of waiting in silence.
+
+## Files and your phone
+
+With a phone in Settings > Phone, files go both ways. [What the phone does with them](phone.md#send-photos-films-and-papers)
+
+| Say this, on the PC or on the phone | What goes to the phone |
+| --- | --- |
+| "Send this to my phone" | What is selected in the Explorer |
+| "Send the newest download to my phone" | The last file in Downloads |
+| "Send rent.pdf to my phone", "send me the harbour plan" | The file of that name. When several fit, it names them and sends none |
+| "Send a screenshot to my phone" | The screen as it is now, with password fields black |
+| "Send what I copied to my phone" | A copied link, text, picture or file |
+
+In the Explorer: right-click > **Send to** > **My phone (Raptra)**. A phone that is not there gets it when it comes back.
 
 ## Long tasks
 

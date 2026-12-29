@@ -62,6 +62,9 @@ public sealed class PhoneHost : IDisposable
     public event Action<PhoneDevice, uint, bool>? Seen;
     /// A piece of sound from its microphone, perhaps twice and not in order.
     public event Action<PhoneDevice, SoundPiece>? Heard;
+    /// What it says about files, and the pieces of one.
+    public event Action<PhoneDevice, JsonElement>? Filed;
+    public event Action<PhoneDevice, byte[]>? Piece;
     public event Action? Changed;
     /// For tests: how many messages a second the relays take. 0: what is known of them.
     public int PerSecond { get; init; }
@@ -201,6 +204,8 @@ public sealed class PhoneHost : IDisposable
         PhoneDevice? from = null;
         JsonDocument? said = null;
         (PhoneDevice From, SoundPiece Piece)? sound = null;
+        PhoneDevice? files = null;
+        byte[]? parcel = null;
         var news = false;
         lock (_gate)
         {
@@ -220,6 +225,12 @@ public sealed class PhoneHost : IDisposable
             {
                 news |= !Here(p);
                 (p.Heard, sound) = (Environment.TickCount64, (talks, piece));
+            }
+            else if (plain is { Length: > 1 } && plain[0] == FilePiece.Mark)
+            {
+                if (p.Device is null) return;
+                news |= !Here(p);
+                (p.Heard, files, parcel) = (Environment.TickCount64, p.Device, plain);
             }
             else
             {
@@ -251,6 +262,7 @@ public sealed class PhoneHost : IDisposable
                         Post(p, new() { ["t"] = "got", ["id"] = id });
                         if (!again) from = p.Device;
                     }
+                    if (t is "file" or "filegot" or "fileno" or "filestop") files = p.Device;
                     if (t == "ping" && !news) Tell(p); // to one that just came the app sends what is true now
                     if (t == "bye") { p.Heard = -Quiet; news = true; }
                 }
@@ -258,6 +270,7 @@ public sealed class PhoneHost : IDisposable
         }
         if (news) Changed?.Invoke();
         if (sound is { } s) Heard?.Invoke(s.From, s.Piece);
+        if (files is not null) { if (parcel is not null) Piece?.Invoke(files, parcel); else if (said is not null) Filed?.Invoke(files, said.RootElement); }
         if (from is not null && said is not null) Wants?.Invoke(from, said.RootElement);
     }
 
@@ -332,6 +345,17 @@ public sealed class PhoneHost : IDisposable
             if (LiveView.Whole(piece) || p.FilmVia is null)
                 p.FilmVia = p.Via is { } best && best == p.Poor && Environment.TickCount64 - p.PoorAt < Poorly && Ways(p).Find(r => r != best && r.Up) is { } other ? other : p.Via;
             if (p.FilmVia is { Up: true } r && _relays.Contains(r)) r.Send(p.Out, packet); else Out(p, packet);
+        }
+    }
+
+    /// A piece of a file. Over one relay, the quicker one, and behind everything else. `other`: another one, because that one swallows them.
+    public void Parcel(PhoneDevice to, byte[] piece, int other)
+    {
+        lock (_gate)
+        {
+            if (_peers.FirstOrDefault(p => p.Device?.Id == to.Id) is not { Now: { } n } p) return;
+            var ways = Ways(p).Where(r => r.Up).OrderBy(r => r == p.Via ? 0 : 1).ToList();
+            if (ways.Count > 0) ways[other % ways.Count].Send(p.Out, n.Pack(piece), last: true);
         }
     }
 

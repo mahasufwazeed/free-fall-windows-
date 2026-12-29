@@ -107,6 +107,8 @@ public sealed class Settings
     /// Another relay than the usual two: "host:port", several with commas.
     public string PhoneRelay { get; set; } = "";
     public bool PhoneSees { get; set; } = true;
+    /// Files may come from the phone.
+    public bool PhoneFiles { get; set; } = true;
     public bool PhoneAwake { get; set; }
 
     [JsonIgnore] public string Model

@@ -193,6 +193,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
     JsonObject Open(string name, bool dry, string? path = null)
     {
         if (path is null && Quick.FromLine(name) is { } q) return System(q, dry);
+        if (path is null && Handed.FromLine(name) is { } h) return FromPhone(h.Copies, h.N, dry);
         if (cfg.PrivateMode && dry) return Planned([$"open {name}"]);
         if (dry) return new() { ["via"] = "dry-run", ["planned"] = Strings([$"open {(path is null ? Opener.Kind(name) : "app")}"]) };
         // The same page twice in a moment is a second try because the first looked slow. One tab is enough.
@@ -231,7 +232,25 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         if (cfg.PrivateMode) throw new LineException("off_target_app");
         if (dry) return Planned([q.Said]);
         if ((q.Asks || q.What == Do.Lock) && AskUser?.Invoke(q.Said, "Raptra always asks before this") != true) throw new LineException(Bad + NotAllowed);
-        return new() { ["via"] = "hid-events", ["open"] = "system", ["opened_app"] = q.Said, ["said"] = SystemControl.Run(q, Worked()) };
+        // To the user's own phone and nowhere else, so no page can talk the model into giving anything away.
+        if (q.What == Do.Watch) return new() { ["via"] = "hid-events", ["open"] = "system", ["opened_app"] = q.Said, ["said"] = Vigils.Begin?.Invoke(q, Worked()) ?? throw new LineException("open_failed: nobody can keep watch here") };
+        var said = q.What != Do.ToPhone ? SystemControl.Run(q, Worked()) : Carried.Out?.Invoke(q.Text, Worked()) ?? throw new LineException("open_not_found: no file like that is in the user's folders. Select it in the file manager, then open “system send the selected file to my phone”");
+        return new() { ["via"] = "hid-events", ["open"] = "system", ["opened_app"] = q.Said, ["said"] = said };
+    }
+    /// `open "system copy file 1"`: a file the user sent from the phone. By its number only: no page can name another one.
+    JsonObject FromPhone(bool copies, int n, bool dry)
+    {
+        if (cfg.PrivateMode) throw new LineException("off_target_app");
+        var all = Handed.Now;
+        if (n < 1 || n > all.Count) throw new LineException("open_not_found: there is no file " + n + " from the phone");
+        var (file, name) = all[n - 1];
+        if (!global::System.IO.File.Exists(file)) throw new LineException("open_failed: " + name + " is not there any more");
+        var what = copies ? $"Copy {name}" : $"Open {name}";
+        if (dry) return Planned([what]);
+        if (!copies && FileNames.Dangerous(name) && AskUser?.Invoke(what, "It can run a program on this PC") != true) throw new LineException(Bad + NotAllowed);
+        if (copies) FileDesk.Copy([file]); else FileDesk.Open(file);
+        if (!copies) Thread.Sleep(900);
+        return new() { ["via"] = "hid-events", ["open"] = "system", ["opened_app"] = what, ["said"] = copies ? $"{name} is on the clipboard" : $"{name} is opening" };
     }
     /// The window the user or the agent works in, never one of Raptra's own.
     public nint Worked() => WindowList.Front() is { } f && f.Pid != Processes.Self ? f.Hwnd : LastFront is { } l && Win32.IsWindow(l.Hwnd) ? l.Hwnd : WindowList.Behind()?.Hwnd ?? 0;

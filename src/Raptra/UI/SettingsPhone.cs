@@ -74,6 +74,8 @@ public sealed partial class SettingsWindow
             }
             var m = Section("What it may do");
             Toggle(m, "Show it the screen", "When you look at it on the phone, also live. Password fields and password managers stay black.", S.PhoneSees, x => { S.PhoneSees = x; S.Save(); });
+            Toggle(m, "Take files from it", "Photos, films and papers that you send with the + on the phone. They are kept in Downloads > Raptra, and Raptra reads those that an order is about.", S.PhoneFiles, x => { S.PhoneFiles = x; S.Save(); _app.TellPhones(true); });
+            if (System.IO.Directory.Exists(FileNames.FromPhone())) Add(m, Row("What came from your phone", null, Named(Ui.Button("Open the folder", () => Opener.Shell(FileNames.FromPhone())), "Open the folder with what came from your phone")));
             Toggle(m, "Keep this PC awake", "A PC that sleeps or is locked cannot be used from afar. With this on it does neither by itself, so whoever is at the desk can use it, too.", S.PhoneAwake, x => { S.PhoneAwake = x; S.Save(); _app.UsePhones(); });
         }
 

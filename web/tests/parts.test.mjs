@@ -33,11 +33,15 @@ test('nothing opens twice, changed, or when it is its own', async () => {
   assert.equal(await pc.unpack(bad), null)
   assert.ok(await pc.unpack(all[9]))
   assert.ok(await pc.unpack(all[69]))
-  assert.equal(await pc.unpack(all[3]), null, 'too old')
+  assert.ok(await pc.unpack(all[3]), 'far behind, as a piece of a file is')
+  assert.equal(await pc.unpack(all[3]), null)
   assert.equal(await phone.unpack(all[10]), null, 'its own')
   assert.equal(await pc.unpack(new Uint8Array(3)), null)
   const twice = await Promise.all([pc.unpack(all[60]), pc.unpack(all[60])])
   assert.equal(twice.filter(Boolean).length, 1, 'both relays bring it at the same moment')
+  for (let i = 0; i < 1100; i++) await phone.pack(Uint8Array.of(1))
+  assert.ok(await pc.unpack(await phone.pack(Uint8Array.of(9))))
+  assert.equal(await pc.unpack(all[4]), null, 'too old')
 })
 
 test('codes', () => {

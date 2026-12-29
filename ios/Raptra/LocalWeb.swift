@@ -11,12 +11,12 @@ final class LocalWeb {
     private let root: URL
     private let allowed: [String: String] = [
         "/": "text/html; charset=utf-8", "/index.html": "text/html; charset=utf-8",
-        "/app.css": "text/css; charset=utf-8", "/tongues.txt": "text/plain; charset=utf-8",
+        "/app.webmanifest": "application/manifest+json", "/app.css": "text/css; charset=utf-8", "/tongues.txt": "text/plain; charset=utf-8",
         "/icons/64.png": "image/png", "/icons/180.png": "image/png", "/icons/512.png": "image/png",
-        "/js/app.js": "text/javascript", "/js/audio.js": "text/javascript",
+        "/js/app.js": "text/javascript", "/js/audio.js": "text/javascript", "/js/bells.js": "text/javascript",
         "/js/dom.js": "text/javascript", "/js/draw.js": "text/javascript",
         "/js/film.js": "text/javascript", "/js/live.js": "text/javascript",
-        "/js/order.js": "text/javascript", "/js/replies.js": "text/javascript",
+        "/js/order.js": "text/javascript", "/js/parcel.js": "text/javascript", "/js/replies.js": "text/javascript",
         "/js/sound.js": "text/javascript", "/js/speak.js": "text/javascript",
         "/js/store.js": "text/javascript", "/js/tongue.js": "text/javascript",
         "/js/wire.js": "text/javascript", "/js/worklet.js": "text/javascript"

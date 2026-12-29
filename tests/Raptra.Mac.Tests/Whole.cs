@@ -207,7 +207,7 @@ static class Whole
             for (var i = 0; i < 12; i++) { Desktop.Do(target.Hwnd, Lib.Move.Frame, new(60 + i * 30, 400, target.Rect.W, target.Rect.H)); Thread.Sleep(120); }
             lock (ph.Got) foreach (var (packet, _) in ph.Film) eye.Show(packet);
             check("and goes on while something moves", ph.Film.Count - had >= 3 && eye.W > 600, $"{ph.Film.Count - had} in {clock.Elapsed.TotalSeconds:0.0} s, {eye.W}x{eye.H}");
-            Console.WriteLine($"     {ph.Film.Count - had} pictures in {clock.Elapsed.TotalSeconds:0.0} s, {ph.Film.Sum(f => f.Packet.Length) / 1024} KB");
+            lock (ph.Got) Console.WriteLine($"     {ph.Film.Count - had} pictures in {clock.Elapsed.TotalSeconds:0.0} s, {ph.Film.Sum(f => f.Packet.Length) / 1024} KB");
             Say("live", ("on", false));
 
             // Both locks

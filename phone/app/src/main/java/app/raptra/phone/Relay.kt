@@ -85,11 +85,11 @@ class Relay(val address: RelayAddress, private val topic: String, private val go
     private var soon = false
     private val main = thread(name = "relay ${address.host}", isDaemon = true) { run() }
 
-    /** `soon`: sound, which cannot wait. `key`: only the newest of this kind counts. */
-    fun send(to: String, body: ByteArray, soon: Boolean = false, key: String? = null) {
+    /** `soon`: sound, which cannot wait. `key`: only the newest of this kind counts. `late`: a piece of a file. */
+    fun send(to: String, body: ByteArray, soon: Boolean = false, key: String? = null, late: Boolean = false) {
         if (!up) return
         val p = packet(0x30, text(to) + body)
-        synchronized(news) { out.add(p, now(), soon, key); news.notifyAll() }
+        synchronized(news) { out.add(p, now(), soon, key, late); news.notifyAll() }
     }
 
     /** On another network the old line is dead, and waiting would only take longer. Not on the main thread: closing TLS writes. */

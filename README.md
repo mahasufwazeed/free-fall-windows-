@@ -83,6 +83,9 @@ That window is the **deck**. It opens with a click on the raptor by the clock, o
 | "Remember that I use Edge" | It keeps that on your PC and thinks of it the next time |
 | "Message Anna on WhatsApp: I am on my way" | It finds Anna in your contacts, writes the message, and asks before it is sent |
 | "Save this as a workflow called invoices" | From now on "run invoices" is enough, or it runs by itself every weekday at 8:30 |
+| A photo, a film or a PDF from your phone, with "how much is this bill?" or "put the names into the open sheet" | It reads what you sent, and answers or gets to work with it |
+| "Send the newest download to my phone" | The file goes to your phone, encrypted, wherever you are |
+| "Tell me when the export is done, then shut down" | It keeps an eye on it, rings on the PC and on your phone, and does the rest |
 | "Set a timer for ten minutes", "what is 15 percent of 240?" | Answered without a model and without the internet |
 | "சென்னைக்கு அடுத்த ரயில் எப்போது?" | You ask in Tamil, it answers in Tamil. Hindi, Telugu, Malayalam, Kannada and others work, too |
 | "Seal the PC" | The display is blurred, keyboard and mouse are off, and you work on from your phone |
@@ -125,7 +128,7 @@ Switch it on once in Settings > Voice > **Hey Raptra**. A small model on your PC
 ## In your pocket
 
 <p align="center">
-  <img src="assets/phone.png" alt="Four screens of Raptra for Android: orders and shortcuts, the live view of the PC, a question with No and Do it now, and the sealed PC." width="100%">
+  <img src="assets/phone.png" alt="Four screens of Raptra for Android: a photo of a bill goes along with the order “Add it to my expenses”, the live view of the PC, a question with No and Do it now, and the sealed PC." width="100%">
 </p>
 
 1. Install [Raptra-Android.apk](../../releases/latest/download/Raptra-Android.apk) on the phone.
@@ -158,7 +161,8 @@ Talking live needs a Gemini or OpenAI key.
 | --- | --- |
 | **To the company of your model** | Your request and pictures of the screen, only after you agreed to that company by name. With *Local*: nothing |
 | **To Google or OpenAI, as sound** | Only if you choose one of them to write down what you say, or while you talk live |
-| **To the relay** | Only with a connected phone, and only encrypted |
+| **To the relay** | Only with a connected phone, and only encrypted. Files between phone and PC go the same way |
+| **To Apple, Google or Mozilla** | Only when you allowed messages on an iPhone or in a browser: that something came, encrypted for that phone alone |
 | **To GitHub** | Only when you press "Look for a new version", and only the name of the program |
 | **Never** | Password fields and password managers: they are black in every picture. The sound while Raptra waits for its name |
 
@@ -175,9 +179,9 @@ Settings, history, memory, contacts, workflows and the log stay in `%APPDATA%\Ra
 
 | Page | What is in it |
 | --- | --- |
-| [Orders](docs/orders.md) | What you can say, long tasks, memory, contacts, workflows, languages, stances, live |
+| [Orders](docs/orders.md) | What you can say, keeping watch, files, long tasks, memory, contacts, workflows, languages, stances, live |
 | [Hey Raptra](docs/hey-raptra.md) | Everything without a key, on the PC and on the phone |
-| [Raptra for Android](docs/phone.md) | Connecting, the live view, shortcuts, the seal, what the relay sees |
+| [Raptra for Android](docs/phone.md) | Connecting, sending files both ways, the live view, shortcuts, the seal, what the relay sees |
 | [Raptra on an iPhone](docs/iphone.md) | To the home screen, linking, what an iPhone does not allow |
 | [Raptra on a Mac](docs/mac.md) | The preview: the first start, what is different |
 | [Build it yourself](docs/build.md) | All apps, the tests, the logo and the pictures of this page |

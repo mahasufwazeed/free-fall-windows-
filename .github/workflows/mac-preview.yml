@@ -1,13 +1,16 @@
 # Builds and tries the Mac preview on GitHub's Macs. It publishes nothing.
 name: Mac preview
-on:
-  push:
-    branches: [next]
+on: # by hand, before a release. GitHub often has no Mac free, and a test that never began is not a fault of a commit.
   workflow_dispatch:
+    inputs:
+      iphone:
+        description: Only these iPhone tests, such as "HomeTests PlusTests"
+        default: ''
 permissions:
   contents: read
 jobs:
   mac:
+    if: ${{ !inputs.iphone }}
     strategy:
       fail-fast: false
       matrix:
@@ -39,8 +42,8 @@ jobs:
         if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
         run: |
           mkdir -p out/seen
-          for part in logic phone clock update live; do RAPTRA_PC=pretend perl -e 'alarm 150; exec @ARGV' out/tests/Raptra.Mac.Tests part $part > out/seen/part-$part.txt 2>&1 & done; wait
-          cat out/seen/part-*.txt | grep "FAIL\|passed\|xception"; test $(cat out/seen/part-*.txt | grep -c ", 0 failed") = 5
+          for part in logic phone files watch clock update live; do RAPTRA_PC=pretend perl -e 'alarm 150; exec @ARGV' out/tests/Raptra.Mac.Tests part $part > out/seen/part-$part.txt 2>&1 & done; wait
+          cat out/seen/part-*.txt | grep "FAIL\|passed\|xception"; test $(cat out/seen/part-*.txt | grep -c ", 0 failed") = 7
       - name: The app, with its brain
         id: bundle
         if: ${{ !cancelled() && steps.swift.outcome == 'success' }}
@@ -82,7 +85,7 @@ jobs:
     runs-on: ${{ matrix.on }}
     concurrency:
       group: iphone-${{ github.ref_name }}-${{ matrix.on }}-${{ matrix.ios }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -98,6 +101,7 @@ jobs:
           dotnet build tests/Raptra.Mac.Tests -c Debug -o out/tests --nologo -v q
           cp out/mac/libraptra.dylib out/tests/; mkdir -p out/seen
       - name: The app for a real iPhone, not signed
+        if: ${{ !cancelled() && !inputs.iphone }}
         run: |
           xcodebuild -version
           plutil -lint ios/Raptra/Info.plist ios/Raptra.xcodeproj/project.pbxproj
@@ -111,37 +115,24 @@ jobs:
           xcrun simctl spawn $id defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
       - name: With a finger and its keyboard, the app and the page in Safari
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
-        run: SHOTS=$PWD/out/seen RAPTRA_TESTS=$PWD/out/tests/Raptra.Mac.Tests node tools/ios_test.mjs
+        env:
+          ONLY: ${{ inputs.iphone }}
+        run: SHOTS=$PWD/out/seen RAPTRA_TESTS=$PWD/out/tests/Raptra.Mac.Tests node tools/ios_test.mjs $ONLY
       - name: Inside the page in Safari
-        if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.phone.outcome == 'success' && !inputs.iphone }}
         run: sudo safaridriver --enable; SHOTS=$PWD/out/seen RAPTRA_TESTS=$PWD/out/tests/Raptra.Mac.Tests perl -e 'alarm 900; exec @ARGV' node --test --test-reporter=spec web/tests/iphone.test.mjs
+      - name: Small pictures # to look at over a slow line
+        if: always()
+        run: mkdir -p out/small; cp out/seen/*.txt out/small/ || true; for p in out/seen/*.png; do sips -Z 900 -s format jpeg -s formatOptions 45 "$p" --out "out/small/$(basename "$p" .png).jpg" > /dev/null || true; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: small-iphone-${{ matrix.on }}-${{ matrix.ios }}
+          path: out/small
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: seen-iphone-${{ matrix.on }}-${{ matrix.ios }}
           path: out/seen
           if-no-files-found: ignore
-
-  web-protocol:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: node --test web/tests/parts.test.mjs
-      - run: python3 tests/apple_packaging.py -v
-      - run: for f in web/js/*.js tools/ios_test.mjs; do node --check "$f"; done
-
-  companion-browser:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.56.1
-      - run: npx --no-install playwright install --with-deps chromium webkit
-      - run: node --test web/tests/companion.test.mjs

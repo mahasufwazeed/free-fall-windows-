@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Raptra.Agent;
 using Raptra.Core;
 using Raptra.Native;
 
@@ -114,6 +115,9 @@ sealed class CodePhone : IDisposable
     /// The Live model's voice.
     public readonly List<(SoundPiece Piece, long At)> Voice = [];
     readonly InOrder _voice = new();
+    /// Files, for the end of the line that knows them.
+    public Action<JsonElement>? Filed;
+    public Action<byte[]>? Piece;
     public string Out => "freefall/" + PhoneCrypto.Topic(_secret, "pc");
 
     public CodePhone(string relay, byte[] secret, string name)
@@ -129,6 +133,8 @@ sealed class CodePhone : IDisposable
             if (plain[0] == 2) { lock (Got) Film.Add((plain, Environment.TickCount64)); Say(new() { ["t"] = "seen", ["n"] = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(plain.AsSpan(1)) }); return; }
             if (SoundPiece.Read(plain) is { } s) { // twice, or not in order
                 lock (Got) foreach (var x in _voice.Take(s, Environment.TickCount64)) Voice.Add((x, Environment.TickCount64)); return; }
+            if (plain[0] == 4) { Piece?.Invoke(plain); return; }
+            if (plain[0] == 0 && Filed is { } f && JsonDocument.Parse(plain.AsMemory(1)).RootElement.Clone() is var j && j.Text("t").StartsWith("file")) { f(j); return; }
             lock (Got) if (plain[0] == 1) Pictures.Add(plain[1..]); else Got.Add(JsonDocument.Parse(plain.AsMemory(1)).RootElement.Clone());
         };
     }
@@ -145,6 +151,7 @@ sealed class CodePhone : IDisposable
     /// After the PC was started again: the same hello, as the app says it when nobody answers.
     public void Again() { Session = null; _relay.Send(Out, _hello); Until(() => Session is not null, 2); if (Session is not null) Ping(); }
     public void Sound(SoundPiece p) { for (var i = 0; i < 2; i++) _relay.Send(Out, Session!.Pack(p.ToBytes())); }
+    public void Parcel(byte[] piece) => _relay.Send(Out, Session!.Pack(piece));
     public void Ping() => Say(new() { ["t"] = "ping" });
     public byte[] Say(JsonObject o) { var p = Session!.Pack([0, .. Encoding.UTF8.GetBytes(o.ToJsonString())]); _relay.Send(Out, p); return p; }
     public string Do(string text, bool spoken = true) { var id = Guid.NewGuid().ToString("N"); Say(new() { ["t"] = "do", ["id"] = id, ["text"] = text, ["spoken"] = spoken }); return id; }
@@ -195,6 +202,7 @@ static class Phones
     public static int Host(string relays, string? picture)
     {
         Narrow();
+        Console.OutputEncoding = new System.Text.UTF8Encoding(false);
         var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "1.0.0", ["live"] = true, ["hotspot"] = Environment.GetEnvironmentVariable("RAPTRA_HOTSPOT") is not null, ["mode"] = "Shadow", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
         var gate = new Lock();
         var askedAt = 0L;
@@ -318,6 +326,43 @@ static class Phones
         var locks = Environment.GetEnvironmentVariable("HOST_LOCK") ?? "";
         void Lock(bool display, bool input, string? note = null) => Set(s => s["lock"] = new JsonObject { ["display"] = display, ["input"] = input, ["note"] = note });
         if (locks != "old") Lock(false, false);
+        // Files. HOST_FILES=old: it knows none. Otherwise how many bytes one may have; 0 is switched off.
+        var room = Environment.GetEnvironmentVariable("HOST_FILES") is { } r1 ? long.TryParse(r1, out var r2) ? r2 : -1 : PhoneFiles.Free;
+        if (Environment.GetEnvironmentVariable("HOST_OLD") is not null) room = -1;
+        if (room >= 0) state["files"] = room;
+        PhoneDevice? last = old;
+        using var files = new PhoneFiles((d, o, key) => host.Post(d, o, key), (d, p, other) => host.Parcel(d, p, other), () => Path.Combine(Paths.Data, "got"), () => room) { Here = d => host.Connected(d) };
+        host.Filed += (d, m) => { last = d; if (room >= 0) files.Said(d, m); };
+        host.Piece += (d, p) => { if (room >= 0) files.Got(d, p); };
+        files.Went += (_, name, why) => Log($"went to the phone: {name} {why}");
+        var never = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
+        files.Never += (_, f) => { never[f] = true; Log($"never came: {f}"); };
+        // What it keeps watch for, and the bells. The real ones, with a push service of the test when HOST_PUSH is set.
+        PushPlace.Anywhere = Environment.GetEnvironmentVariable("HOST_PUSH") is not null;
+        var pushKey = WebPush.NewKey();
+        var places = new System.Collections.Concurrent.ConcurrentDictionary<string, PushPlace>();
+        var watched = new JsonArray();
+        void Watch() => Set(s => s["watch"] = watched.DeepClone());
+        if (Environment.GetEnvironmentVariable("HOST_OLD") is null) { state["watch"] = new JsonArray(); state["push"] = WebPush.Public(pushKey); }
+        var bells = new Bells((d, o, key) => host.Post(d, o, key), d => host.Connected(d), (d, o, seconds) => { if (places.TryGetValue(d.Id, out var to)) _ = Task.Run(async () => Log($"pushed: {await WebPush.Send(pushKey, to, PairCode.Web, Encoding.UTF8.GetBytes(o.ToJsonString()), seconds)}")); });
+        using var ringing = new System.Threading.Timer(_ => { lock (bells) bells.Tick(Environment.TickCount64); }, null, 500, 500);
+        /// Waits for the files of an order, writes down what came, and goes on.
+        bool With(PhoneDevice d, JsonElement m, Action then)
+        {
+            var ids = m.TryGetProperty("files", out var a) ? a.EnumerateArray().Select(x => x.GetString()!).ToList() : [];
+            if (ids.Count == 0) return false;
+            _ = Task.Run(() =>
+            {
+                for (var end = Environment.TickCount64 + 90_000; !files.All(d, ids) && !ids.Any(never.ContainsKey) && Environment.TickCount64 < end; Thread.Sleep(50)) if (state["waits"] is null) Set(s => s["waits"] = ids.Count(f => !files.All(d, [f])));
+                Set(s => s.Remove("waits"));
+                if (ids.Any(never.ContainsKey)) return;
+                var (got, wrong) = files.Take(d, ids);
+                foreach (var f in got) Log($"file {f.Name} | {f.Size} | {Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f.Path)))} | {(f.Look is null ? "no look" : $"look {new FileInfo(f.Look).Length}")}");
+                Log(wrong is null ? $"all {got.Count} files, with “{m.Text("text")}”" : $"files: {wrong}");
+                then();
+            });
+            return true;
+        }
         void HangUp(string? why) { voice?.Dispose(); voice = null; Talk(false, why); Log($"talk is over, {call.In.Lost} lost"); }
         // A voice order. What is "heard" stands in the file host.heard, or it is "volume 40".
         (InOrder In, List<short> Heard, long Round) letter = (new(), [], 0);
@@ -359,7 +404,10 @@ static class Phones
                         case "it": call.It = rest; Words(); break;
                         case "hush": voice?.Hush(); break;
                         case "step": Talk(true, null, rest); break;
+                        case "send": Log($"sends {files.Send(last, rest) ?? "it"}"); break;
                         case "end": HangUp(rest); break;
+                        case "sees": lock (watched) if (watched.Count > 0) watched[0]!["seen"] = rest; Watch(); break;
+                        case "happens": lock (watched) if (watched.Count > 0) watched.RemoveAt(0); Watch(); lock (bells) bells.Ring(last!, "watch", "What you waited for", rest, TimeSpan.FromHours(1), Environment.TickCount64); break;
                         case "ask": askedAt = Environment.TickCount64; Set(s => { s["line"] = "Waiting for you"; s["question"] = new JsonObject { ["id"] = "q" + Guid.NewGuid().ToString("N")[..6], ["ask"] = "Press “Delete account”?", ["why"] = "This cannot be undone.", ["hands"] = false, ["left"] = 60, ["again"] = 0 }; }); break;
                     }
                 }
@@ -379,10 +427,17 @@ static class Phones
             var text = m.Text("text");
             switch (m.Text("t"))
             {
+                case "do" when Raptra.Core.Quick.Parse(text, Raptra.Core.Around.Nothing) is [{ What: Raptra.Core.Do.Watch } w]:
+                    last = d;
+                    lock (watched) watched.Add(new JsonObject { ["id"] = Guid.NewGuid().ToString("N")[..12], ["what"] = w.Text, ["seen"] = "", ["until"] = DateTimeOffset.UtcNow.AddHours(6).ToUnixTimeMilliseconds() });
+                    Watch();
+                    Set(s => s["answer"] = $"I keep watch: {w.Text}. I will tell you here and on your phone");
+                    break;
                 case "do" when text.Contains("remove this phone", StringComparison.OrdinalIgnoreCase): KeyVault.Delete($"phone-{d.Id}"); File.Delete(known); host.Remove(d); break;
-                case "do" when Now().Contains("\"question\":") && Raptra.Core.Quick.Parse(text, Raptra.Core.Around.Nothing with { Asking = true }) is [{ What: Raptra.Core.Do.Yes or Raptra.Core.Do.No } q]: answer.Add(q.What == Raptra.Core.Do.Yes); break;
+                case "do" when Now().Contains("\"question\":") && Raptra.Core.Quick.Parse(text, Raptra.Core.Around.Nothing with { Asking = true }) is [{ What: Raptra.Core.Do.Yes or Raptra.Core.Do.No } q]: answer.Add(q.What == Raptra.Core.Do.Yes); Set(s => s.Remove("question")); break;
+                case "do" when With(d, m, () => { tongue = Raptra.Core.Tongue.Of(text, tongue); if (text.Trim().Length == 0) Set(s => { s["line"] = "Done"; s["task"] = new JsonObject { ["id"] = Guid.NewGuid().ToString("N"), ["title"] = "Keep the files", ["ended"] = true, ["landed"] = true }; s["answer"] = "They are in Downloads, in the folder Raptra"; }); else Play(text); }): break;
                 case "do": tongue = m.TryGetProperty("lang", out var lang) ? lang.GetString()! : Raptra.Core.Tongue.Of(text, tongue); _ = Task.Run(() => Play(text)); break;
-                case "answer": answer.Add(m.GetProperty("yes").GetBoolean()); if (voice is not null) Set(s => { s.Remove("question"); s["line"] = "Live on your phone"; }); break;
+                case "answer": answer.Add(m.GetProperty("yes").GetBoolean()); Set(s => { s.Remove("question"); if (voice is not null) s["line"] = "Live on your phone"; }); break;
                 case "lock":
                     if (locks == "no") Lock(false, false, "This Windows cannot hide the display and still show it to the phone. That needs Windows 10 version 2004 or newer.");
                     else if (locks != "old") Lock(m.GetProperty("display").GetBoolean(), m.GetProperty("input").GetBoolean());
@@ -411,7 +466,7 @@ static class Phones
                         if (all.Length < 4000) words = "";
                         var sure = !words.StartsWith('?');
                         host.Post(d, new() { ["t"] = "heard", ["text"] = words.TrimStart('?'), ["sure"] = sure });
-                        if (words.Length > 0 && sure) Play(words);
+                        if (words.Length > 0 && sure && !With(d, m, () => Play(words))) Play(words);
                     });
                     break;
                 case "agent": agents = string.Join(",", agents.Split(',').OrderBy(x => x != m.Text("name"))); Talk(voice is not null); break;
@@ -442,11 +497,15 @@ static class Phones
                     Log($"written: {text}");
                     if (voice is null || m.GetProperty("round").GetInt64() != call.Round) { Set(s => s["note"] = "That did not reach the Live model, because the conversation is over. Please send it again."); break; }
                     voice.Hush();
+                    With(d, m, () => { });
                     (call.You, call.It) = (text, "");
                     host.Post(d, new() { ["t"] = "words", ["round"] = call.Round, ["you"] = text, ["it"] = "" });
                     _ = Task.Run(() => { Thread.Sleep(800); call.It = "You wrote: " + text; host.Post(d, new() { ["t"] = "words", ["round"] = call.Round, ["you"] = text, ["it"] = call.It }); });
                     break;
                 case "stop": stop = true; answer.Add(false); break;
+                case "bellgot": lock (bells) bells.Got(d, m.Text("id")); break;
+                case "unwatch": lock (watched) for (var i = watched.Count - 1; i >= 0; i--) if (watched[i]!["id"]!.GetValue<string>() == m.Text("id")) watched.RemoveAt(i); Watch(); break;
+                case "push": if (m.TryGetProperty("place", out var pl) && PushPlace.Read(pl) is { } place) { places[d.Id] = place; Log($"takes messages at {place.Endpoint}"); } else { places.TryRemove(d.Id, out var _); Log("takes no messages"); } break;
                 case "leave": KeyVault.Delete($"phone-{d.Id}"); File.Delete(known); host.Remove(d); break;
                 case "clear": Set(s => { s.Remove("task"); s.Remove("answer"); s.Remove("steps"); s["line"] = "Ready"; }); break;
                 case "screen": if (picture is not null) host.Picture(d, File.ReadAllBytes(picture)); else host.Post(d, new() { ["t"] = "noscreen", ["why"] = "There is no picture here." }); break;
@@ -459,7 +518,7 @@ static class Phones
         {
             Thread.Sleep(500);
             host.Look();
-            if (host.Pairing == PhoneHost.Pair.Asking) { Thread.Sleep(4000); Log($"allowed {host.Allow(true)?.Name}"); }
+            if (host.Pairing == PhoneHost.Pair.Asking) { Thread.Sleep(4000); last = host.Allow(true); Log($"allowed {last?.Name}"); }
         }
     }
 
@@ -610,7 +669,13 @@ static class Phones
         Check("and the real one still does", pc.Unpack(two) is not null);
         var many = Enumerable.Range(0, 70).Select(i => phone.Pack([(byte)i])).ToList();
         Check("out of order is fine", pc.Unpack(many[5]) is not null && pc.Unpack(many[2]) is not null && pc.Unpack(many[2]) is null && pc.Unpack(many[69]) is not null && pc.Unpack(many[60]) is not null);
-        Check("too old is not", pc.Unpack(many[3]) is null && pc.Unpack(many[5]) is null);
+        Check("also far behind, as a piece of a file is", pc.Unpack(many[3]) is not null && pc.Unpack(many[3]) is null && pc.Unpack(many[5]) is null);
+        for (var i = 0; i < 1020; i++) phone.Pack("x"u8);
+        Check("a jump forgets nobody who may still come", pc.Unpack(phone.Pack("y"u8)) is not null && pc.Unpack(many[69]) is null && pc.Unpack(many[68]) is not null && pc.Unpack(many[68]) is null);
+        for (var i = 0; i < 100; i++) phone.Pack("x"u8);
+        Check("too old is not", pc.Unpack(phone.Pack("z"u8)) is not null && pc.Unpack(many[67]) is null && pc.Unpack(many[4]) is null);
+        var fresh = new List<byte[]>(); for (var i = 0; i < 3000; i++) fresh.Add(phone.Pack("x"u8));
+        Check("a long row, every other one twice", fresh.Where((_, i) => i % 2 == 0).All(p => pc.Unpack(p) is not null) && fresh.Where((_, i) => i % 2 == 0).All(p => pc.Unpack(p) is null) && fresh.Skip(2100).Where((_, i) => i % 2 == 1).All(p => pc.Unpack(p) is not null));
         Check("another secret gets no answer", PhoneCrypto.Answer(other, hello, []) is null && PhoneCrypto.Welcomed(other, key, a.Packet) is null);
         var again = PhoneCrypto.Answer(secret, hello, "pc"u8.ToArray())!.Value;
         Check("a recorded hello leads nowhere: another key every time", again.Session.Unpack(phone.Pack("x"u8)) is null && !again.Session.Id.SequenceEqual(pc.Id));
