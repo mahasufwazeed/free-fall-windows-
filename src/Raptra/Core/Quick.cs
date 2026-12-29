@@ -7,7 +7,7 @@ public enum Do
 {
     Volume, Louder, Quieter, Mute, Unmute, Brightness, Brighter, Darker, Play, Pause, NextTrack, PreviousTrack,
     Minimise, Maximise, Restore, CloseWindow, SnapLeft, SnapRight, Desktop, Screenshot, Lock, Guard, Sleep, ShutDown, Restart, SignOut,
-    Battery, Time, Date, Network, Sum, Timer, Remind, Alarms, NoAlarm, Snooze, ToPhone, Settings,
+    Battery, Time, Date, Network, Sum, Timer, Remind, Alarms, NoAlarm, Snooze, Watch, Watched, NoWatch, ToPhone, Settings,
     Open, CloseApp, Search, Keys, Scroll, Click, Type, Yes, No, Stop,
 }
 
@@ -33,8 +33,10 @@ public sealed partial record Quick(Do What, string Text = "", int N = 0)
     public DateTime? At { get; init; }
     /// NoAlarm: every one of its kind.
     public bool All { get; init; }
-    /// Timers, alarms and reminders: the app keeps them, not Windows.
-    public bool Clocked => What is Do.Timer or Do.Remind or Do.Alarms or Do.NoAlarm or Do.Snooze;
+    /// Watch: what to do when it has happened. Empty: only tell.
+    public string Then { get; init; } = "";
+    /// Timers, alarms, reminders, and what Raptra keeps watch for: the app keeps them, not Windows.
+    public bool Clocked => What is Do.Timer or Do.Remind or Do.Alarms or Do.NoAlarm or Do.Snooze or Do.Watch or Do.Watched or Do.NoWatch;
     /// The answer is what the user wants, not something that is done.
     public bool Tells => What is Do.Battery or Do.Time or Do.Date or Do.Network or Do.Sum || Clocked;
     public bool System => What <= Do.Settings;
@@ -170,7 +172,7 @@ public sealed partial record Quick(Do What, string Text = "", int N = 0)
         var typed = request.Trim();
         if (typed.Length is 0 or > 400 || typed.Contains('\n')) return null;
         if (Tongue.Answer(typed) is { } answer) return InEnglish(answer, at);
-        return Tamil.Is(typed) ? Tamil.English(typed) is { } english ? InEnglish(english, at) : null : InEnglish(typed, at);
+        return Tamil.Is(typed) ? Tamil.English(typed) is { } english ? InEnglish(english, at) : Vigils.Parse(typed.ToLowerInvariant().TrimEnd('.', '!', '?'), typed, at.Clock ?? DateTime.Now) is { } watch ? [watch] : null : InEnglish(typed, at);
     }
     static List<Quick>? InEnglish(string typed, Around at)
     {
@@ -201,6 +203,7 @@ public sealed partial record Quick(Do What, string Text = "", int N = 0)
         if (s.Length == 0) return at.Asking && Yeses.IsMatch(said.ToLowerInvariant()) ? new(Do.Yes) : null;
         if (at.Asking) { if (Yeses.IsMatch(s)) return new(Do.Yes); if (Noes.IsMatch(s)) return new(Do.No); }
         if (Alarms.Parse(s, said, at.Clock ?? DateTime.Now) is { } clocked) return clocked;
+        if (Vigils.Parse(s, said, at.Clock ?? DateTime.Now) is { } watch) return watch;
         if (Stops.IsMatch(s)) return new(Do.Stop);
         foreach (var (rx, what) in Fixed) if (rx.IsMatch(s)) return new(what);
         if (Carried.Read(s, said, at.Phone) is { } carried) return new(Do.ToPhone, carried);
@@ -260,6 +263,8 @@ public sealed partial record Quick(Do What, string Text = "", int N = 0)
         if (!name.StartsWith("system ", StringComparison.OrdinalIgnoreCase)) return null;
         var s = name[7..].Trim();
         if (Carried.Read(s.ToLowerInvariant(), s, false) is { } carried) return new(Do.ToPhone, carried);
+        // “tell me when …”: only that. What should follow on it is the user's to say, not that of a page the model read.
+        if (Vigils.Parse(s.ToLowerInvariant(), s, DateTime.Now, true) is { What: Do.Watch, Then: "" } watch) return watch;
         s = s.ToLowerInvariant();
         if (s.StartsWith("settings ")) return Page(s[9..].Trim()) is { } p ? new(Do.Settings, p) : null;
         s = s switch { "lock" => "lock computer", "sleep" => "go to sleep", "restart" => "restart computer", "sign out" => "sign out of windows", "restore" => "restore window", "desktop" => "show desktop", _ => s };
@@ -273,6 +278,7 @@ public sealed partial record Quick(Do What, string Text = "", int N = 0)
         Do.NextTrack => "Next track", Do.PreviousTrack => "Previous track", Do.Minimise => "Minimise the window", Do.Maximise => "Maximise the window", Do.Restore => "Restore the window", Do.CloseWindow => "Close the window",
         Do.SnapLeft => "Window to the left half", Do.SnapRight => "Window to the right half", Do.Desktop => "Show the desktop", Do.Screenshot => "Take a screenshot", Do.Lock => "Lock the PC", Do.Guard => $"{(N == 1 ? "Lock" : "Unlock")} {Text switch { "both" => "the display, keyboard and mouse", "input" => "the keyboard and mouse", _ => "the display" }}", Do.Sleep => "Put the PC to sleep",
         Do.ShutDown => "Shut down the PC", Do.Restart => "Restart the PC", Do.SignOut => "Sign out of Windows", Do.Settings => $"Open {Text} settings", Do.Open => $"Open {Short(Text)}", Do.CloseApp => $"Close {Text}",
+        Do.Watch => "Keep watch", Do.Watched => "Look at what is watched", Do.NoWatch => "Stop keeping watch",
         Do.ToPhone => $"Send {Carried.Said(Text)} to the phone", Do.Sum => "Work it out", Do.Timer => $"Set a timer for {Alarms.Span(N)}", Do.Remind => Text.Length == 0 ? "Set an alarm" : "Set a reminder", Do.Alarms => "Look at the timers and reminders", Do.NoAlarm => $"Cancel the {Text.Split(' ')[0]}{(All ? "s" : "")}", Do.Snooze => $"Again in {Alarms.Span(N)}",
         Do.Search => "Search the web", Do.Keys => $"Press {Text}", Do.Scroll => N < 0 ? "Scroll up" : "Scroll down", Do.Click => $"Click “{Text}”", Do.Type => $"Type {Text.Length} characters", _ => What.ToString(),
     };

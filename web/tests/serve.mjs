@@ -5,7 +5,7 @@ import { appendFileSync, writeFileSync } from 'node:fs'
 import { extname, join, normalize, resolve } from 'node:path'
 import { pc } from './pc.mjs'
 
-const root = resolve(import.meta.dirname, '..'), TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.txt': 'text/plain; charset=utf-8' }
+const root = resolve(import.meta.dirname, '..'), TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json' }
 export function serve(port, host) {
   const s = createServer(async (q, a) => {
     const u = new URL(q.url, 'http://localhost')

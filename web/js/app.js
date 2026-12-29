@@ -1,4 +1,5 @@
 // Raptra on an iPhone: what the screen shows, and what a tap does. The same pages as on Android.
+import { Bells, Push, vigils } from './bells.js'
 import { h, show } from './dom.js'
 import { diamond, hunt, monitor, raptor, sign, wings, wordmark } from './draw.js'
 import { Film } from './film.js'
@@ -47,6 +48,13 @@ const files = new Files({
 })
 const order = new Order(to, changed)
 const live = new Live(() => ({ state: ui.state, here: here(), pc: ui.pc?.name ?? 'The PC' }), to, changed)
+const push = new Push(store, place => to.ask('push', { place }, true), changed)
+const bells = new Bells(o => link?.post(o), b => {
+  if (document.visibilityState !== 'visible') return
+  // In a talk with the Live model the card is enough.
+  if (!live.on && store.talk && ui.touched) { chime().catch(() => { }); setTimeout(() => { if (!live.on && document.visibilityState === 'visible') speak.say(b.text, ui.state?.lang || 'en') }, 900) }
+  top()
+})
 const speak = new Speak(() => ({ state: ui.state, here: ui.line === 'here', delivered: !ui.sending, hearing: order.on || order.waits || live.on }), changed)
 
 // The link
@@ -147,6 +155,7 @@ function hear(o) {
     if (ui.locking && (same(locksOf(o), ui.locking) || !same(locksOf(o), locksOf(ui.state)) || o.lock?.note)) ui.locking = null
     ui.state = o
     ui.stateAt = performance.now()
+    push.look(o.push)
     if (o.note && order.waits) order.over()
     speak.look()
     live.look()
@@ -162,6 +171,7 @@ function hear(o) {
     order.took = false
     speak.asked(true)
   } else if (o.t === 'words') live.words(o)
+  else if (o.t === 'bell') bells.heard(o)
   else if (o.t === 'apps') { const all = apps(o.apps); ui.appsProblem = o.why || null; if (all.length) { ui.apps = all; keepShortcuts(store.shortcuts.map(c => all.find(a => a[0] === c[0]) ?? c)) } }
   else if (o.t === 'icons') iconsCame(o)
   else if (o.t === 'opened') { if (o.app === ui.opening) opened(o.said, !!o.ok) }
@@ -337,6 +347,8 @@ function forget(why) {
   live.end(null, false)
   order.cancel()
   speak.drop()
+  bells.forget()
+  if (store.bells) push.off(false)
   unwatch()
   film.end()
   stayAwake(false)
@@ -391,6 +403,21 @@ const arrivals = () => ui.came.map(c => { const kind = kindOf(c.name, c.blob.typ
   // A short text, such as a link that was copied on the PC, is there to be read and used at once.
   if (c.words === undefined) { c.words = null; if (/\.txt$/i.test(c.name) && c.blob.size <= 20_000) c.blob.text().then(t => { c.words = t.trim() || null; changed() }) }
   return h('div.card.cut.g', { key: c.id }, part(`From ${ui.pc.name}`, 'good'), c.url && h('img.sent', { src: c.url, alt: c.name }), h('div.row', {}, !c.url && sign(SIGN[kind], 28), h('div.grow', {}, h('div.one', {}, c.name), note(size(c.blob.size)))), c.words && h('div.text.came', {}, /^https:\/\/\S+$/i.test(c.words) ? h('a', { href: c.words, target: '_blank', rel: 'noopener noreferrer' }, c.words) : c.words), h('div.pair', {}, act('Put away', () => putAway(c)), c.words ? act(c.taken ? 'Copied' : 'Copy', () => take(c), '.main') : act(navigator.canShare ? 'Save or share' : 'Save', () => save(c), '.main'))) })
+const ringing = () => bells.all.map(b => h('div.card.cut.g', { key: `bell-${b.id}` }, h('div.row', {}, h('div.grow', {}, part(b.title, 'good')), b.at > 0 && note(new Date(b.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))),
+  h('div.ask', {}, b.text), h('div', {}, say('Put it away', () => { bells.away(b); changed() }, '.soft'))))
+/** Only a page on the home screen of an iPhone may send messages while it is closed. */
+function closed() {
+  const name = phone === 'Browser' || phone === 'Mac' ? 'browser' : phone
+  if (push.on) return note(`You can close Raptra. This ${name} shows a message when it has happened.`)
+  if (!ui.state.push || native) return note('Leave Raptra open here to hear it. On the PC you hear it too.')
+  if (!push.can) return note(apple && !inside ? 'To hear it while Raptra is closed, put Raptra on the home screen: Share, then “Add to Home Screen”.' : 'Leave Raptra open here to hear it. On the PC you hear it too.')
+  if (push.refused) return note(`Messages are switched off for Raptra in the settings of this ${name}. Until they are on, leave Raptra open here to hear it.`)
+  return [push.problem && note(push.problem, 'bad'), act('Also tell me while Raptra is closed', () => push.allow(ui.state.push), '', { disabled: push.busy })]
+}
+function vigil() {
+  const all = vigils(ui.state)
+  return all.length > 0 && h('div.card.cut.p', { key: 'watch' }, part('Keeping watch'), all.map(v => h('div.row', { key: v.id }, h('div.grow', {}, h('div', {}, v.what), v.seen && note(v.seen)), act('End', () => to.ask('unwatch', { id: v.id }), '', { 'aria-label': `Stop keeping watch: ${v.what}` }))), closed())
+}
 function sent() { const e = document.activeElement; if (e?.tagName === 'TEXTAREA') { e.value = ''; e.style.height = '56px'; e.blur() } ui.text = ''; ui.check = false }
 
 function question(q, tight) {
@@ -437,11 +464,13 @@ function remote() {
     h('div.scroll', {}, h('div.stage', { 'aria-live': 'polite' },
       ui.problem && card('b', note(ui.problem, 'ink')), s?.note && card('w', note(s.note, 'ink')), ui.joinProblem && card('w', note(ui.joinProblem, 'ink')),
       q && question(q),
+      ringing(),
       arrivals(),
       h('div.tiles', { key: 'tiles' },
         h('div.tilebox', {}, h('button.tile.cut', { type: 'button', 'aria-label': 'Live: see the PC and talk', disabled: !on, onclick: openLive }, sign('screen'), h('div', {}, title('Live view'), note(store.agent && live.names.length ? `With ${live.name}` : 'See it and talk')))),
         seal(on)),
       (s?.apps || store.shortcuts.length > 0) && shortcuts(),
+      vigil(),
       travelling(),
       s?.waits > 0 && !ui.bundle && !ui.picked.length && !ui.sending && card('w', note(`${pc} waits for files that were on their way when Raptra was closed here. Please choose them again.`, 'ink'), h('div', {}, say('Never mind', () => to.ask('stop'), '.soft'))),
       ui.sending && !ui.bundle && card('', part(`On its way to ${pc}`), h('div', {}, ui.sending.text)),
@@ -475,7 +504,7 @@ function ideas(left) {
   return h('div.col', { key: 'ideas', css: { gap: '14px' } }, title('Give it a target', 26), note('Say it in your language, and the answer comes in the same one. For example: “Open Chrome and search for trains to Madurai”.'),
     left && h('button.card.cut.p', { type: 'button', onclick: () => ask('continue the task') }, part('Still open'), left, note('Tap to go on with it')),
     recent.length ? [part('Strike again'), h('div.col', { css: { gap: '8px' } }, recent.map(t => h('button.idea.cut', { type: 'button', onclick: () => ask(t) }, h('span.grow', {}, t), sign('refresh', 18))))]
-      : h('div.chips', {}, ['What is on the screen?', 'Pause the music', 'Volume 40', 'Battery', ...ui.state?.files > 0 ? ['Send me a screenshot'] : []].map(t => h('button.chip.cut', { type: 'button', onclick: () => ask(t) }, t))))
+      : h('div.chips', {}, ['What is on the screen?', 'Pause the music', 'Volume 40', 'Battery', ...ui.state?.files > 0 ? ['Send me a screenshot'] : [], ...ui.state?.watch ? ['Tell me when the download is finished'] : []].map(t => h('button.chip.cut', { type: 'button', onclick: () => ask(t) }, t))))
 }
 function seal(on) {
   const now = locksOf(ui.state), any = now?.display || now?.input, both = now?.display && now?.input
@@ -547,7 +576,7 @@ function settings(back) {
     group('Its voice', choice('Raptra talks to you', 'On this phone, in your language: answers, questions and what became of an order.', store.talk, v => { store.talk = v; if (!v) speak.drop() }), store.talk && [choice('Also when I type', null, store.talkTyped, v => { store.talkTyped = v }), pick('English', [['Indian', 'IN'], ['American', 'US'], ['British', 'GB']], store.accent, v => { store.accent = v }), pick('Speed', [['Slow', 0.8], ['Normal', 1], ['Fast', 1.25]], store.speed, v => { store.speed = v }), act('Try it', () => speak.say(Tongue.say('This is how I talk to you.', store.tongue), store.tongue), '', {}, 'sound'), speak.trouble && note(speak.trouble, 'bad')]),
     group('Live talk', choice('Live agent', names.length ? `In the live view ${live.name} listens, answers and works, as on the PC. Your voice goes through the PC to ${live.company}. Off: you give single orders there.` : ui.state?.talk ? 'Needs a key from Google (Gemini) or OpenAI on the PC, in Settings > Models.' : 'Gemini Live or OpenAI Realtime in the live view, with a newer Raptra on the PC.', store.agent, v => { store.agent = v }), store.agent && names.length > 1 && pick('Talk with', names.map(n => [n, n]), live.name, n => { ui.state.talk.name = n; to.ask('agent', { name: n }, true) }),
       choice('Save mobile data', 'A smaller live picture that moves less.', store.saving, v => { store.saving = v })),
-    group('While Raptra is closed', note(`${apple ? `An ${phone}` : 'This browser'} lets a web app listen, talk and show a question only while it is open on the screen. The PC works on without it. A question that nobody answers counts as no.`)),
+    group('While Raptra is closed', ui.state?.push && !native && (push.can && !push.refused ? choice('Messages', 'What you waited for, timers, reminders, questions and results come as a message of this phone, also while Raptra is closed.', push.on, v => { if (v) push.allow(ui.state.push); else push.off() }) : note(push.refused ? 'Messages are switched off for Raptra in the settings of the phone.' : apple && !inside ? 'Put Raptra on the home screen to get messages while it is closed: Share, then “Add to Home Screen”.' : 'This browser takes no messages for a page that is closed.')), push.problem && note(push.problem, 'bad'), note(`${apple ? `An ${phone}` : 'This browser'} lets a web app listen, talk and show a question only while it is open on the screen. The PC works on without it. A question that nobody answers counts as no.`)),
     group('The link', h('b', {}, `Linked to ${ui.pc.name}`), note(`Encrypted from this phone to the PC. The relay in between (${relays(ui.pc.relays).map(r => r.host).join(', ')}) sees that something is sent, never what.`), act(ui.sure ? 'Really cut the link?' : 'Cut the link', () => { if (!ui.sure) ui.sure = true; else leave(); changed() }, '.warn')),
     group('About', h('div.row', {}, raptor(44), h('div', {}, wordmark(16), note('For iPhone'))), note(native ? 'This companion is packaged with Raptra for iOS. Update it by installing the next app build.' : 'The newest version comes by itself when you open Raptra with the internet. Nothing about you is sent for that.'), note('Raptra is free and open source, under the MIT License. The part on the PC that plans the steps comes from the open-source project Freefall.'))])
 }
@@ -576,11 +605,13 @@ document.addEventListener('visibilitychange', () => {
     order.cancel()
     speak.quiet()
     unwatch()
+    if (push.on) link?.ask('away', { on: true }, true)
     // A file goes on as long as the phone lets it.
     const rest = () => { if (files.busy) gone = setTimeout(rest, 15_000); else close() }
     gone = setTimeout(rest, 15_000)
   } else {
     if (link) link.again(); else open()
+    if (push.on) link?.ask('away', { on: false }, true)
     if (ui.page === 'live') { watch(); stayAwake(true) }
     changed()
   }

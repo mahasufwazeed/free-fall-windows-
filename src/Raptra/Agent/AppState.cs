@@ -150,6 +150,12 @@ public sealed partial class AppState : Observable, ISessionHost
         ApplyTolerance();
         WatchLock();
         WatchPhones();
+        Vigils.Begin = (q, window) =>
+        {
+            var said = new System.Threading.Tasks.TaskCompletionSource<string>();
+            On(() => said.TrySetResult(Watched(q, window, _viaPhone ? _orderFrom : null)));
+            return said.Task.Wait(4000) ? said.Task.Result : throw new LineException("open_failed: Raptra was busy, try it again");
+        };
         Carried.Out = (what, window) => Carry(what, window, _viaPhone ? _orderFrom : null);
         _tick.Start();
         if (S.Onboarded) Connect();
@@ -810,6 +816,7 @@ public sealed partial class AppState : Observable, ISessionHost
         if (Task is { Ended: null } t) Elapsed = Clock(t.Seconds);
         Timed();
         LookAtClock();
+        LookAtWatch();
         LookAfterTalk();
         LookAfterCall();
         LookAfterLiveAnswer();

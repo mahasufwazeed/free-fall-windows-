@@ -4,10 +4,11 @@
 <meta charset="utf-8">
 <title>Raptra</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' blob:; media-src blob:; connect-src 'self' wss: ws://localhost:* ws://127.0.0.1:*; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; manifest-src 'self'; img-src 'self' blob:; media-src blob:; connect-src 'self' wss: ws://localhost:* ws://127.0.0.1:*; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="Raptra on an iPhone: give the order here, and Raptra works on your PC.">
-<!-- No manifest: without one an iPhone keeps the whole address on the home screen, and with it the code of the PC. -->
+<!-- It names no start_url: without one an iPhone keeps the whole address on the home screen, and with it the code of the PC. -->
+<link rel="manifest" href="app.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Raptra">

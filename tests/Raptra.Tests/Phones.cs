@@ -337,6 +337,15 @@ static class Phones
         files.Went += (_, name, why) => Log($"went to the phone: {name} {why}");
         var never = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
         files.Never += (_, f) => { never[f] = true; Log($"never came: {f}"); };
+        // What it keeps watch for, and the bells. The real ones, with a push service of the test when HOST_PUSH is set.
+        PushPlace.Anywhere = Environment.GetEnvironmentVariable("HOST_PUSH") is not null;
+        var pushKey = WebPush.NewKey();
+        var places = new System.Collections.Concurrent.ConcurrentDictionary<string, PushPlace>();
+        var watched = new JsonArray();
+        void Watch() => Set(s => s["watch"] = watched.DeepClone());
+        if (Environment.GetEnvironmentVariable("HOST_OLD") is null) { state["watch"] = new JsonArray(); state["push"] = WebPush.Public(pushKey); }
+        var bells = new Bells((d, o, key) => host.Post(d, o, key), d => host.Connected(d), (d, o, seconds) => { if (places.TryGetValue(d.Id, out var to)) _ = Task.Run(async () => Log($"pushed: {await WebPush.Send(pushKey, to, PairCode.Web, Encoding.UTF8.GetBytes(o.ToJsonString()), seconds)}")); });
+        using var ringing = new System.Threading.Timer(_ => { lock (bells) bells.Tick(Environment.TickCount64); }, null, 500, 500);
         /// Waits for the files of an order, writes down what came, and goes on.
         bool With(PhoneDevice d, JsonElement m, Action then)
         {
@@ -397,6 +406,8 @@ static class Phones
                         case "step": Talk(true, null, rest); break;
                         case "send": Log($"sends {files.Send(last, rest) ?? "it"}"); break;
                         case "end": HangUp(rest); break;
+                        case "sees": lock (watched) if (watched.Count > 0) watched[0]!["seen"] = rest; Watch(); break;
+                        case "happens": lock (watched) if (watched.Count > 0) watched.RemoveAt(0); Watch(); lock (bells) bells.Ring(last!, "watch", "What you waited for", rest, TimeSpan.FromHours(1), Environment.TickCount64); break;
                         case "ask": askedAt = Environment.TickCount64; Set(s => { s["line"] = "Waiting for you"; s["question"] = new JsonObject { ["id"] = "q" + Guid.NewGuid().ToString("N")[..6], ["ask"] = "Press “Delete account”?", ["why"] = "This cannot be undone.", ["hands"] = false, ["left"] = 60, ["again"] = 0 }; }); break;
                     }
                 }
@@ -416,6 +427,12 @@ static class Phones
             var text = m.Text("text");
             switch (m.Text("t"))
             {
+                case "do" when Raptra.Core.Quick.Parse(text, Raptra.Core.Around.Nothing) is [{ What: Raptra.Core.Do.Watch } w]:
+                    last = d;
+                    lock (watched) watched.Add(new JsonObject { ["id"] = Guid.NewGuid().ToString("N")[..12], ["what"] = w.Text, ["seen"] = "", ["until"] = DateTimeOffset.UtcNow.AddHours(6).ToUnixTimeMilliseconds() });
+                    Watch();
+                    Set(s => s["answer"] = $"I keep watch: {w.Text}. I will tell you here and on your phone");
+                    break;
                 case "do" when text.Contains("remove this phone", StringComparison.OrdinalIgnoreCase): KeyVault.Delete($"phone-{d.Id}"); File.Delete(known); host.Remove(d); break;
                 case "do" when Now().Contains("\"question\":") && Raptra.Core.Quick.Parse(text, Raptra.Core.Around.Nothing with { Asking = true }) is [{ What: Raptra.Core.Do.Yes or Raptra.Core.Do.No } q]: answer.Add(q.What == Raptra.Core.Do.Yes); Set(s => s.Remove("question")); break;
                 case "do" when With(d, m, () => { tongue = Raptra.Core.Tongue.Of(text, tongue); if (text.Trim().Length == 0) Set(s => { s["line"] = "Done"; s["task"] = new JsonObject { ["id"] = Guid.NewGuid().ToString("N"), ["title"] = "Keep the files", ["ended"] = true, ["landed"] = true }; s["answer"] = "They are in Downloads, in the folder Raptra"; }); else Play(text); }): break;
@@ -486,6 +503,9 @@ static class Phones
                     _ = Task.Run(() => { Thread.Sleep(800); call.It = "You wrote: " + text; host.Post(d, new() { ["t"] = "words", ["round"] = call.Round, ["you"] = text, ["it"] = call.It }); });
                     break;
                 case "stop": stop = true; answer.Add(false); break;
+                case "bellgot": lock (bells) bells.Got(d, m.Text("id")); break;
+                case "unwatch": lock (watched) for (var i = watched.Count - 1; i >= 0; i--) if (watched[i]!["id"]!.GetValue<string>() == m.Text("id")) watched.RemoveAt(i); Watch(); break;
+                case "push": if (m.TryGetProperty("place", out var pl) && PushPlace.Read(pl) is { } place) { places[d.Id] = place; Log($"takes messages at {place.Endpoint}"); } else { places.TryRemove(d.Id, out var _); Log("takes no messages"); } break;
                 case "leave": KeyVault.Delete($"phone-{d.Id}"); File.Delete(known); host.Remove(d); break;
                 case "clear": Set(s => { s.Remove("task"); s.Remove("answer"); s.Remove("steps"); s["line"] = "Ready"; }); break;
                 case "screen": if (picture is not null) host.Picture(d, File.ReadAllBytes(picture)); else host.Post(d, new() { ["t"] = "noscreen", ["why"] = "There is no picture here." }); break;

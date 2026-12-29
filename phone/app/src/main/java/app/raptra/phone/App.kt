@@ -30,6 +30,7 @@ class App : Application() {
     val shortcuts by lazy { Shortcuts(this) }
     /** Files that go along with an order, and those from the PC. */
     val luggage by lazy { Luggage(this) }
+    val bells by lazy { Bells(this) }
     /** For the field: what another app shares, or an order that did not get through. */
     var draft by mutableStateOf<String?>(null)
 
@@ -113,7 +114,8 @@ class App : Application() {
 
     private fun hear(o: JsonObject) {
         when (o.text("t")) {
-            "state" -> { if (locking != null && (Locks.of(o) == locking || Locks.of(o) != locks || !o.part("lock")?.text("note").isNullOrEmpty())) locking = null; state = o; store.hotspot = o.on("hotspot"); stateAt = android.os.SystemClock.elapsedRealtime(); Talk.look(this); Watch.look(this); agent.look() }
+            "state" -> { if (locking != null && (Locks.of(o) == locking || Locks.of(o) != locks || !o.part("lock")?.text("note").isNullOrEmpty())) locking = null; state = o; store.hotspot = o.on("hotspot"); stateAt = android.os.SystemClock.elapsedRealtime(); Talk.look(this); if (!Watch.on && visible && Vigil.waits(o)) Watch.begin(this); Watch.look(this); agent.look() }
+            "bell" -> bells.heard(o)
             "words" -> agent.words(o)
             "apps", "icons", "opened" -> shortcuts.heard(o)
             "noscreen" -> pictureProblem = o.text("why")
@@ -156,6 +158,8 @@ class App : Application() {
         Watch.begin(this)
     }
     fun answer(question: String, yes: Boolean) { Talk.quiet(); open(); link?.ask("answer", mapOf("q" to JsonPrimitive(question), "yes" to JsonPrimitive(yes))) }
+    /** Raptra need not keep watch for this any longer. */
+    fun unwatch(id: String) { link?.ask("unwatch", mapOf("id" to JsonPrimitive(id))) }
     fun stop() { Talk.quiet(); link?.ask("stop"); agent.end("Stopped.") }
     /** What was said to a question during a Live conversation. */
     fun reply(question: String, text: String) { link?.ask("reply", mapOf("q" to JsonPrimitive(question), "text" to JsonPrimitive(text))) }
@@ -256,6 +260,7 @@ class App : Application() {
         locking = null
         shortcuts.forget()
         luggage.forget()
+        bells.forget()
         watching = false
         film.end()
         joinProblem = why

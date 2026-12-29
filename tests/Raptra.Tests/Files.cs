@@ -154,12 +154,14 @@ static class Files
         var (random, loses, cut) = (new Random(9), 0.0, false);
         int pieces = 0;
         PhoneFiles? a = null, b = null; // a: the PC, b: stands for the phone
+        var eats = 0; // so many of the last answers get lost
+        bool Eaten(JsonObject o) => o["done"]?.GetValue<bool>() == true && Interlocked.Decrement(ref eats) >= 0;
         void Later(Action f) { lock (random) if (cut || random.NextDouble() < loses) return; _ = Task.Delay(30).ContinueWith(_ => f()); }
         JsonElement Read(JsonObject o) { using var d = JsonDocument.Parse(o.ToJsonString()); return d.RootElement.Clone(); }
         var most = 300_000_000L;
         var under = Path.Combine(Paths.Data, "both");
-        a = new((d, o, _) => { var m = Read(o); Later(() => b!.Said(pc, m)); }, (d, p, _) => { Interlocked.Increment(ref pieces); Later(() => b!.Got(pc, p)); }, () => Path.Combine(under, "pc"), () => most) { Here = _ => !cut };
-        b = new((d, o, _) => { var m = Read(o); Later(() => a.Said(phone, m)); }, (d, p, _) => { Interlocked.Increment(ref pieces); Later(() => a.Got(phone, p)); }, () => Path.Combine(under, "phone"), () => 300_000_000) { Here = _ => !cut };
+        a = new((d, o, _) => { if (Eaten(o)) return; var m = Read(o); Later(() => b!.Said(pc, m)); }, (d, p, _) => { Interlocked.Increment(ref pieces); Later(() => b!.Got(pc, p)); }, () => Path.Combine(under, "pc"), () => most) { Here = _ => !cut };
+        b = new((d, o, _) => { if (Eaten(o)) return; var m = Read(o); Later(() => a.Said(phone, m)); }, (d, p, _) => { Interlocked.Increment(ref pieces); Later(() => a.Got(phone, p)); }, () => Path.Combine(under, "phone"), () => 300_000_000) { Here = _ => !cut };
         using var _1 = a; using var _2 = b;
         var came = new System.Collections.Concurrent.ConcurrentQueue<PhoneFile>();
         var back = new System.Collections.Concurrent.ConcurrentQueue<PhoneFile>();
@@ -188,8 +190,19 @@ static class Files
         a.Send(phone, film);
         check("a film goes to the phone over a line that loses 8%", CodePhone.Until(() => back.Count == 1 && went.Count == 1, 25) && Equal(back.First().Path, film), $"{back.Count}, {pieces} pieces for {FilePiece.Count(5_000_000)}");
 
-        // The phone is gone in the middle of it, and comes back
         loses = 0;
+        foreach (var n in (int[])[0, 300_000])
+        {
+            while (went.TryDequeue(out _)) { }
+            back.Clear();
+            eats = 2;
+            a.Send(phone, Make("last.txt", n));
+            check($"the last answer gets lost, and is asked for again ({n} bytes)", CodePhone.Until(() => went.Count == 1, 8) && back.Count == 1 && went.First().Why is null, $"{back.Count} {eats}");
+        }
+        back.Clear();
+        while (went.TryDequeue(out _)) { }
+
+        // The phone is gone in the middle of it, and comes back
         var film2 = Make("film2.mp4", 9_000_000);
         b.Send(pc, film2);
         CodePhone.Until(() => a.Moving is { Part: > 0.15 }, 5);

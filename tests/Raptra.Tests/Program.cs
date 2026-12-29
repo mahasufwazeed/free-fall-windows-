@@ -48,9 +48,9 @@ bool SameKeys(IEnumerable<string> a, IEnumerable<string> b)
 }
 bool Refuses(string line) { try { LineParser.Parse(line); return false; } catch (LineException) { return true; } }
 
-// `part logic|phone|files|sound|clock|update|live|slow`: these do not depend on each other and can run at the same time
+// `part logic|phone|files|watch|sound|clock|update|live|slow`: these do not depend on each other and can run at the same time
 var part = args is ["part", var one] ? one : null;
-if (part is "phone" or "files" or "live" or "slow" or "sound" or "clock" or "update") return End();
+if (part is "phone" or "files" or "watch" or "live" or "slow" or "sound" or "clock" or "update") return End();
 if (part is not null) args = [];
 
 // Command lines
@@ -303,6 +303,7 @@ int End()
 {
     if (part is null or "phone") Raptra.Tests.Phones.Run(Check);
     if (part is null or "files") Raptra.Tests.Files.Run(Check);
+    if (part is null or "watch") Raptra.Tests.Watches.Run(Check);
 #if !MAC
     if (part is null or "sound") Raptra.Tests.Sounds.Run(Check);
 #endif

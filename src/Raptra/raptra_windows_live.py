@@ -974,6 +974,7 @@ MORE_LINES = """    open "Notepad"      open "https://example.com"      hold ctr
   open starts or switches to an app, folder or website: never use the Start menu for that. It waits until the window is there.
   For the PC itself: open "system volume 40", "system volume up", "system mute", "system brightness 70", "system play", "system pause", "system next song", "system minimise", "system maximise", "system snap left", "system close window", "system show desktop", "system screenshot", "system battery", "system settings bluetooth", "system lock", "system sleep", "system restart", "system shut down". Raptra asks the user itself where that is needed.
   To put a file on the user's own phone: open "system send budget.xlsx to my phone" (its name or whole path), "system send the selected file to my phone", "system send a screenshot to my phone", "system send the clipboard to my phone".
+  When the user wants to be told later that something has happened: open "system tell me when the export is done". Raptra keeps watch then, also after this conversation.
   Go to a web page with open "https://…", not by typing in the address bar. After something was clicked, look for the next element right away: it is waited for. Use wait only when nothing else fits."""
 MORE_TOOLS = """- controls(kind, name): the controls Windows reports in the current window, each with its state (checked, selected, greyed out), also list items further down. Both arguments are optional.
 - flow(steps): several list items, tick boxes and the button after them in ONE call, one step per item:

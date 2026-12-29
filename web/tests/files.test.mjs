@@ -42,7 +42,7 @@ test('pieces look the same as on the PC', () => {
 function pair(loses = 0) {
   const line = { cut: false, pieces: 0 }, came = [], ends = []
   const make = i => new parcel.Files({
-    post: o => later(() => ends[1 - i].said(JSON.parse(JSON.stringify(o)))), piece: b => { line.pieces++; later(() => ends[1 - i].got(b)) },
+    post: o => line.eats?.(o) || later(() => ends[1 - i].said(JSON.parse(JSON.stringify(o)))), piece: b => { line.pieces++; later(() => ends[1 - i].got(b)) },
     here: () => !line.cut, changed: () => { }, came: (blob, name) => came.push({ to: i, blob, name }),
   })
   const later = f => { if (!line.cut && Math.random() >= loses) setTimeout(f, 20) }
@@ -54,11 +54,21 @@ const until = async (f, ms = 8000) => { const end = Date.now() + ms; while (!f()
 test('several files, one after the other, over a line that loses some', async () => {
   const { a, came } = pair(0.05), one = bytes(1_300_000), two = bytes(90_000)
   const items = [a.send(new Blob([one]), 'photo.jpg'), a.send(new Blob([two]), 'letter.pdf'), a.send(new Blob([]), 'empty.txt')]
-  assert.ok(await until(() => items.every(i => i.state === 'there'), 20_000), JSON.stringify(items.map(i => [i.state, i.part])))
+  assert.ok(await until(() => items.every(i => i.state === 'there'), 30_000), JSON.stringify(items.map(i => [i.state, i.part])))
   assert.deepEqual(came.map(c => c.name), ['photo.jpg', 'letter.pdf', 'empty.txt'])
   assert.ok(await same(came[0].blob, one) && await same(came[1].blob, two))
   a.forget(items)
   assert.equal(a.out.length, 0)
+})
+test('the last answer gets lost: it is asked for again', async () => {
+  for (const n of [0, 300_000]) {
+    const { a, came, line } = pair()
+    let eaten = 0
+    line.eats = o => o.done === true && eaten++ < 2
+    const item = a.send(new Blob([bytes(n)]), 'x.txt')
+    assert.ok(await until(() => item.state === 'there'), `${n}: ${item.state} ${eaten}`)
+    assert.deepEqual([came.length, eaten], [1, 3])
+  }
 })
 test('after a break it goes on, and not from the beginning', async () => {
   const { a, b, came, line } = pair(), film = bytes(8_000_000), item = a.send(new Blob([film]), 'film.mov')

@@ -327,8 +327,14 @@ public sealed class PhoneFiles : IDisposable
                 // A phone that is away gets it when it comes back, but not days later.
                 if (!Here(o.To)) { (o.Wanted, o.Heard) = (false, now); if (now - o.Began > Patient) { Drop(o); lost.Add((o, $"{o.Name} did not get to your phone, because it was not there.")); } continue; }
                 if (now - o.Heard > Forgotten) { Drop(o); lost.Add((o, $"{o.Name} did not get to your phone. Please send it again.")); continue; }
-                if (!o.Wanted) { if (now - o.Offered > 3000) { o.Offered = now; o.Way.Anew(); _post(o.To, new() { ["t"] = "file", ["f"] = o.Id, ["name"] = o.Name, ["size"] = o.Size }, "file " + o.Id); } }
-                else try { Go(o); } catch (IOException) { Drop(o); lost.Add((o, "It could not be read any more.")); }
+                // Offered until it is taken. Offered again, it is a small question: how far are you? An answer that got lost comes back at once that way.
+                if (now - (o.Wanted ? Math.Max(o.Offered, o.Heard) : o.Offered) > (o.Way.All ? 1000 : 3000))
+                {
+                    o.Offered = now;
+                    if (!o.Wanted) o.Way.Anew();
+                    _post(o.To, new() { ["t"] = "file", ["f"] = o.Id, ["name"] = o.Name, ["size"] = o.Size }, "file " + o.Id);
+                }
+                if (o.Wanted) try { Go(o); } catch (IOException) { Drop(o); lost.Add((o, "It could not be read any more.")); }
             }
             if (_in.Count == 0 && _out.Count == 0) { _runs = false; _tick.Change(Timeout.Infinite, Timeout.Infinite); }
             else if (_slow != (_slow = _in.Count == 0 && !_out.Any(o => Here(o.To)))) _tick.Change(_slow ? 1000 : 50, _slow ? 1000 : 100);

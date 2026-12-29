@@ -87,6 +87,9 @@ public sealed partial class AppState
     {
         Phones.Remove(d);
         S.Phones.RemoveAll(x => x.Id == d.Id);
+        _bells?.Forget(d.Id);
+        _places.Remove(d.Id);
+        KeyVault.Delete($"push-{d.Id}");
         S.Save();
         Log.Write("phone: removed");
         UsePhones();
@@ -118,6 +121,10 @@ public sealed partial class AppState
                 if (_views.TryGetValue(d.Id, out var looks)) looks.Awake();
                 OpenFromPhone(d, m.Text("app"));
                 return;
+            case "bellgot": _bells?.Got(d, m.Text("id")); return;
+            case "unwatch": Unwatch(m.Text("id")); break;
+            case "push": PushFromPhone(d, m); break;
+            case "away": if (m.TryGetProperty("on", out var gone) && gone.ValueKind == JsonValueKind.True) _asleep.Add(d.Id); else _asleep.Remove(d.Id); return;
             case "leave": RemovePhone(d); return;
         }
         TellPhones(true);
@@ -228,6 +235,10 @@ public sealed partial class AppState
             // What this version can do for the phone: a list of its apps, and text for the Live model. Another brain than Raptra's own cannot read text.
             ["apps"] = true, ["writes"] = Missions, ["hears"] = true, ["files"] = FilesMost(),
         };
+        // What it keeps watch for, and how a closed page can be woken.
+        o["watch"] = new JsonArray([.. Vigils.All.Select(v => (JsonNode)new JsonObject { ["id"] = v.Id, ["what"] = Cut(v.Line, 300), ["seen"] = Cut(v.Seen, 200), ["until"] = new DateTimeOffset(v.Until).ToUnixTimeMilliseconds() })]);
+        if (Alarms.All.Count > 0) o["due"] = new DateTimeOffset(Alarms.All[0].At).ToUnixTimeMilliseconds();
+        if (S.Phones.Count > 0) o["push"] = WebPush.Public(PushKey);
         if (_waits is { } waits) o["waits"] = waits.Ids.Count(f => !Files.All(waits.From, [f]));
         if (Task is { } t)
         {
@@ -243,6 +254,7 @@ public sealed partial class AppState
         var key = o.ToJsonString();
         if (key == _phoneKey && !now) return;
         _phoneKey = key;
+        PushNews();
         // What runs on by itself is no news: the phone counts on from here.
         if (Task is { } r) o["task"]!["seconds"] = Math.Round(r.Seconds, 1);
         if (Confirming is not null) o["question"]!["left"] = _confirmFor == Confirming.At ? ConfirmLeft : (int)Confirming.Seconds; // the clock starts with the next tick
@@ -254,7 +266,7 @@ public sealed partial class AppState
     /// A PC that sleeps hears nothing. Runs on the UI thread: Windows ties the wish to the thread that has it.
     void KeepAwake()
     {
-        var on = S.PhoneOn && S.Phones.Count > 0 && (S.PhoneAwake || _call is not null || _locks.Any);
+        var on = S.PhoneOn && S.Phones.Count > 0 && (S.PhoneAwake || _call is not null || _locks.Any) || Vigils.All.Count > 0;
         if (on == _awake) return;
         _awake = on;
         Moments.Awake(on);

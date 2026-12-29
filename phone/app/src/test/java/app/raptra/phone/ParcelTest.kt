@@ -70,12 +70,14 @@ class ParcelTest {
         val line = Executors.newScheduledThreadPool(1)
         @Volatile var cut = false
         @Volatile var pieces = 0
+        /** So many of the last answers get lost. */
+        val eats = java.util.concurrent.atomic.AtomicInteger()
         val came = java.util.concurrent.CopyOnWriteArrayList<Triple<Int, String, ByteArray>>()
         val chance = Random(7)
         val ends = List(2) { i ->
             Parcels(File(folder, "$i"), object : Parcels.Told {
                 fun go(f: () -> Unit) { if (!cut && chance.nextDouble() >= loses) line.schedule(f, 20, TimeUnit.MILLISECONDS) }
-                override fun post(o: JsonObject, key: String?) = go { other(i).said(o) }
+                override fun post(o: JsonObject, key: String?) = if (o.on("done") && eats.getAndDecrement() > 0) Unit else go { other(i).said(o) }
                 override fun piece(p: ByteArray, other: Int) { pieces++; go { other(i).got(p) } }
                 override fun here() = !cut
                 override fun changed() {}
@@ -91,6 +93,15 @@ class ParcelTest {
     @After fun away() { for (p in made) { p.ends.forEach { it.end() }; Thread.sleep(80); p.line.shutdownNow(); p.folder.deleteRecursively() } }
     private fun until(ms: Long = 15_000, f: () -> Boolean): Boolean { val end = System.nanoTime() + ms * 1_000_000; while (!f()) { if (System.nanoTime() > end) return false; Thread.sleep(10) }; return true }
 
+    @Test fun theLastAnswerGetsLostAndIsAskedForAgain() {
+        for (n in listOf(0, 300_000)) {
+            val p = pair()
+            p.eats.set(2)
+            val item = p.ends[0].send(p.source(Random(n).nextBytes(n)), "x.txt", "")
+            assertTrue("$n: ${item.state} ${p.eats}", until(8000) { item.state == Parcels.State.There })
+            assertEquals(1, p.came.size)
+        }
+    }
     @Test fun severalFilesOverALineThatLosesSome() {
         val p = pair(0.05)
         val one = Random(1).nextBytes(1_300_000)

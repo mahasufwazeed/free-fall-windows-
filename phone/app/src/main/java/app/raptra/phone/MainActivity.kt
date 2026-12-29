@@ -297,6 +297,7 @@ private fun Remote(app: App) {
             s?.text("note")?.takeIf { it.isNotEmpty() }?.let { Card(spark = c.wait) { Note(it, color = c.ink) } }
             // Somebody waits for the answer: nothing stands above it.
             if (question != null) Question(question, app) { voice.cancel() }
+            BellCards(app)
             Arrivals(app)
             // On top, also before the PC is there: nothing may push them away under a finger that aims at one.
             Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
@@ -306,6 +307,7 @@ private fun Remote(app: App) {
             val opens = s?.on("apps") == true
             if (opens || app.shortcuts.chosen.isNotEmpty()) ShortcutCard(app) else if (here) Note("To open apps of the PC from here, update Raptra on the PC.")
             Spacer(Modifier.onPlaced { stream = it.positionInParent().y.toInt() })
+            WatchCard(app)
             Travelling(app)
             if ((s?.number("waits") ?: 0.0) > 0 && app.luggage.bundle == null && app.luggage.picked.isEmpty() && app.sending == null) Card(spark = c.wait) { Note("${pc.name} waits for files that were on their way when Raptra was closed here. Please choose them again.", color = c.ink); Say("Never mind", { app.never() }, Modifier.offset(x = (-10).dp), c.ink2) }
             if (app.luggage.bundle == null) app.sending?.let { (_, t) -> Card { Part("On its way to ${pc.name}"); Spacer(Modifier.height(8.dp)); Text(t) } }
@@ -552,7 +554,7 @@ private fun Ideas(app: App, left: String, pick: (String) -> Unit) {
             }
         }
     } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (t in listOf("What is on the screen?", "Pause the music", "Volume 40", "Battery") + (if ((app.state?.number("files") ?: 0.0) > 0) listOf("Send me a screenshot") else emptyList()))
+        for (t in listOf("What is on the screen?", "Pause the music", "Volume 40", "Battery") + (if ((app.state?.number("files") ?: 0.0) > 0) listOf("Send me a screenshot") else emptyList()) + (if (app.state?.containsKey("watch") == true) listOf("Tell me when the download is finished") else emptyList()))
             Box(Modifier.heightIn(min = 44.dp).clip(Medium).background(c.raised).border(1.dp, c.edge, Medium).clickable(role = Role.Button) { pick(t) }.padding(horizontal = 16.dp), Alignment.Center) { Text(t, fontFamily = Narrow, fontWeight = FontWeight.Medium, fontSize = 16.sp) }
     }
 }

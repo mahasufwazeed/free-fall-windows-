@@ -39,6 +39,8 @@ export class Sending {
   silent = 0
   constructor(size) { this.count = count(size); this.there = new Uint8Array(this.count) }
   get part() { return this.done ? 1 : this.#have / this.count }
+  /** Every piece is there, and only the word that it is whole is missing. */
+  get all() { return !this.done && this.#have === this.count }
   get window() { return Math.floor(this.#window) }
 
   next(now) {
@@ -214,8 +216,10 @@ export class Files {
     // One after the other: two at once would only take from each other.
     const o = this.out.find(x => x.state === 'waits' || x.state === 'goes')
     if (o && this.here()) {
-      if (o.state === 'waits') { if (now - o.offered > 3000) { o.offered = now; o.way.anew(); this.post({ t: 'file', f: o.f, name: o.name, size: o.size, type: o.type, ...(o.of ? { of: o.of } : {}) }, 'file ' + o.f) } }
-      else this.#go(o)
+      const waits = o.state === 'waits'
+      // Offered until it is taken. Offered again, it is a small question: how far are you? An answer that got lost comes back at once that way.
+      if (now - (waits ? o.offered : Math.max(o.offered, o.heard)) > (o.way.all ? 1000 : 3000)) { o.offered = now; if (waits) o.way.anew(); this.post({ t: 'file', f: o.f, name: o.name, size: o.size, type: o.type, ...(o.of ? { of: o.of } : {}) }, 'file ' + o.f) }
+      if (!waits) this.#go(o)
     }
     if (!this.busy) { clearInterval(this.#clock); this.#clock = 0 }
     else if (now - (this.shown ?? 0) > 300) { this.shown = now; this.changed() }

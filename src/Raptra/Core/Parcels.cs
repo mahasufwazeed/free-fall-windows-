@@ -52,6 +52,8 @@ public sealed class Sending(long size)
     public int Count { get; } = FilePiece.Count(size);
     public bool Done { get; private set; }
     public double Part => Done ? 1 : (double)_have / Count;
+    /// Every piece is there, and only the word that it is whole is missing.
+    public bool All => !Done && _have == Count;
     public int Window => (int)_window;
     public int Lost { get; private set; }
     /// Several in a row did not arrive: another relay may be better.

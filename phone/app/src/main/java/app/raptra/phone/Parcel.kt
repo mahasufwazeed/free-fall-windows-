@@ -79,6 +79,8 @@ class Sending(size: Long) {
     var silent = 0
         private set
     val part get() = if (done) 1f else have / count.toFloat()
+    /** Every piece is there, and only the word that it is whole is missing. */
+    val all get() = !done && have == count
 
     fun next(now: Long): Int? {
         if (done) return null
@@ -197,6 +199,7 @@ class Parcels(private val folder: File, private val told: Told) {
     class Item internal constructor(val f: String, val name: String, val size: Long, val type: String, val of: String?, internal val from: Source) {
         internal val way = Sending(size)
         internal var offered = 0L
+        internal var heard = 0L
         @Volatile var state = State.Waits
             internal set
         @Volatile var part = 0f
@@ -246,6 +249,7 @@ class Parcels(private val folder: File, private val told: Told) {
         val i = out.find { it.f == f }
         when (o.text("t")) {
             "filegot" -> if (i != null) {
+                i.heard = now()
                 if (i.state == State.Waits) i.state = State.Goes
                 if (o.on("new") && i.way.part > 0) i.way.fromStart()
                 i.way.got((o["to"] as? JsonPrimitive)?.intOrNull ?: 0, (o["more"] as? JsonArray)?.take(64)?.mapNotNull { (it as? JsonPrimitive)?.intOrNull }.orEmpty(), o.on("done"), now())
@@ -320,13 +324,14 @@ class Parcels(private val folder: File, private val told: Told) {
         // One after the other: two at once would only take from each other.
         val o = out.firstOrNull()
         if (o != null && told.here()) {
-            if (o.state == State.Waits) {
-                if (o.offered == 0L || t - o.offered > 3000) {
-                    o.offered = t
-                    o.way.anew()
-                    told.post(buildJsonObject { put("t", "file"); put("f", o.f); put("name", o.name); put("size", o.size); put("type", o.type); if (o.of != null) put("of", o.of) }, "file ${o.f}")
-                }
-            } else while (true) {
+            val waits = o.state == State.Waits
+            // Offered until it is taken. Offered again, it is a small question: how far are you? An answer that got lost comes back at once that way.
+            if (o.offered == 0L || t - (if (waits) o.offered else maxOf(o.offered, o.heard)) > (if (o.way.all) 1000 else 3000)) {
+                o.offered = t
+                if (waits) o.way.anew()
+                told.post(buildJsonObject { put("t", "file"); put("f", o.f); put("name", o.name); put("size", o.size); put("type", o.type); if (o.of != null) put("of", o.of) }, "file ${o.f}")
+            }
+            if (!waits) while (true) {
                 val n = o.way.next(t) ?: break
                 val b = try { o.from.read(n) } catch (_: IOException) {
                     told.post(buildJsonObject { put("t", "filestop"); put("f", o.f) }, null)

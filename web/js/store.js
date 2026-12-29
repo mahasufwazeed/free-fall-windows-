@@ -33,7 +33,7 @@ export async function readCame() {
   return all.sort((a, b) => b.at - a.at)
 }
 
-const usual = { talk: true, talkTyped: false, agent: true, speed: 1, accent: 'IN', saving: false, tongue: 'en', recent: [], shortcuts: [], used: '' }
+const usual = { talk: true, talkTyped: false, agent: true, speed: 1, accent: 'IN', saving: false, tongue: 'en', recent: [], shortcuts: [], used: '', bells: false }
 let now = {}
 try { now = JSON.parse(localStorage.getItem('raptra') ?? '{}') } catch { }
 /** The settings: read and written like the fields of an object. */

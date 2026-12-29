@@ -232,6 +232,8 @@ public sealed partial class AppState
                 Alarms.Remove(those.Contains);
                 Told();
                 return those.Count == 1 ? $"Cancelled: {those[0].Line(now)}" : $"Cancelled: {those.Count} {kind}s";
+            case Do.Watch or Do.Watched or Do.NoWatch:
+                return Watched(q, _session?.Worked() ?? WindowList.Front()?.Hwnd ?? 0, _viaPhone ? _orderFrom : null);
             default:
                 return Alarms.All.Count == 0 ? "No timers and no reminders" : string.Join("\n", Alarms.All.Take(8).Select(a => a.Line(now)));
         }
@@ -285,12 +287,13 @@ public sealed partial class AppState
         if (Assist != Assist.Off) Rest();
         Ringing = a;
         var text = late ? $"Missed {Alarms.Moment(a.At, DateTime.Now)}{(a.Text.Length > 0 ? $": {a.Text}" : "")}" : T(a.Rings);
-        (_ringAt, _ringUntil) = (tick, tick + (late || a.Kind == "reminder" ? 9000 : 60_000));
+        (_ringAt, _ringUntil) = (tick, tick + (late || a.Kind is "reminder" or "watch" ? 9000 : 60_000));
         (HeardNow, AnswerNow) = ("", _locks.Display ? T("Something is due. Unlock the display to see it") : text);
         Assist = Assist.Answering;
         _assistUntil = 0;
         if (!IsBusy) Say(Status.Done, Fit(AnswerNow), (_ringUntil - tick) / 1000.0);
         TellPhones(true);
+        RingPhones(a, late || a.Kind == "watch" ? text : T(a.Rings));
         LookAtClock();
         if (_along && !LiveOn) Speech.Follow(60);
         // The bell first, then what it is about.

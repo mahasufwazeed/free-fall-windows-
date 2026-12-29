@@ -49,6 +49,8 @@ public interface ISessionHost
     void LiveActivity(string who, bool active);
     void Voice(byte[] pcm);
     void Capture(string? problem);
+    /// The model's answer to a look at something the user waits for: yes, no or never, and what it saw.
+    void Saw(string id, string word, string text, string? error);
     void Closed(string why);
     void Tookover();
 }
@@ -249,6 +251,7 @@ public sealed class Session : IDisposable
             case "live.state": LiveOn = d.Flag("on"); if (LiveOn) Hot(3600); else Volatile.Write(ref _hotUntil, 0); _host.Live(LiveOn, d.StrOrNull("error")); break;
             case "live.transcript": _host.Transcript(d.Str("role"), d.Str("text"), d.Flag("final")); break;
             case "own.ask": _host.Own(d.Str("query_id"), d.Str("what"), d.Str("name"), d.Str("text")); break;
+            case "watch.saw": _host.Saw(d.Str("id"), d.Str("word"), d.Str("text"), d.StrOrNull("error")); break;
             case "live.activity": _host.LiveActivity(d.Str("who"), d.Flag("active")); break;
         }
     }
@@ -509,6 +512,21 @@ public sealed class Session : IDisposable
         if (!Cfg.PrivateMode) return cap.Screen(Displays.UnderPointer()).Jpeg;
         return cap.App(_exec.Target ?? throw new CaptureException("Private mode is on, and no app is shared yet.")).Jpeg;
     }
+
+    /// For a look at something the user waits for: the screen, and the window it is about when something else lies over it.
+    /// Large enough to read small letters, with the same things left out as always.
+    public List<byte[]> Pictures(nint window)
+    {
+        var secrets = new SecretFields(new Uia());
+        var cap = new Capturer(() => Now) { MaxEdge = 1568, Quality = 62, HidePasswordManagers = Cfg.HidePasswordManagers, Secrets = () => secrets.Look(Cfg.PrivateMode ? _exec.Target?.Pid : null) };
+        if (Cfg.PrivateMode) return [cap.App(_exec.Target ?? throw new CaptureException("Private mode is on, and no app is shared yet.")).Jpeg];
+        var o = new List<byte[]> { cap.Screen(Displays.UnderPointer()).Jpeg };
+        var pid = window == 0 ? 0 : WindowList.OwnerOf(window).Pid;
+        if (pid != 0 && pid != (WindowList.Front()?.Pid ?? 0) && Processes.Bind(pid) is { } b)
+            try { o.Add(cap.App(b).Jpeg); } catch (CaptureException) { } // it was closed, or lies minimised
+        return o;
+    }
+    public void Look(string id, string what, string seen, List<byte[]> pictures) => Send("watch.look", new() { ["id"] = id, ["what"] = what, ["seen"] = seen, ["pictures"] = new JsonArray([.. pictures.Select(p => (JsonNode)Convert.ToBase64String(p))]) });
 
     /// The same, again and again, for a phone that looks on. To be called on one thread only.
     internal Func<int, bool, (PixelCanvas?, int, int)> Live()
