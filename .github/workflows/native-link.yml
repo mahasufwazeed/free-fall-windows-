@@ -1,0 +1,28 @@
+name: Swift phone protocol
+on:
+  push:
+    branches: [feat/swift-iphone]
+    paths: ['iphone/Raptra/Link.swift', 'tests/NativePhone/**', '.github/workflows/native-link.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: macos-15-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - name: Build Swift phone client
+        run: |
+          mkdir -p out
+          swiftc -swift-version 5 -parse-as-library iphone/Raptra/Link.swift tests/NativePhone/PhoneIntegration.swift -o out/check-phone
+      - name: Build Raptra host
+        run: |
+          sh tools/mac.sh out/mac
+          dotnet build tests/Raptra.Mac.Tests -c Debug -o out/tests --nologo -v q
+          cp out/mac/libraptra.dylib out/tests/
+      - name: Test Swift to Mac interoperability with local fixtures
+        run: RAPTRA_TESTS="$PWD/out/tests/Raptra.Mac.Tests" node tests/NativePhone/check.mjs

@@ -1,0 +1,38 @@
+Raptra for iPhone • SwiftUI • iOS 16.4+
+
+முதலில்
+Mac-ல் Xcode install செய்து ஒரு முறை திறக்கவும். USB மூலம் iPhone-ஐ
+இணைத்து unlock செய்யவும். கேட்கப்பட்டால் Trust தேர்வு செய்யவும்.
+
+1. Raptra.xcodeproj-ஐத் திறக்கவும்.
+2. Xcode → Settings → Apple Accounts-ல் உங்க Apple Account-ஐ சேர்க்கவும்.
+3. இடது பக்கத்தில் நீல Raptra project → TARGETS → Raptra → Signing & Capabilities.
+   Automatically manage signing-ஐ enable செய்து Team → Personal Team தேர்வு செய்யவும்.
+   Bundle Identifier ஏற்கெனவே பயன்பாட்டில் இருந்தால் தனிப்பட்ட ID கொடுக்கவும்.
+4. மேலே Raptra scheme-ல் உங்க iPhone-ஐத் தேர்வு செய்து ⌘R அழுத்தவும்.
+   iPhone-ல் Developer Mode கேட்டால் Settings → Privacy & Security → Developer Mode
+   சென்று enable செய்து, restart பின் உறுதி செய்யவும். Xcode-ல் மீண்டும் ⌘R அழுத்தவும்.
+5. Mac Raptra → Settings → Phone → Connect a phone → iPhone.
+   iPhone-ல் Raptra app → Scan code → Link Mac. இரு சாதனங்களிலும் எண்கள்
+   ஒன்றாக இருந்தால் மட்டும் Mac-ல் Allow அழுத்தவும். iPhone Camera app-ஐப் பயன்படுத்தினால்
+   QR link Safari-ல் திறக்கும்.
+
+Optional shortcut
+If you already have an Apple Development certificate, an Xcode account and a paired iPhone,
+open Install-on-iPhone.command. It asks for confirmation before Xcode registers the device,
+signs the app and installs it. If macOS blocks the script, use the Xcode steps above.
+If you change the bundle ID in Xcode, use Xcode directly for future installs.
+
+This project builds from source. An unsigned IPA cannot be installed by tapping it.
+Personal Team profiles expire after seven days. Re-run in Xcode with the same Apple Account
+and bundle identifier. Signing information stays on the Mac. No password belongs in this folder.
+
+The screen viewer requests snapshots roughly every 1.5 seconds. Dictation uses Apple Speech,
+preferring on-device recognition where supported. Commands require a separate tap on Send.
+Default Raptra relays are supported. Private relays require a compatible secure WebSocket address
+without embedded login credentials. For a stale connection, tap Settings → Reconnect.
+After removing a phone while offline, also remove it from the Mac in Raptra Settings.
+
+Apple reference
+https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices
+https://developer.apple.com/help/account/basics/about-your-developer-account
