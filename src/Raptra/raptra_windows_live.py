@@ -523,13 +523,15 @@ WRITING = set()
 async def written(live, data):
     """The user typed something. To the model it is the next thing they say. What is running goes on, except after "stop"."""
     text = str(data.get("text") or "").strip()[:4000]
-    if live is None or not text:
+    if live is None or not text and data.get("files") is not True:
         event("note", text="the text came when no conversation was running")
         return
     if getattr(live, "pen", None) is None:
         live.pen = asyncio.Lock()
     if data.get("files") is True and (files := sys.modules.get("raptra_windows_files")):
         text = await files.for_live(live, text)
+    if not text:
+        return
     async with live.pen:  # two texts, one after the other
         await write(live, text, data.get("stop") is True)
 

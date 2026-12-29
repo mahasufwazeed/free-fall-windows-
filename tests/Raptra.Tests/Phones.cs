@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Raptra.Agent;
 using Raptra.Core;
 using Raptra.Native;
 
@@ -195,6 +196,7 @@ static class Phones
     public static int Host(string relays, string? picture)
     {
         Narrow();
+        Console.OutputEncoding = new System.Text.UTF8Encoding(false);
         var state = new JsonObject { ["t"] = "state", ["pc"] = "TEST-PC", ["version"] = "1.0.0", ["live"] = true, ["hotspot"] = Environment.GetEnvironmentVariable("RAPTRA_HOTSPOT") is not null, ["mode"] = "Shadow", ["status"] = "idle", ["line"] = "Ready", ["busy"] = false, ["locked"] = false, ["ready"] = true, ["note"] = null, ["sees"] = true };
         var gate = new Lock();
         var askedAt = 0L;
@@ -318,6 +320,34 @@ static class Phones
         var locks = Environment.GetEnvironmentVariable("HOST_LOCK") ?? "";
         void Lock(bool display, bool input, string? note = null) => Set(s => s["lock"] = new JsonObject { ["display"] = display, ["input"] = input, ["note"] = note });
         if (locks != "old") Lock(false, false);
+        // Files. HOST_FILES=old: it knows none. Otherwise how many bytes one may have; 0 is switched off.
+        var room = Environment.GetEnvironmentVariable("HOST_FILES") is { } r1 ? long.TryParse(r1, out var r2) ? r2 : -1 : PhoneFiles.Free;
+        if (Environment.GetEnvironmentVariable("HOST_OLD") is not null) room = -1;
+        if (room >= 0) state["files"] = room;
+        PhoneDevice? last = old;
+        using var files = new PhoneFiles((d, o, key) => host.Post(d, o, key), (d, p, other) => host.Parcel(d, p, other), () => Path.Combine(Paths.Data, "got"), () => room) { Here = d => host.Connected(d) };
+        host.Filed += (d, m) => { last = d; if (room >= 0) files.Said(d, m); };
+        host.Piece += (d, p) => { if (room >= 0) files.Got(d, p); };
+        files.Went += (_, name, why) => Log($"went to the phone: {name} {why}");
+        var never = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
+        files.Never += (_, f) => { never[f] = true; Log($"never came: {f}"); };
+        /// Waits for the files of an order, writes down what came, and goes on.
+        bool With(PhoneDevice d, JsonElement m, Action then)
+        {
+            var ids = m.TryGetProperty("files", out var a) ? a.EnumerateArray().Select(x => x.GetString()!).ToList() : [];
+            if (ids.Count == 0) return false;
+            _ = Task.Run(() =>
+            {
+                for (var end = Environment.TickCount64 + 90_000; !files.All(d, ids) && !ids.Any(never.ContainsKey) && Environment.TickCount64 < end; Thread.Sleep(50)) if (state["waits"] is null) Set(s => s["waits"] = ids.Count(f => !files.All(d, [f])));
+                Set(s => s.Remove("waits"));
+                if (ids.Any(never.ContainsKey)) return;
+                var (got, wrong) = files.Take(d, ids);
+                foreach (var f in got) Log($"file {f.Name} | {f.Size} | {Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f.Path)))} | {(f.Look is null ? "no look" : $"look {new FileInfo(f.Look).Length}")}");
+                Log(wrong is null ? $"all {got.Count} files, with “{m.Text("text")}”" : $"files: {wrong}");
+                then();
+            });
+            return true;
+        }
         void HangUp(string? why) { voice?.Dispose(); voice = null; Talk(false, why); Log($"talk is over, {call.In.Lost} lost"); }
         // A voice order. What is "heard" stands in the file host.heard, or it is "volume 40".
         (InOrder In, List<short> Heard, long Round) letter = (new(), [], 0);
@@ -359,6 +389,7 @@ static class Phones
                         case "it": call.It = rest; Words(); break;
                         case "hush": voice?.Hush(); break;
                         case "step": Talk(true, null, rest); break;
+                        case "send": Log($"sends {files.Send(last!, rest) ?? "it"}"); break;
                         case "end": HangUp(rest); break;
                         case "ask": askedAt = Environment.TickCount64; Set(s => { s["line"] = "Waiting for you"; s["question"] = new JsonObject { ["id"] = "q" + Guid.NewGuid().ToString("N")[..6], ["ask"] = "Press “Delete account”?", ["why"] = "This cannot be undone.", ["hands"] = false, ["left"] = 60, ["again"] = 0 }; }); break;
                     }
@@ -381,6 +412,7 @@ static class Phones
             {
                 case "do" when text.Contains("remove this phone", StringComparison.OrdinalIgnoreCase): KeyVault.Delete($"phone-{d.Id}"); File.Delete(known); host.Remove(d); break;
                 case "do" when Now().Contains("\"question\":") && Raptra.Core.Quick.Parse(text, Raptra.Core.Around.Nothing with { Asking = true }) is [{ What: Raptra.Core.Do.Yes or Raptra.Core.Do.No } q]: answer.Add(q.What == Raptra.Core.Do.Yes); break;
+                case "do" when With(d, m, () => { tongue = Raptra.Core.Tongue.Of(text, tongue); if (text.Trim().Length == 0) Set(s => { s["line"] = "Done"; s["task"] = new JsonObject { ["id"] = Guid.NewGuid().ToString("N"), ["title"] = "Keep the files", ["ended"] = true, ["landed"] = true }; s["answer"] = "They are in Downloads, in the folder Raptra"; }); else Play(text); }): break;
                 case "do": tongue = m.TryGetProperty("lang", out var lang) ? lang.GetString()! : Raptra.Core.Tongue.Of(text, tongue); _ = Task.Run(() => Play(text)); break;
                 case "answer": answer.Add(m.GetProperty("yes").GetBoolean()); if (voice is not null) Set(s => { s.Remove("question"); s["line"] = "Live on your phone"; }); break;
                 case "lock":
@@ -411,7 +443,7 @@ static class Phones
                         if (all.Length < 4000) words = "";
                         var sure = !words.StartsWith('?');
                         host.Post(d, new() { ["t"] = "heard", ["text"] = words.TrimStart('?'), ["sure"] = sure });
-                        if (words.Length > 0 && sure) Play(words);
+                        if (words.Length > 0 && sure && !With(d, m, () => Play(words))) Play(words);
                     });
                     break;
                 case "agent": agents = string.Join(",", agents.Split(',').OrderBy(x => x != m.Text("name"))); Talk(voice is not null); break;
@@ -442,6 +474,7 @@ static class Phones
                     Log($"written: {text}");
                     if (voice is null || m.GetProperty("round").GetInt64() != call.Round) { Set(s => s["note"] = "That did not reach the Live model, because the conversation is over. Please send it again."); break; }
                     voice.Hush();
+                    With(d, m, () => { });
                     (call.You, call.It) = (text, "");
                     host.Post(d, new() { ["t"] = "words", ["round"] = call.Round, ["you"] = text, ["it"] = "" });
                     _ = Task.Run(() => { Thread.Sleep(800); call.It = "You wrote: " + text; host.Post(d, new() { ["t"] = "words", ["round"] = call.Round, ["you"] = text, ["it"] = call.It }); });

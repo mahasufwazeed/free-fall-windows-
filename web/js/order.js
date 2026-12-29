@@ -60,7 +60,10 @@ export class Order {
     const round = this.#round
     for (let i = 0; !this.#ready && i < 60 && this.waits; i++) await new Promise(r => setTimeout(r, 100))
     if (this.#round !== round || !this.waits) return
-    this.to.ask('voice', { on: false, round, n: this.#n })
+    // With files: they go along, and the PC begins when all of them are there.
+    const files = await this.to.along()
+    if (this.#round !== round || !this.waits) return
+    this.to.ask('voice', { on: false, round, n: this.#n, ...(files.length ? { files } : {}) })
     clearTimeout(this.#clock)
     this.#clock = setTimeout(() => { if (this.waits && this.#round === round) { this.waits = false; this.problem = 'The PC did not write that down. Please say it again.'; this.changed() } }, 30_000)
   }

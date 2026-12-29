@@ -173,19 +173,19 @@ public sealed class PhoneFiles : IDisposable
             if (!_in.TryGetValue(key, out var i) || !i.Into.Done) return;
             _in.Remove(key);
             i.Into.Close();
-            if (i.Of.Length > 0) { _looks[key] = ""; _looks[(d.Id, i.Of)] = i.Into.Path; Keep(key); Tell(d, f, null); return; }
+            if (i.Of.Length > 0) { _looks[key] = ""; _looks[(d.Id, i.Of)] = i.Into.Path; Keep(key); Tell(d, f, null); if (_done.TryGetValue((d.Id, i.Of), out var whole)) System.Threading.Tasks.Task.Run(() => Whole(d, whole)); return; }
             _done[key] = file = new(f, i.Into.Path, i.Into.Name, i.Into.Type, i.Into.Size, DateTime.Now);
             Keep(key);
             Tell(d, f, null);
         }
         Log.Write($"phone: a file came ({FileNames.Size(file.Size)}, {Path.GetExtension(file.Name).ToLowerInvariant()})"); // never the name
-        Came?.Invoke(d, file);
-        Changed?.Invoke();
+        Whole(d, file);
     }
+    void Whole(PhoneDevice d, PhoneFile file) { Came?.Invoke(d, file); Changed?.Invoke(); }
     static void Away(string path) { try { File.Delete(path); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
 
-    /// Are all of these here?
-    public bool All(PhoneDevice d, IEnumerable<string> ids) { lock (_gate) return ids.All(f => _done.ContainsKey((d.Id, f))); }
+    /// Are all of these here, and what the phone made of them for the model?
+    public bool All(PhoneDevice d, IEnumerable<string> ids) { lock (_gate) return ids.All(f => _done.ContainsKey((d.Id, f)) && !_in.Any(i => i.Key.Phone == d.Id && i.Value.Of == f)); }
     /// The order is there: from now on they are files of this PC, in the folder for them. `Wrong`: why one is not.
     public (List<PhoneFile> Files, string? Wrong) Take(PhoneDevice d, IEnumerable<string> ids)
     {

@@ -13,8 +13,8 @@
 <key>LSRequiresIPhoneOS</key><true/>
 <key>UILaunchScreen</key><dict/>
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
-<key>NSCameraUsageDescription</key><string>Scan your Raptra computer's one-time pairing code.</string>
-<key>NSMicrophoneUsageDescription</key><string>Send your voice commands to your paired computer while you use Raptra.</string>
+<key>NSCameraUsageDescription</key><string>Scan the code of your computer, and take photos and films to send there.</string>
+<key>NSMicrophoneUsageDescription</key><string>Give orders by voice to your linked computer, and film with sound.</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
 <key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>

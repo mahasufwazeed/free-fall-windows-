@@ -57,7 +57,7 @@ python -B tests/long_tasks.py <folder with the freefall package>
 Raptra.Mac.Tests native | looks <folder> | app <Raptra.app> <folder> | part logic|phone|clock|update|live
 node --test web/tests/parts.test.mjs                                      the web app without a page
 RAPTRA_TESTS=<Raptra.Tests> node --test web/tests/link.test.mjs           its link to the PC's own code
-RAPTRA_TESTS=<Raptra.Tests> node --test web/tests/page.test.mjs           the whole of it, in Chrome
+RAPTRA_TESTS=<Raptra.Tests> node --test web/tests/page.test.mjs web/tests/send.test.mjs   the whole of it, in Chrome
 RAPTRA_TESTS=<Raptra.Mac.Tests> node --test web/tests/iphone.test.mjs     the same in Safari on a simulated iPhone, on a Mac
 ```
 

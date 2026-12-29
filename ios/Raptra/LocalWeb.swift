@@ -16,7 +16,7 @@ final class LocalWeb {
         "/js/app.js": "text/javascript", "/js/audio.js": "text/javascript",
         "/js/dom.js": "text/javascript", "/js/draw.js": "text/javascript",
         "/js/film.js": "text/javascript", "/js/live.js": "text/javascript",
-        "/js/order.js": "text/javascript", "/js/replies.js": "text/javascript",
+        "/js/order.js": "text/javascript", "/js/parcel.js": "text/javascript", "/js/replies.js": "text/javascript",
         "/js/sound.js": "text/javascript", "/js/speak.js": "text/javascript",
         "/js/store.js": "text/javascript", "/js/tongue.js": "text/javascript",
         "/js/wire.js": "text/javascript", "/js/worklet.js": "text/javascript"

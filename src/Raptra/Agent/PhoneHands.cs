@@ -61,7 +61,8 @@ public sealed partial class AppState
         if (files.Count == 0) return;
         _handed = (files, Environment.TickCount64);
         Handed.Now = [.. files.Select(f => (f.Path, f.Name))];
-        if (Handed.Read(w.Text) is { } hand)
+        // Shown to the Live model without a word: it is to look at them.
+        if (Handed.Read(w.Text) is { } hand && !(w.Live is not null && w.Text.Trim().Length == 0))
         {
             _tongue = w.Lang ?? (w.Text.Trim().Length > 0 ? Tongue.Of(w.Text, _tongue) : _tongue);
             if (w.Live is not null || w.Text.Trim().Length == 0 && IsBusy) Beside(files, hand); else Hands(files, hand);
