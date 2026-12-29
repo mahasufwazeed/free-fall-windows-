@@ -367,7 +367,7 @@ static class EndToEnd
             var k = 1366 / d.Bounds.W;
             string At(string name, double dx = 0.5, double dy = 0.5) { var r = fx.Rect(name); return $"{Math.Round((r.X + r.W * dx - d.Bounds.X) * k)} {Math.Round((r.Y + r.H * dy - d.Bounds.Y) * k)}"; }
             object Settings(string mode, bool drive = false, bool priv = false, bool seen = true) => new { Onboarded = true, OpenKeys = "Ctrl+Alt+Shift+F11", TalkKeys = "Ctrl+Alt+Shift+F12", Mode = mode, DriveAllowed = drive, Provider = "Local", Models = new Dictionary<string, string> { ["Local"] = "scripted" }, ModelSeesRaptra = seen, Accepted = Array.Empty<string>(), PrivateMode = priv, PrivateApp = priv ? "Raptra-fixture" : "", Countdown = 6, ShowCompanion = true };
-            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("hey", Hey), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("phone", Phone), ("files", Handing), ("watch", Watch), ("call", Calling), ("locks", Locked), ("android", Android), ("real", Real), ("reallong", RealLong) };
+            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("hey", Hey), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("phone", Phone), ("files", Handing), ("vigil", Watching), ("watch", Watch), ("call", Calling), ("locks", Locked), ("android", Android), ("real", Real), ("reallong", RealLong) };
             foreach (var (name, go) in suites) if (only.Length == 0 ? name is not ("real" or "android") : only.Split(',').Contains(name)) { Console.WriteLine($"{name}  ({clock.Elapsed.TotalSeconds:0} s)"); go(); }
 
             void Background()
@@ -2048,6 +2048,74 @@ static class EndToEnd
                     Check("“Send to” in the Explorer sends all that is selected", Same("right one.docx", one) && Same("right zwei.docx", two), LogTail());
                     Check("and opens no window for it", Win("Raptra") is null, null);
                     Check("the log names no file", !LogTail(4000).Contains("arbour") && !LogTail(4000).Contains("Steuer") && !LogTail(4000).Contains("rent"), string.Join(" / ", LogTail(4000).Split('\n').Where(l => l.Contains("arbour") || l.Contains("Steuer") || l.Contains("rent")).Take(4)));
+                }
+                finally { StopApp(); KeyVault.Delete($"phone-{id}"); }
+            }
+            // “Tell me when …”, asked on a phone, and what comes to it without being asked.
+            void Watching()
+            {
+                if (KeyVault.Vault != Vault) throw new InvalidOperationException("the tests would touch the user's own keys, so nothing was tried");
+                using var relay = new FakeRelay();
+                var secret = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+                const string id = "e2ewatch";
+                if (Directory.Exists(Places)) Directory.Delete(Places, true);
+                Directory.CreateDirectory(Places);
+                try
+                {
+                    KeyVault.Save($"phone-{id}", Convert.ToBase64String(secret));
+                    var phones = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["Id"] = id, ["Name"] = "Test phone" });
+                    var with = Knowing(("PhoneOn", true), ("Phones", phones), ("PhoneRelay", relay.Address), ("DriveAllowed", true), ("Mode", "Drive"), ("PhoneSees", true));
+                    StartApp(with);
+                    using var ph = new CodePhone(relay.Address, secret, "Test phone");
+                    JsonElement S() { ph.Ping(); return ph.Last("state") ?? default; }
+                    string[] Watched() => S() is { ValueKind: JsonValueKind.Object } s && s.TryGetProperty("watch", out var w) ? [.. w.EnumerateArray().Select(v => $"{v.Text("what")}|{v.Text("seen")}|{v.Text("id")}")] : ["?"];
+                    var answered = new HashSet<string>();
+                    // As a phone does it: every bell is answered, and shown once.
+                    List<JsonElement> Bells() { List<JsonElement> all; lock (ph.Got) all = ph.Got.Where(o => o.Text("t") == "bell").GroupBy(o => o.Text("id")).Select(g => g.First()).ToList(); foreach (var b in all) if (answered.Add(b.Text("id"))) ph.Say(new() { ["t"] = "bellgot", ["id"] = b.Text("id") }); return all; }
+                    bool Rang(string text, double seconds) => Until(() => Bells().Any(b => b.Text("text").Contains(text)), seconds);
+                    Check("the phone reaches the PC", ph.Join(8) && Until(() => S().Text("pc") == Environment.MachineName && S().GetProperty("ready").GetBoolean(), 8), LogTail());
+
+                    var part = Path.Combine(Places, "harbour film.mp4.crdownload");
+                    File.WriteAllBytes(part, new byte[1000]);
+                    _model.Play("done \"not needed\"\n");
+                    ph.Do("tell me when the download is finished");
+                    Check("the PC keeps watch, and the phone sees it", Until(() => Watched() is [var one] && one.StartsWith("the download is finished|still loading|"), 10) && _model.Requests.Count == 0, string.Join(" / ", Watched()) + LogTail());
+                    Check("it says so", S().Text("answer").Contains("I keep watch") && S().Text("answer").Contains("on your phone"), S().Text("answer"));
+                    Check("and in its window on the PC", Until(() => Part("Raptra", "Stop keeping watch: the download is finished") is not null, 4) || Win("Raptra") is null, null);
+                    Check("nothing rings before it has happened", Bells().Count == 0);
+                    File.Move(part, Path.Combine(Places, "harbour film.mp4"));
+                    Check("it has happened: the phone hears it", Rang("harbour film.mp4", 20) && Watched().Length == 0, LogTail());
+                    var had = Bells().Count;
+                    Thread.Sleep(5000);
+                    int Times() { lock (ph.Got) return ph.Got.Count(o => o.Text("t") == "bell" && o.Text("text").Contains("harbour film.mp4")); }
+                    Check("once, because the phone said that it heard it", Bells().Count == had && Times() <= 2, Times());
+
+                    // What only the model can see, and something to do after it
+                    fx.Mark(); Front(fx.Window);
+                    _model.Play("NO: 43 percent\n---\nYES: The export is done\n---\nYES: The export is done\n");
+                    ph.Do("tell me when the export is done, then click save");
+                    Check("the model looks, and the phone hears what it sees", Until(() => Watched() is [var one] && one.Contains("the export is done, then: click save|43 percent"), 15), string.Join(" / ", Watched()) + LogTail());
+                    Check("it was asked with what is waited for, and a picture", _model.Requests.Count == 1 && _model.Requests[0].Contains("the export is done") && _model.Requests[0].Contains("image"), _model.Requests.Count);
+
+                    // A restart in the middle of it
+                    StopApp();
+                    StartApp(with, fresh: false);
+                    lock (ph.Got) ph.Got.RemoveAll(o => o.Text("t") == "state"); // that one was from before
+                    Check("after a restart it keeps watch on", ph.Join(10) && Until(() => Watched() is [var one] && one.StartsWith("the export is done, then: click save|"), 15), string.Join(" / ", Watched()) + LogTail());
+                    Front(fx.Window);
+                    Check("it has happened: what was to follow is done", Until(() => { Bells(); return fx.Saw("click save"); }, 60), string.Join(" / ", fx.New) + $" {_model.Requests.Count} requests" + LogTail());
+                    Check("the model was sure of it twice", _model.Requests.Count >= 2, _model.Requests.Count);
+                    Check("and the phone heard both", Rang("click save", 4), string.Join(" / ", Bells().Select(b => b.Text("text"))));
+
+                    ph.Do("set a timer for 2 seconds");
+                    Check("a timer rings on the phone, too", Rang("is over", 8) || Rang("are over", 1), string.Join(" / ", Bells().Select(b => b.Text("text"))) + LogTail());
+
+                    _model.Play("NO: nothing yet\n");
+                    ph.Do("keep an eye on the price and tell me when it changes");
+                    var there = Until(() => Watched().Length == 1, 8);
+                    if (there) ph.Say(new() { ["t"] = "unwatch", ["id"] = Watched()[0].Split('|')[^1] });
+                    Check("ended on the phone", there && Until(() => Watched().Length == 0, 5), string.Join(" / ", Watched()));
+                    Check("the log does not say what it was about", !LogTail(4000).Contains("export") && !LogTail(4000).Contains("harbour") && !LogTail(4000).Contains("43 percent"), string.Join(" / ", LogTail(4000).Split('\n').Where(l => l.Contains("export") || l.Contains("harbour") || l.Contains("43 percent")).Take(4)));
                 }
                 finally { StopApp(); KeyVault.Delete($"phone-{id}"); }
             }

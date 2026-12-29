@@ -16,6 +16,7 @@ public sealed partial class SettingsWindow
     [
         ("Memory", "“remember that I use Edge”, “what do you remember?”, “forget about the old address”, “what did I do yesterday?”"),
         ("Contacts", "“message Anna on WhatsApp: I am on my way”, “call Ravi”, “what is Anna's number?”, “Priya's number is 98765 43210”"),
+        ("Your phone", "“send this to my phone”, “send the newest download to my phone”, “send rent.pdf to my phone”, “send a screenshot to my phone”"),
         ("Workflows", "“run good morning”, “save this as a workflow called invoices”, “run good morning every weekday at 8:30”"),
         ("Long tasks", "“continue the task” goes on where it stopped."),
         ("Tamil", "“நோட்பேட் ஓபன் பண்ணு”, “வால்யூம் 40 வை”, “யூடியூப்ல இளையராஜா பாட்டு தேடு”, “கீழே போ”, “இப்பவே பண்ணு”, “volume kammi pannu”"),

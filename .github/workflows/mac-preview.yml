@@ -39,8 +39,8 @@ jobs:
         if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
         run: |
           mkdir -p out/seen
-          for part in logic phone clock update live; do RAPTRA_PC=pretend perl -e 'alarm 150; exec @ARGV' out/tests/Raptra.Mac.Tests part $part > out/seen/part-$part.txt 2>&1 & done; wait
-          cat out/seen/part-*.txt | grep "FAIL\|passed\|xception"; test $(cat out/seen/part-*.txt | grep -c ", 0 failed") = 5
+          for part in logic phone files watch clock update live; do RAPTRA_PC=pretend perl -e 'alarm 150; exec @ARGV' out/tests/Raptra.Mac.Tests part $part > out/seen/part-$part.txt 2>&1 & done; wait
+          cat out/seen/part-*.txt | grep "FAIL\|passed\|xception"; test $(cat out/seen/part-*.txt | grep -c ", 0 failed") = 7
       - name: The app, with its brain
         id: bundle
         if: ${{ !cancelled() && steps.swift.outcome == 'success' }}
@@ -82,7 +82,7 @@ jobs:
     runs-on: ${{ matrix.on }}
     concurrency:
       group: iphone-${{ github.ref_name }}-${{ matrix.on }}-${{ matrix.ios }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -130,7 +130,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test web/tests/parts.test.mjs
+      - run: node --test web/tests/parts.test.mjs web/tests/files.test.mjs web/tests/bells.test.mjs
       - run: python3 tests/apple_packaging.py -v
       - run: for f in web/js/*.js tools/ios_test.mjs; do node --check "$f"; done
 

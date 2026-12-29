@@ -118,7 +118,7 @@ public sealed partial class SettingsWindow : Hull
         to.Children.Add(row);
     }
 
-    static DockPanel Row(string title, string? note, FrameworkElement? control)
+    internal static DockPanel Row(string title, string? note, FrameworkElement? control)
     {
         var d = new DockPanel { MinHeight = 34 };
         if (control is not null)
@@ -228,6 +228,11 @@ public sealed partial class SettingsWindow : Hull
             var due = Section("Timers and reminders");
             foreach (var x in _app.Alarms.All.Take(20)) Add(due, Row(x.Line(DateTime.Now), null, Named(Ui.Button("Cancel", () => { _app.Forget(x); Fill(); }), $"Cancel {x.Line(DateTime.Now)}")));
         }
+        if (_app.Vigils.All.Count > 0)
+        {
+            var eye = Section("Keeping watch");
+            foreach (var x in _app.Vigils.All) Add(eye, Row(x.Line, x.Seen.Length > 0 ? x.Seen : null, Named(Ui.Button("End", () => { _app.Unwatch(x.Id); Fill(); }), $"Stop keeping watch: {x.Line}")));
+        }
         var t = Section("Everything else you say");
         Add(t, Row("Written down by", "Google and OpenAI understand every language: speak Tamil and the answer is Tamil, speak English and it is English. On this PC, Raptra writes down English itself, and Windows the other languages listed below. A command that is understood here stays on this PC. Google or OpenAI get the sound of everything else you say with the keys held, or after “Hey Raptra”, and only after you agree.",
             Combo([(Host.Here("This PC"), "windows"), ("Google", "google"), ("OpenAI", "cloud")], S.VoiceLocal ? "windows" : S.Speech, x => { S.Speech = x; _app.Save(brain: true); Fill(); })));
@@ -262,6 +267,7 @@ public sealed partial class SettingsWindow : Hull
         ("Windows", "“maximise this window”, “snap left”, “show the desktop”, “take a screenshot”, “lock the screen”, “open Wi-Fi settings”"),
         ("Sound and screen", "“volume 40”, “mute”, “brightness 60”, “next song”, “pause”"),
         ("Timers and reminders", "“set a timer for ten minutes”, “remind me at five to call Anna”, “wake me up at 7”, “how much time is left?”, “cancel the timer”, “snooze”"),
+        ("Keep watch", "“tell me when the download is finished”, “let me know when the export is done, then shut down”, “tell me when the battery is at 80 percent”, “what are you watching?”, “stop watching”"),
         ("Sums", "“what is 15 percent of 240?”, “twelve times nine”, “ten miles in kilometres”"),
         ("Asks first", "“close this window”, “restart the computer”, “shut down”, “click Send”. Add “do it now” to skip the question."),
         ("When it asks", "“do it now” or “yes”, “no” or “cancel”. “Stop” ends everything."),

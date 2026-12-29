@@ -14,6 +14,8 @@ Without step 3 it works in Safari, too. But Safari forgets the pages you do not 
 ## What it does
 
 - **Talk or type.** Tap the microphone and say it. It notices when you have finished.
+- **Send photos, films and papers** with the **+** beside the text, and say what is to become of them. Files from the PC come to the same page. It is the same as [on Android](phone.md#send-photos-films-and-papers), but keep the page open until they are there.
+- **It tells you when something has happened**: "tell me when the download is finished". See [below](#a-message-while-it-is-closed).
 - **Live view.** You see the screen of the PC as it moves. With a Gemini or OpenAI key on the PC you talk with the Live model there, like on a call.
 - **It asks you** before anything risky: **Do it now** or **No**. No answer means no.
 - **It talks to you**, with the voice of your phone and in the language you just spoke.
@@ -21,9 +23,15 @@ Without step 3 it works in Safari, too. But Safari forgets the pages you do not 
 
 What each of these does is the same as [on Android](phone.md).
 
+## A message while it is closed
+
+Say "tell me when the export is done". The card that appears has a button, **Also tell me while Raptra is closed**. Tap it once and allow messages. From then on what you waited for, timers, reminders, questions of the PC and results come as a message of the iPhone, also when Raptra is closed.
+
+This needs Raptra on the home screen; a page in Safari may not do it. The message goes from your PC through Apple's push service. It is encrypted for your iPhone, so Apple sees that something came, not what. Settings > *While Raptra is closed* switches it off.
+
 ## What an iPhone does not allow a page
 
-- It works while it is open. In your pocket it hears nothing, and a question of the PC does not come as a notification. After the time for it, the PC takes that as a no.
+- It works while it is open. In your pocket it hears nothing. A question of the PC can come as a message, but the answer needs the page open. After the time for it, the PC takes that as a no.
 - It does not listen for "Hey Raptra". The PC does.
 - iPhones ask for the microphone again now and then.
 

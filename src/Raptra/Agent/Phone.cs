@@ -214,7 +214,7 @@ public sealed partial class AppState
     static JsonArray Rows(IEnumerable<StepView> steps) => new([.. steps.Select(s => (JsonNode)new JsonObject { ["text"] = Cut(s.Text, 200), ["state"] = s.State, ["time"] = Cut(s.Time, 80) })]);
 
     /// Called with every tick: the phones hear of a change within a fifth of a second.
-    void TellPhones(bool now = false)
+    internal void TellPhones(bool now = false)
     {
         if (_phones is not { } p) return;
         if (Environment.TickCount64 - _phoneLook > 1000)

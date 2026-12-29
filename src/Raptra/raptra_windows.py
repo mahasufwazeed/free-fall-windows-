@@ -182,18 +182,33 @@ def no_window():
     from freefall.brain import loop
 
     B = loop.Brain
-    check, verify = B._app_check, B._verify_done
-    ours = lambda self: str(self._opened or "").strip().lower().startswith("system ")
+    check, verify, report = B._app_check, B._verify_done, B._report
+    # What stands in `_opened` is the app's answer, such as “Volume 40%”, so the line itself is remembered.
+    ours = lambda self: getattr(self, "_ours", None)
 
     def _app_check(self):
         return None if ours(self) else check(self)
 
+    def _report(self, cmd, *args, **kw):
+        if cmd.verb in loop.MUTATING:
+            line = str(cmd.args.get("text", "")) if cmd.verb == "open" else ""
+            here = line.strip().lower().startswith("system ")
+            ok = bool(self.confirmed) and self.confirmed[-1].endswith("(ok)")
+            self._all_ours = here and ok and getattr(self, "_all_ours", True)
+            if cmd.verb == "open" and ok:
+                self._ours = line.strip() if here else None
+        return report(self, cmd, *args, **kw)
+
     async def _verify_done(self, summary):
+        # Nothing but that was done, and the app said it worked. A file that went to the phone is on no screenshot, and a
+        # second try would send it twice.
+        if ours(self) and getattr(self, "_all_ours", False):
+            return 1.0
         if ours(self):
-            summary = f"{summary}\n(The computer itself did this and confirmed it, and a screenshot need not show it: {self._opened[:200]})"
+            summary = f"{summary}\n(The computer itself did this and confirmed it, and a screenshot need not show it: {ours(self)[:200]})"
         return await verify(self, summary)
 
-    B._app_check, B._verify_done = _app_check, _verify_done
+    B._app_check, B._verify_done, B._report = _app_check, _verify_done, _report
 
 
 def teach_more(name):

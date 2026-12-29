@@ -18,6 +18,30 @@ public static partial class Tongue
         Set a reminder|ஞாபகப்படுத்து
         Look at the timers and reminders|டைமர்களைப் பார்
         Cancel the timer|டைமரை ரத்து செய்
+        Keep watch|கவனித்துக்கொண்டிரு
+        Look at what is watched|எதைக் கவனிக்கிறேன் என்று பார்
+        Stop keeping watch|கவனிப்பதை நிறுத்து
+        I am not keeping watch for anything|நான் இப்போது எதையும் கவனிக்கவில்லை
+        I am not keeping watch for that|அதை நான் கவனிக்கவில்லை
+        I can only look at the screen when a model is connected. Open Settings > Models|மாடல் இணைந்திருந்தால்தான் திரையைப் பார்க்க முடியும். Settings > Models திறக்கவும்
+        The model did not answer|மாடல் பதில் சொல்லவில்லை
+        The battery is full|பேட்டரி முழுவதும் சார்ஜ் ஆகிவிட்டது
+        The download has ended, but there is no new file. It may have been cancelled|டவுன்லோட் நின்றுவிட்டது, ஆனால் புதிய ஃபைல் எதுவும் இல்லை. ரத்து செய்யப்பட்டிருக்கலாம்
+        The PC is locked, so I cannot see it right now|கணினி பூட்டியிருக்கிறது, அதனால் இப்போது பார்க்க முடியவில்லை
+        The model is not connected right now|மாடல் இப்போது இணைப்பில் இல்லை
+        What you waited for|நீங்கள் காத்திருந்தது
+        What you waited for has happened|நீங்கள் காத்திருந்தது நடந்துவிட்டது
+        Timer|டைமர்
+        Alarm|அலாரம்
+        Reminder|ஞாபகம்
+        Raptra asks|Raptra கேட்கிறது
+        Raptra has a question|Raptra ஒன்று கேட்கிறது
+        I found no file like that|அப்படி எந்த ஃபைலும் கிடைக்கவில்லை
+        No phone is linked. Link one in Settings > Phone|ஃபோன் எதுவும் இணைக்கப்படவில்லை. Settings > Phone மூலம் இணைக்கவும்
+        No phone is connected yet|ஃபோன் எதுவும் இன்னும் இணைக்கப்படவில்லை
+        There is nothing on the clipboard that can be sent|அனுப்புவதற்கு கிளிப்போர்டில் எதுவும் இல்லை
+        A whole folder cannot go to the phone. Select the files in it|முழு ஃபோல்டரை அனுப்ப முடியாது. அதிலுள்ள ஃபைல்களைத் தேர்ந்தெடுக்கவும்
+        Not all of the files came, so Raptra did not begin|எல்லா ஃபைல்களும் வரவில்லை, அதனால் Raptra தொடங்கவில்லை
         Cancel the alarm|அலாரத்தை ரத்து செய்
         Cancel the reminder|ஞாபகத்தை ரத்து செய்
         Work it out|கணக்குப் போடு
@@ -260,6 +284,29 @@ public static partial class Tongue
         Set a timer for (.+)|டைமர் வை: $1
         Timer set: (.+)|டைமர் வைத்துவிட்டேன்: $1
         Alarm set for (.+)|அலாரம் வைத்துவிட்டேன்: $1
+        The battery is at (\d+) percent|பேட்டரி $1 சதவீதம்
+        The download is finished: (.+)|டவுன்லோட் முடிந்தது: $1
+        I keep watch: (.+)\. Then I do this: (.+)|கவனிக்கிறேன்: $1. பிறகு இதைச் செய்வேன்: $2
+        I keep watch: (.+)\. I will tell you here and on your phone|கவனிக்கிறேன்: $1. இங்கேயும் உங்கள் ஃபோனிலும் சொல்கிறேன்
+        I keep watch: (.+)\. I will tell you here|கவனிக்கிறேன்: $1. இங்கே சொல்கிறேன்
+        Now I do this: (.+)|இப்போது இதைச் செய்கிறேன்: $1
+        I kept watch until now, and it has not happened: (.+)|இதுவரை கவனித்தேன், இன்னும் நடக்கவில்லை: $1
+        This will not happen any more: (.+)|இது இனி நடக்காது: $1
+        I cannot keep watch any longer\. (.+)|இனி என்னால் கவனிக்க முடியாது. $1
+        No longer keeping watch for (\d+) things|$1 விஷயங்களைக் கவனிப்பதை நிறுத்திவிட்டேன்
+        No longer keeping watch: (.+)|கவனிப்பதை நிறுத்திவிட்டேன்: $1
+        I already keep watch for (\d+) things\. Say .+|ஏற்கெனவே $1 விஷயங்களைக் கவனிக்கிறேன். முதலில் ஒன்றை நிறுத்தச் சொல்லுங்கள்
+        Send what is selected to the phone|தேர்ந்தெடுத்ததை ஃபோனுக்கு அனுப்பு
+        Send a picture of the screen to the phone|திரையின் படத்தை ஃபோனுக்கு அனுப்பு
+        Send what you copied to the phone|காப்பி செய்ததை ஃபோனுக்கு அனுப்பு
+        Send the newest download to the phone|கடைசி டவுன்லோடை ஃபோனுக்கு அனுப்பு
+        Send (.+) to the phone|$1 ஃபோனுக்கு அனுப்பு
+        (.+) (?:go|goes) to your phone now|$1 இப்போது உங்கள் ஃபோனுக்கு வருகிறது
+        (.+) will be on your phone as soon as you open Raptra there|ஃபோனில் Raptra-வைத் திறந்ததும் $1 அங்கே வந்துவிடும்
+        There are (\S+) files like that: (.+)\. Say the whole name, or say “the newest”|அப்படி பல ஃபைல்கள் இருக்கின்றன: $2. முழுப் பெயரைச் சொல்லுங்கள், அல்லது “the newest” என்று சொல்லுங்கள்
+        (.+) is on the clipboard\. Press \S+ where it belongs|$1 காப்பி ஆகிவிட்டது. வேண்டிய இடத்தில் ஒட்டவும்
+        (.+) went to the printer|$1 பிரிண்டருக்குப் போய்விட்டது
+        (.+) is in Downloads, in the folder Raptra|$1 Downloads-இல் Raptra ஃபோல்டரில் இருக்கிறது
         I will remind you ([^:]+(?::\d\d)?(?: [ap]m| [AP]M)?): (.+)|$1 ஞாபகப்படுத்துகிறேன்: $2
         Reminder: (.+)|ஞாபகம்: $1
         Again in (.+)|$1 கழித்து மறுபடியும்

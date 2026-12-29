@@ -1,6 +1,6 @@
 // The iPhone app of ios/, and the page in Safari, on a simulated iPhone: real taps, the iPhone's own keyboard, and the
 // PC's own code on the other side. On a Mac with the simulator booted and the test program built (docs/build.md).
-// Run: RAPTRA_TESTS=<Raptra.Mac.Tests> IPHONE_ID=<udid> [SHOTS=<folder>] node tools/ios_test.mjs [CompanionTests] [SafariTests]
+// Run: RAPTRA_TESTS=<Raptra.Mac.Tests> IPHONE_ID=<udid> [SHOTS=<folder>] node tools/ios_test.mjs [CompanionTests] [SafariTests] [HomeTests] [PlusTests]
 import { pc } from '../web/tests/pc.mjs'
 import { serve } from '../web/tests/serve.mjs'
 import { spawn, execFileSync } from 'node:child_process'
@@ -21,7 +21,9 @@ function xcode(minutes, env, ...args) {
 }
 const all = {
   CompanionTests: async host => { await host.says(/answered False/) },
-  SafariTests: async host => { await host.says(/answered True/); await host.says(/would open (?!nothing)/) }
+  SafariTests: async host => { await host.says(/answered True/); await host.says(/would open (?!nothing)/) },
+  PlusTests: async host => { await host.says(/file .+ \| \d{4,} \| /); await host.says(/what is in this photo/) },
+  HomeTests: async host => { await host.says(/tell me when the download/i) }
 }
 // Built first: the code of the PC is good for five minutes only.
 await xcode(15, {}, 'build-for-testing')
@@ -31,7 +33,7 @@ for (const [name, reached] of Object.entries(all).filter(([n]) => !wanted.length
   const server = await serve(port + 1), page = `http://localhost:${port + 1}/`, said = join(shots, `${name}.txt`)
   await rm(said, { force: true })
   // The first start of Safari takes long, so that happens before the code runs. It has to know that its controls will be read.
-  if (name === 'SafariTests') {
+  if (/Safari|Home/.test(name)) {
     const sim = (...a) => { try { execFileSync('xcrun', ['simctl', ...a], { timeout: 180_000 }) } catch (e) { console.log(`simctl ${a[0]}: ${e.message}`) } }
     for (const key of ['AccessibilityEnabled', 'ApplicationAccessibilityEnabled']) sim('spawn', id, 'defaults', 'write', 'com.apple.Accessibility', key, '-bool', 'true')
     sim('openurl', id, page + 'tests/plain.html')

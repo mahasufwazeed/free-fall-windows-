@@ -136,3 +136,40 @@ final class CompanionTests: PhoneTest {
         try cut()
     }
 }
+
+/// The +: a photo of this iPhone goes to the PC with an order. In the app of this folder, whose page gets the iPhone's own picker.
+@MainActor
+final class PlusTests: PhoneTest {
+    func testSendPhoto() throws {
+        continueAfterFailure = false
+        guard let code = env["RAPTRA_CODE"], !code.isEmpty else { throw XCTSkip("Start with tools/ios_test.mjs.") }
+        app = XCUIApplication()
+        app.launch()
+        try tap("Paste the code", 60)
+        try write(code, in: "Code")
+        try tap("Connect")
+        try digits()
+        try need(words("Linked · Shadow"), "the link", 60)
+        let plus = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@", "Add photos, videos or files")).firstMatch
+        try need(plus, "the +").tap()
+        // iOS asks where from, then shows its photos.
+        let library = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Photo Library")).firstMatch
+        if library.waitForExistence(timeout: 15) { shot("where"); library.tap() }
+        let photo = app.images.matching(NSPredicate(format: "identifier == %@ OR label BEGINSWITH[c] %@", "PXGGridLayout-Info", "Photo,")).firstMatch
+        if !photo.waitForExistence(timeout: 40) { shot("failed"); print("ON THE SCREEN\n\(app.debugDescription)"); throw Missing(what: "a photo") }
+        sleep(2)
+        shot("photos")
+        photo.tap()
+        sleep(1)
+        for name in ["Add", "Done"] where app.buttons[name].exists && app.buttons[name].isHittable { app.buttons[name].tap(); say("chose with \(name)"); break }
+        try need(app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] %@ AND label ENDSWITH[c] %@", "Take ", " off")).firstMatch, "the photo above the text", 40)
+        shot("picked")
+        try write("what is in this photo", in: "Type an order")
+        try tap("Send")
+        try need(words("on its way"), "that it is under way", 10)
+        try need(button("Add photos, videos or files").exists ? button("Add photos, videos or files") : plus, "the first page again", 60)
+        sleep(6)
+        shot("sent")
+        try cut()
+    }
+}

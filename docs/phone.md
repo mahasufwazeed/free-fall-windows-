@@ -14,6 +14,8 @@ Give the order on your phone, and Raptra strikes on your PC, in the same Wi-Fi o
 
 - **Say "Hey Raptra"**: your phone listens for the name, too. [More about it](hey-raptra.md#on-the-phone).
 - **Talk or type**, in English, Tamil or another language, and change it from one sentence to the next. "Open YouTube", "click Save" or a long task: everything you can ask for on the PC.
+- **Send photos, films and papers** with the **+** beside the text, and get files from the PC. [More about it](#send-photos-films-and-papers).
+- **It tells you when something has happened**: "tell me when the download is finished", and put the phone away. [More about it](#it-tells-you-when-it-has-happened).
 - **Live view**: you see the screen of the PC as it moves, and talk with it like on a call. Say something, watch it happen, hear the answer, say the next thing. The microphone stays ready, without a tap and without a beep.
 - **Talk with the Live model**: with a Gemini or OpenAI key on the PC, Gemini Live or OpenAI Realtime answers in the live view, with its own voice. It sees the screen of the PC and works on it, just as with *Live talk* on the PC.
 - **Shortcuts on the first page**: put the apps of your PC there and open each with one tap. [More about it](#open-an-app-of-the-pc-with-one-tap).
@@ -22,6 +24,30 @@ Give the order on your phone, and Raptra strikes on your PC, in the same Wi-Fi o
 - **It asks you on the phone** before anything risky: **Do it now** or **No**. You have a minute. No answer means no. With the phone in your pocket the question comes as a notification.
 - **Seal the PC**: one button blurs its display and switches its keyboard and mouse off. You see everything clearly on the phone, and work on. [More about it](#seal-the-pc-but-not-for-your-phone).
 - **Stop** ends the task.
+
+## Send photos, films and papers
+
+Tap **+** beside the text: **Photos and videos**, **Files**, **Camera** or **Film**. Or tap *Share* in any other app and choose Raptra. Then write or say what is to become of it.
+
+| Send this | With these words | And this happens |
+| --- | --- | --- |
+| A photo of a bill | "How much is it?" | The answer is on your phone |
+| A PDF or a Word file | "Fill this into the form that is open" | Raptra reads it and works on the PC |
+| Anything | "Put it on the desktop", "open it", "print it", "copy it" | Done at once, without a model |
+| Anything | No words at all | It is in *Downloads > Raptra* on the PC |
+| A photo, during a live talk | "What is this?" | The Live model looks at it |
+
+- It reads pictures, PDF, Word, Excel and PowerPoint files, text and tables. Of a film it sees a few still pictures, not the sound. What it reads goes to your model, as the screen does.
+- Up to 300 MB a file over the free relays, up to 4 GB over your own. Up to 20 at a time. A film takes as long as your network needs, and a line shows how far it is.
+- When the line breaks, it goes on where it was. **Take it back** ends it.
+- Files that are programs open on the PC only after a yes.
+- *Take files from it* in Settings > Phone on the PC switches this off.
+
+**From the PC to the phone:** say "send the newest download to my phone", or right-click a file on the PC, **Send to**, **My phone (Raptra)**. It appears on the first page, with **Open** and **Share**, and it is kept in the photos or the Downloads of the phone. A copied link or text comes with **Copy**. [All the ways to say it](orders.md#files-and-your-phone)
+
+## It tells you when it has happened
+
+Say "tell me when the download is finished", "tell me when the export is done, then shut down", or "tell me when the battery is at 80 percent", and put the phone away. A card shows what is watched and what was seen last, and **End** stops it. The phone stays in touch with the PC, with a quiet notification, and rings when it has happened. Timers, alarms and reminders of the PC ring on the phone, too. [What it can watch](orders.md#keep-watch)
 
 ## With the Live model
 

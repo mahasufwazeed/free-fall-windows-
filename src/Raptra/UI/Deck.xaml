@@ -157,6 +157,13 @@
             </StackPanel>
           </ui:Cut>
 
+          <ui:Cut x:Name="WatchCard" Style="{StaticResource Card}" Margin="0,0,0,10" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="Keeping watch" Style="{StaticResource Strong}"/>
+              <StackPanel x:Name="WatchList"/>
+            </StackPanel>
+          </ui:Cut>
+
           <ui:Cut x:Name="MemoryCard" Style="{StaticResource Card}" Margin="0,0,0,10" Visibility="Collapsed">
             <StackPanel>
               <TextBlock Text="Shall Raptra remember?" Style="{StaticResource Strong}"/>

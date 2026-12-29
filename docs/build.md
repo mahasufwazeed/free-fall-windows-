@@ -34,7 +34,7 @@ Tests are in `tests/Raptra.Tests`:
 
 ```
 Raptra.Tests [lines_cases.json]        the parts without a screen; the file is from the repository of the brain
-Raptra.Tests part logic|phone|sound|clock|update|live   a part of it; the six can run at the same time
+Raptra.Tests part logic|phone|files|watch|sound|clock|update|live   a part of it; they can run at the same time
 Raptra.Tests talk <folder> [part]      whole conversations with "Hey Raptra": computer voices, nothing is shown or played
 Raptra.Tests apps                      the apps of this PC as the phone gets them
 Raptra.Tests livespeed                 what a picture for the phone costs this PC
@@ -42,7 +42,7 @@ Raptra.Tests pc                        the same, and volume, brightness and wind
 Raptra.Tests capture <folder>          what a screenshot contains
 Raptra.Tests curtain <folder>          the display lock on the real display, for a few seconds
 Raptra.Tests looks <folder>            a picture of every window, light and dark
-Raptra.Tests e2e <Raptra.exe> <folder> [background,drive,private,guide,asks,covered,live,closing,tools,flows,direct,web,enter,sentences,long,workflows,memory,tamil,phone,watch,call,locks]
+Raptra.Tests e2e <Raptra.exe> <folder> [background,drive,private,guide,asks,covered,live,closing,tools,flows,direct,web,enter,sentences,long,workflows,memory,tamil,phone,files,vigil,watch,call,locks]
 Raptra.Tests e2e <Raptra.exe> <folder> real qwen3.5:4b
 Raptra.Tests e2e <Raptra.exe> <folder> reallong qwen3.5:4b
 Raptra.Tests e2e <Raptra.exe> <folder> android    the real Raptra for the Android app: the code is in <folder>/pair.png
@@ -51,13 +51,15 @@ Raptra.Tests far <word> <minutes>                    the same for a phone anywhe
 Raptra.Tests relay <port>                           a small relay on this PC
 python -B tests/live_search.py <folder with the freefall package>
 python -B tests/long_tasks.py <folder with the freefall package>
+python -B tests/phone_files.py <folder with the freefall package>
+python -B tests/keeping_watch.py <folder with the freefall package>
 ```
 
 ```
-Raptra.Mac.Tests native | looks <folder> | app <Raptra.app> <folder> | part logic|phone|clock|update|live
-node --test web/tests/parts.test.mjs                                      the web app without a page
+Raptra.Mac.Tests native | looks <folder> | app <Raptra.app> <folder> | part logic|phone|files|watch|clock|update|live
+node --test web/tests/parts.test.mjs web/tests/files.test.mjs                                      the web app without a page
 RAPTRA_TESTS=<Raptra.Tests> node --test web/tests/link.test.mjs           its link to the PC's own code
-RAPTRA_TESTS=<Raptra.Tests> node --test web/tests/page.test.mjs web/tests/send.test.mjs   the whole of it, in Chrome
+RAPTRA_TESTS=<Raptra.Tests> node --test web/tests/page.test.mjs web/tests/send.test.mjs web/tests/bells.test.mjs   the whole of it, in Chrome
 RAPTRA_TESTS=<Raptra.Mac.Tests> node --test web/tests/iphone.test.mjs     the same in Safari on a simulated iPhone, on a Mac
 ```
 
