@@ -49,6 +49,7 @@ class Watch : Service() {
         private const val RUNS = 1
         private const val ASKS = 2
         private const val ENDED = 3
+        private const val CAME = 4
         private var me: Watch? = null
         private val main = Handler(Looper.getMainLooper())
         private var asked = ""
@@ -74,13 +75,16 @@ class Watch : Service() {
         }
         fun end(app: App) { on = false; app.stopService(Intent(app, Watch::class.java)); asked = ""; NotificationManagerCompat.from(app).run { cancel(ASKS); if (me == null) cancel(RUNS) } }
         /** The user looks at the app: what the notifications say is on the screen. */
-        fun seen(app: App) = NotificationManagerCompat.from(app).run { cancel(ASKS); cancel(ENDED) }
+        fun seen(app: App) = NotificationManagerCompat.from(app).run { cancel(ASKS); cancel(ENDED); cancel(CAME) }
 
         /** A question during a Live conversation, or null when it is answered. */
         fun asked(app: App, q: kotlinx.serialization.json.JsonObject?) {
             if (on) return // then it shows them itself
             if (q == null) NotificationManagerCompat.from(app).cancel(ASKS) else if (!app.visible) show(app, ASKS, question(app, q.text("id"), q.text("ask"), q.text("why")))
         }
+
+        /** A file from the PC, while nobody looks. */
+        fun came(app: App, name: String) { if (!app.visible) show(app, CAME, base(app, "asks").setAutoCancel(true).setContentTitle("From ${app.pc?.name ?: "the PC"}").setContentText(name).build()) }
 
         private fun now() = android.os.SystemClock.elapsedRealtime()
         private var mine: App? = null
@@ -98,7 +102,7 @@ class Watch : Service() {
             if (q == null) { if (asked.isNotEmpty()) { asked = ""; NotificationManagerCompat.from(app).cancel(ASKS) } }
             else if (q.text("id") != asked) { asked = q.text("id"); if (!app.visible) show(app, ASKS, question(app, q.text("id"), q.text("ask"), q.text("why"))) }
             // A short command is over before the first look. And a PC that is gone for ten minutes does not come back for this.
-            val over = !busy && app.sending == null && app.line == Link.Line.Here && (worked || now() - began > 4000)
+            val over = !busy && app.sending == null && !app.luggage.busy && app.line == Link.Line.Here && (worked || now() - began > 4000)
             val gone = app.line != Link.Line.Here
             if (over || gone) { if (quietSince == 0L) quietSince = now() } else quietSince = 0
             main.removeCallbacks(again)
@@ -117,8 +121,8 @@ class Watch : Service() {
         private fun running(app: App): Notification {
             val s = app.state
             val pc = app.pc?.name ?: "your PC"
-            return base(app, "runs").setOngoing(true).setSilent(true).setContentTitle(if (app.line == Link.Line.Here) "Raptra works on $pc" else "Looking for $pc")
-                .setContentText(s?.part("task")?.text("title") ?: s?.text("line"))
+            return base(app, "runs").setOngoing(true).setSilent(true).setContentTitle(if (app.line != Link.Line.Here) "Looking for $pc" else if (app.luggage.bundle != null) "Sending files to $pc" else "Raptra works on $pc")
+                .setContentText(app.luggage.bundle?.text?.ifEmpty { null } ?: s?.part("task")?.text("title") ?: s?.text("line"))
                 .addAction(0, "Stop", answer(app, "stop", "", false, 9)).build()
         }
         private fun question(app: App, id: String, ask: String, why: String) = base(app, "asks").setContentTitle("Raptra asks").setContentText(ask).setStyle(NotificationCompat.BigTextStyle().bigText(if (why.isEmpty()) ask else "$ask\n$why"))

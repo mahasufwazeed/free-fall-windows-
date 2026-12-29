@@ -56,6 +56,8 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
         fun film(p: ByteArray) {}
         /** The voice of the Live model, perhaps twice and not in order. */
         fun sound(p: Piece) {}
+        /** A piece of a file. */
+        fun piece(p: ByteArray) {}
         fun digits(four: String) {}
         /** What was asked for did not reach the PC. */
         fun lost(what: JsonObject) {}
@@ -117,6 +119,15 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
         val packet = s.pack(p.bytes())
         // Two ways are enough, those over which the PC answered last.
         for (r in relays.filter { it.up }.sortedByDescending { brought[it] ?: 0 }.take(2)) r.send(to, packet, true)
+    }
+
+    /** Something that needs no answer, such as what has come of a file. */
+    fun post(o: JsonObject, key: String? = null) = later { session?.let { post(it, o, key) } }
+    /** A piece of a file: over one relay, the quicker one, and behind everything else. `other`: another one, because that one swallows them. */
+    fun piece(p: ByteArray, other: Int) = later {
+        val s = session ?: return@later
+        val ways = relays.filter { it.up }.sortedByDescending { brought[it] ?: 0 }
+        if (ways.isNotEmpty()) ways[other % ways.size].send(to, s.pack(p), late = true)
     }
 
     fun again() { moved = now(); thread(isDaemon = true) { relays.forEach { it.again() } } }
@@ -195,6 +206,7 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
         if (plain[0] == 1.toByte()) { told.picture(plain.copyOfRange(1, plain.size)); return true }
         if (plain[0] == 2.toByte()) { told.film(plain); return true }
         if (plain[0] == Piece.MARK) { Piece.read(plain)?.let { told.sound(it) }; return true }
+        if (plain[0] == Parcel.MARK) { told.piece(plain); return true }
         val o = try { Json.parseToJsonElement(String(plain, 1, plain.size - 1)) as? JsonObject } catch (_: IllegalArgumentException) { null } ?: return true
         if (o.text("t") == "got") { if (waiting.remove(o.text("id")) != null) told.arrived(o.text("id")) } else told.said(o)
         look()

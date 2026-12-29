@@ -411,10 +411,10 @@ static class Phones
             switch (m.Text("t"))
             {
                 case "do" when text.Contains("remove this phone", StringComparison.OrdinalIgnoreCase): KeyVault.Delete($"phone-{d.Id}"); File.Delete(known); host.Remove(d); break;
-                case "do" when Now().Contains("\"question\":") && Raptra.Core.Quick.Parse(text, Raptra.Core.Around.Nothing with { Asking = true }) is [{ What: Raptra.Core.Do.Yes or Raptra.Core.Do.No } q]: answer.Add(q.What == Raptra.Core.Do.Yes); break;
+                case "do" when Now().Contains("\"question\":") && Raptra.Core.Quick.Parse(text, Raptra.Core.Around.Nothing with { Asking = true }) is [{ What: Raptra.Core.Do.Yes or Raptra.Core.Do.No } q]: answer.Add(q.What == Raptra.Core.Do.Yes); Set(s => s.Remove("question")); break;
                 case "do" when With(d, m, () => { tongue = Raptra.Core.Tongue.Of(text, tongue); if (text.Trim().Length == 0) Set(s => { s["line"] = "Done"; s["task"] = new JsonObject { ["id"] = Guid.NewGuid().ToString("N"), ["title"] = "Keep the files", ["ended"] = true, ["landed"] = true }; s["answer"] = "They are in Downloads, in the folder Raptra"; }); else Play(text); }): break;
                 case "do": tongue = m.TryGetProperty("lang", out var lang) ? lang.GetString()! : Raptra.Core.Tongue.Of(text, tongue); _ = Task.Run(() => Play(text)); break;
-                case "answer": answer.Add(m.GetProperty("yes").GetBoolean()); if (voice is not null) Set(s => { s.Remove("question"); s["line"] = "Live on your phone"; }); break;
+                case "answer": answer.Add(m.GetProperty("yes").GetBoolean()); Set(s => { s.Remove("question"); if (voice is not null) s["line"] = "Live on your phone"; }); break;
                 case "lock":
                     if (locks == "no") Lock(false, false, "This Windows cannot hide the display and still show it to the phone. That needs Windows 10 version 2004 or newer.");
                     else if (locks != "old") Lock(m.GetProperty("display").GetBoolean(), m.GetProperty("input").GetBoolean());

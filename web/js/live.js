@@ -106,6 +106,9 @@ export class Live {
 
   end(why = null, tell = true) {
     if (!this.on) return
+    // What was written has not gone out: its files stay with the user.
+    if (this.#written.some(w => w.files)) this.to.unsent()
+    this.#written = []
     if (tell) this.to.talk(false, this.#round)
     clearTimeout(this.#clock)
     this.#mic?.()

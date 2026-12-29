@@ -33,7 +33,11 @@ class LinkTest {
         assertNull(pc.unpack(all[9].clone().also { it[20] = (it[20] + 1).toByte() }))
         assertNotNull(pc.unpack(all[9]))
         assertNotNull(pc.unpack(all[69]))
-        assertNull(pc.unpack(all[3])) // too old
+        assertNotNull("far behind, as a piece of a file is", pc.unpack(all[3]))
+        assertNull(pc.unpack(all[3]))
+        repeat(1100) { phone.pack(byteArrayOf(1)) }
+        assertNotNull(pc.unpack(phone.pack(byteArrayOf(9))))
+        assertNull("too old", pc.unpack(all[4]))
         assertNull(phone.unpack(all[10])) // its own
         assertNull(pc.unpack(ByteArray(3)))
     }

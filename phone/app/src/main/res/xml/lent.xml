@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Raptra may lend to another app: the place where the camera puts a photo, and files from the PC. -->
+<paths>
+    <cache-path name="shots" path="shots/" />
+    <files-path name="from-pc" path="from-pc/" />
+</paths>

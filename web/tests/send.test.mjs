@@ -95,6 +95,38 @@ test('too large, switched off, and taken back on the way', { skip }, async () =>
   await until('nothing on the way', () => run(() => !raptra.files.busy && !raptra.ui.bundle))
 })
 
+test('files stay with the user: for a yes, while the PC is just coming back, and when an order got lost', { skip }, async () => {
+  host.forget()
+  const many = n => until(`${n} chosen`, () => run(n => raptra.ui.picked.length === n && document.querySelectorAll('.picked .parcel').length === n, n))
+  await choose(resolve('assets/deck.png'))
+  await many(1)
+  await tell('ask')
+  await sees(/RAPTRA ASKS/i)
+  await type('yes')
+  await enter()
+  await host.says(/"t":"do".*"text":"yes"/)
+  await until('no question any more', async () => !/RAPTRA ASKS/i.test(await text()))
+  await many(1)
+  assert.ok(!host.all.some(l => /"text":"yes".*files/.test(l)))
+  // The camera covered the page, and the line is only coming back.
+  await run(() => { raptra.ui.line = 'looking'; raptra.add([new File(['Rent 850 euros'], 'rent.txt', { type: 'text/plain' })]); raptra.ui.line = 'here' })
+  await many(2)
+  assert.equal(await run(() => raptra.ui.filesNote), null)
+  // Everything is there before the order, but the order gets lost.
+  await until('both there', () => run(() => raptra.ui.picked.every(p => p.item.state === 'there')))
+  await run(() => { const { link } = raptra; raptra.ask = link.ask; link.ask = (kind, more) => { const what = { t: kind, id: 'lost', ...more }; setTimeout(() => link.told.lost(what), 700); return 'lost' } })
+  await type('keep them')
+  await enter()
+  await sees(/ON ITS WAY TO TEST-PC[\s\S]*keep them/i)
+  await sees(/Not sent: TEST-PC did not answer/)
+  await many(2)
+  assert.equal(await run(() => raptra.ui.text), 'keep them')
+  await run(() => { raptra.link.ask = raptra.ask })
+  await tap('Send')
+  await host.says(/all 2 files, with “keep them”/)
+  await until('nothing on the way', () => run(() => !raptra.ui.bundle && !raptra.ui.picked.length))
+})
+
 test('a file from the PC', { skip }, async () => {
   host.forget()
   await tell(`send ${resolve('assets/deck.png')}`)

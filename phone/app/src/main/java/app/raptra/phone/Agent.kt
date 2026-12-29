@@ -97,7 +97,7 @@ class Agent(private val app: App) {
     var silent by mutableStateOf(false)
         private set
     /** Written before the model was there. */
-    private val written = ArrayDeque<String>()
+    private val written = ArrayDeque<Pair<String, List<String>>>()
     private fun allowed() = ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     fun mute(yes: Boolean) { muted = yes; deaf = yes }
@@ -138,19 +138,19 @@ class Agent(private val app: App) {
     }
 
     /** Written instead of said, in the same conversation. If there is none yet, it begins now. */
-    fun write(text: String) {
+    fun write(text: String, files: List<String> = emptyList()) {
         val t = text.trim()
-        if (t.isEmpty()) return
+        if (t.isEmpty() && files.isEmpty()) return
         if (!on) start(true)
         if (!on) return // the note says why
-        you = t
+        you = t.ifEmpty { if (files.size > 1) "${files.size} files" else "A file" }
         it = ""
         note = null
         newsAt = now()
-        written.addLast(t)
+        written.addLast(t to files)
         post()
     }
-    private fun post() { while (on && live) app.write(written.removeFirstOrNull() ?: return, round) }
+    private fun post() { while (on && live) { val (t, files) = written.removeFirstOrNull() ?: return; app.write(t, round, files) } }
     fun lost() { if (on) note = "That did not reach ${app.pc?.name ?: "the PC"}. Please send it again." }
     /** The page is no longer on the screen. */
     fun away() { if (on && silent) end() }
@@ -158,6 +158,8 @@ class Agent(private val app: App) {
     /** `why` stands on the screen. The PC is told, unless it ended there. */
     fun end(why: String? = null, tell: Boolean = true) {
         if (!on) return
+        // What was written has not gone out: its files stay with the user.
+        if (written.any { it.second.isNotEmpty() }) app.luggage.lost()?.let { if (it.isNotEmpty()) app.draft = it }
         android.util.Log.i("Raptra", "agent: over, ${order.came} pieces of sound came, ${order.lost} were lost")
         if (tell) app.talk(false, round)
         on = false

@@ -37,8 +37,8 @@ function changed() { due ||= requestAnimationFrame(() => { due = 0; draw() }) }
 const film = new Film(() => { if (film.now && ui.pictureProblem) ui.pictureProblem = null; if (film.now !== film.was || film.old !== film.wasOld) { film.was = film.now; film.wasOld = film.old; changed() } })
 const here = () => ui.line === 'here' && !!ui.state
 const to = {
-  ask: (kind, more, instead) => { open(); return link?.ask(kind, more, instead) }, sound: b => link?.sound(b),
-  along: () => along(),
+  ask: (kind, more, instead) => { open(); const id = link?.ask(kind, more, instead); if (more?.files && ui.bundle) ui.bundle.order = id; return id }, sound: b => link?.sound(b),
+  along: () => along(), unsent: () => unsent(),
   talk: (on, round) => { open(); link?.ask('talk', { on, round }, true); if (watching) watch(false) },
 }
 const files = new Files({
@@ -62,11 +62,11 @@ function open() {
     picture: on(jpeg => { ui.pictureProblem = null; film.show(jpeg, () => { }) }),
     piece: b => { if (link === mine) files.got(b) },
     film: p => { if (link === mine) film.show(p, (n, missing) => mine.seen(n, missing)) },
-    arrived: on(id => { order.arrived(id); if (ui.sending?.id === id) { ui.sending = null; speak.look() } }),
+    arrived: on(id => { order.arrived(id); if (ui.bundle?.order === id) { ui.bundle.told = true; settled() } if (ui.sending?.id === id) { ui.sending = null; speak.look() } }),
     lost: on(what => {
       const pc = ui.pc?.name ?? 'The PC'
       if (ui.sending?.id === what.id) ui.sending = null
-      if (what.files && ui.bundle) { ui.picked = [...ui.bundle.all, ...ui.picked]; ui.text ||= ui.bundle.text; ui.bundle = null }
+      if (what.files) unsent()
       if (what.t === 'do') ui.problem = `Not sent: ${pc} did not answer. Is it on, and is Raptra running there?`
       else if (what.t === 'voice') { order.over(); order.problem = `${pc} did not answer. Is it on, and is Raptra running there?` }
       else if (what.t === 'screen' || what.t === 'live') { if (watching && !film.now) ui.pictureProblem = `${pc} did not answer.` }
@@ -87,16 +87,16 @@ function close() { link?.end(); link = null }
 const chooser = document.body.appendChild(Object.assign(document.createElement('input'), { type: 'file', multiple: true, hidden: true }))
 chooser.addEventListener('change', () => { add([...chooser.files]); chooser.value = '' })
 const TOGETHER = 20
-/** Why no file can go now. Null: one can. */
+/** Why no file can go. Null: one can. The camera and the photos cover this page for a while, so the PC may just be coming back: then what it said last counts. */
 function noFiles() {
   const pc = ui.pc?.name ?? 'The PC', most = ui.state?.files
-  return !here() ? 'The PC is not there yet.' : most === undefined ? 'To send files, update Raptra on the PC.' : !most ? `${pc} takes no files. That is switched off there, in Settings > Phone.` : null
+  return !ui.state ? null : most === undefined ? 'To send files, update Raptra on the PC.' : !most ? `${pc} takes no files. That is switched off there, in Settings > Phone.` : null
 }
-function choosing() { ui.filesNote = noFiles(); if (!ui.filesNote) chooser.click(); changed() }
+function choosing() { ui.filesNote = here() ? noFiles() : 'The PC is not there yet.'; if (!ui.filesNote) chooser.click(); changed() }
 function add(list) {
   if (!list.length) return
   if (ui.filesNote = noFiles()) { changed(); return }
-  const most = ui.state.files, large = list.filter(f => f.size > most), fine = list.filter(f => f.size <= most), room = TOGETHER - ui.picked.length
+  const most = ui.state?.files ?? Infinity, large = list.filter(f => f.size > most), fine = list.filter(f => f.size <= most), room = TOGETHER - ui.picked.length
   if (large.length) ui.filesNote = `${large.length > 1 ? `${large.length} files are` : `${large[0].name} is`} larger than ${size(most)}, the most over this connection.`
   else if (fine.length > room) ui.filesNote = `${TOGETHER} files at once are the most.`
   for (const file of fine.slice(0, room)) {
@@ -112,16 +112,19 @@ const failed = () => { if (!ui.picked.some(p => p.item.state === 'failed')) retu
 /** Their numbers, once what the phone makes of them for the model is on its way, too. */
 const numbers = async all => { await Promise.race([Promise.all(all.map(p => p.ready)), new Promise(r => setTimeout(r, 15_000))]); return all.map(p => p.item.f) }
 /** For an order that was spoken. Until the PC has understood it, they stay in sight. */
-async function along() { return numbers(ui.picked.filter(p => p.item.state !== 'failed')) }
+async function along() { return ui.state?.question ? [] : numbers(ui.picked.filter(p => p.item.state !== 'failed')) }
 /** An order has them now. What is still travelling is shown until it is there. */
-function hand(text) { if (!ui.picked.length) return; ui.bundle = { all: ui.picked, text }; ui.picked = []; ui.filesNote = null; settled() }
+function hand(text, told = false) { if (!ui.picked.length) return; ui.bundle = { all: ui.picked, text, told }; ui.picked = []; ui.filesNote = null; settled() }
 function settled() {
   const all = ui.bundle?.all
-  if (!all || all.some(p => ['waits', 'goes'].includes(p.item.state))) return
+  // An order that has not reached the PC yet may still come back, and they with it.
+  if (!all || !ui.bundle.told || all.some(p => ['waits', 'goes'].includes(p.item.state))) return
   ui.bundle = null
   files.forget(all.map(p => p.item))
   for (const p of all) if (p.thumb) URL.revokeObjectURL(p.thumb)
 }
+/** The order did not get out: they are where they were. */
+function unsent() { const b = ui.bundle; if (!b) return; ui.picked = [...b.all, ...ui.picked]; ui.text ||= b.text; ui.bundle = null }
 function takeBack() { for (const p of ui.bundle?.all ?? []) files.drop(p.item); ui.bundle = ui.sending = null; to.ask('stop'); changed() }
 document.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() })
 document.addEventListener('drop', e => { if (e.dataTransfer?.files.length) { e.preventDefault(); if (ui.pc) add([...e.dataTransfer.files]) } })
@@ -154,7 +157,8 @@ function hear(o) {
     if (!o.sure && !Tongue.answer(o.text)) { ui.text = o.text; ui.check = true; return }
     ui.you = o.text
     if (!ui.picked.length) remember(o.text)
-    hand(o.text)
+    if (order.took) hand(o.text, true)
+    order.took = false
     speak.asked(true)
   } else if (o.t === 'words') live.words(o)
   else if (o.t === 'apps') { const all = apps(o.apps); ui.appsProblem = o.why || null; if (all.length) { ui.apps = all; keepShortcuts(store.shortcuts.map(c => all.find(a => a[0] === c[0]) ?? c)) } }
@@ -378,7 +382,7 @@ const parcel = (p, off) => h('div.parcel.cut' + (p.item.state === 'failed' ? '.b
   off && key('close', `Take ${p.name} off`, off, '.off'), ['waits', 'goes'].includes(p.item.state) && h('div.load', {}, h('div', { css: { width: `${p.item.part * 100}%` } })))
 /** Above the field: what will go along. */
 const picked = () => [ui.filesNote && h('div', { key: 'filesnote', css: { 'padding-bottom': '8px' } }, note(ui.filesNote, 'wait')), ui.picked.length > 0 && h('div.picked', { key: 'picked' }, ui.picked.map(p => parcel(p, () => putOff(p))))]
-const hintWith = hint => !ui.picked.length ? hint : ui.picked.length > 1 ? 'What to do with them?' : 'What to do with it?'
+const hintWith = hint => !ui.picked.length ? hint : ui.state?.question || ui.state?.asks ? 'Your answer' : ui.picked.length > 1 ? 'What to do with them?' : 'What to do with it?'
 /** An order whose files are still on their way. */
 const travelling = () => ui.bundle && h('div.card.cut.p', { key: 'bundle' }, part(`On its way to ${ui.pc.name}`, 'accent'), ui.bundle.text && h('div', {}, ui.bundle.text), h('div.col', { css: { gap: '8px' } }, ui.bundle.all.map(p => parcel(p))), note(`${ui.pc.name} begins when all of it is there. Keep Raptra open until then.`), h('div', {}, say('Take it back', takeBack, '.soft')))
 /** What the PC sent to this phone. */
@@ -423,7 +427,7 @@ function remote() {
   const s = ui.state, on = here(), q = s?.question, busy = on && s.busy, task = s?.task, done = task?.ended, pc = ui.pc.name, asks = s?.asks || ''
   const mood = order.on ? 'listening' : !on || q || asks || s.locked || s.ready === false ? 'waiting' : busy || ui.sending || order.waits ? 'working' : done ? (task.landed ? 'done' : 'trouble') : 'ready'
   const line = ui.line === 'nonet' ? 'No connection. Is the phone online?' : ui.line === 'silent' ? (s?.hotspot ? 'No answer from the PC. It was on a phone’s hotspot, which may be gone.' : 'The PC does not answer. Is it on, awake and online?') : !on ? 'Finding it' : s.locked ? 'Linked. The PC is locked' : s.ready === false ? 'Linked. Raptra is starting there' : `Linked · ${stance(s.mode)}`
-  const send = () => { const t = ui.text; if (ui.picked.length) { if (failed()) return; sent(); askWith(t); return } if (!t.trim()) return; sent(); ask(t) }
+  const send = () => { const t = ui.text; if (ui.picked.length && !small(t) && (t.trim() || !q)) { if (failed()) return; sent(); askWith(t); return } if (!t.trim()) return; sent(); ask(t) }
   const answered = s?.answer && !asks, trouble = s?.trouble && s.trouble !== task?.problem && s.trouble
   return h('div.page.remote', { key: 'remote' },
     h('div.head', {}, raptor(42, mood), h('div.grow', {}, title(pc, 20, '.one'), note(line)), key(store.talk ? 'sound' : 'silent', store.talk ? 'Talking is on' : 'Talking is off', () => { store.talk = !store.talk; if (!store.talk) speak.drop(); changed() }), key('more', 'Settings', () => { ui.page = 'settings'; ui.sure = false; changed() })),
@@ -446,7 +450,7 @@ function remote() {
       trouble && card('b', note(trouble, 'ink')),
       task && !busy && !q && h('div', {}, say('Clear', clear, '.soft')),
       !task && !answered && !asks && !ui.sending && !ui.bundle && !q && !ui.you && ideas(s?.left))),
-    h('div.dock', {}, order.on ? listening(q, asks) : [
+    h('div.dock', {}, order.on ? [!q && picked(), listening(q, asks)] : [
       (order.problem || ui.check || speak.trouble || order.waits) && h('div', { css: { 'padding-bottom': '8px' } }, order.problem ? note(order.problem, 'bad') : order.waits ? h('div.row', {}, hunt(20), note(`${pc} is writing it down`)) : note(ui.check ? 'Is this right? Then send it.' : speak.trouble, 'wait')),
       picked(),
       h('div.bar', {}, plus(), bar(hintWith(asks ? 'Your answer' : busy ? 'Type' : 'Type an order'), send), busy && key('stop', 'Stop', stop, '.big.stop'), key('mic', 'Talk', talk, '.big.fill', { disabled: order.waits })),
@@ -525,7 +529,7 @@ function livePage() {
       : [ui.sending ? h('div', { css: { color: 'var(--ink2)' } }, ui.sending.text) : ui.you && h('div', { css: { color: 'var(--ink2)' } }, ui.you),
         !q && (s?.asks ? h('div', { css: { 'font-size': '18px' } }, s.asks) : busy ? (last ? step(last, true) : h('div.accent', {}, s.line)) : s?.answer ? h('div.text', {}, s.answer) : s?.task?.ended && h('div' + (s.task.landed ? '.good' : '.bad'), {}, s.task.landed ? Tongue.say('Done.', s.lang) : s.task.problem || Tongue.say('That did not work.', s.lang))),
         ui.check && note('Is this right? Then send it.', 'wait'), order.problem && note(order.problem, 'bad'), speak.trouble && note(speak.trouble, 'wait')])),
-    h('div.dock.foot', {}, q ? question(q, true) : !agent && order.on ? listening(q, s?.asks) : [h('canvas.wings', { key: 'wings', made: e => wings(e, () => ({ level: live.on ? live.level : 0, mood: ui.mood }), 38) }), h('div', { css: { 'padding-bottom': '10px' } }, h('div.note.center', {}, hint))],
+    h('div.dock.foot', {}, q ? question(q, true) : !agent && order.on ? [picked(), listening(q, s?.asks)] : [h('canvas.wings', { key: 'wings', made: e => wings(e, () => ({ level: live.on ? live.level : 0, mood: ui.mood }), 38) }), h('div', { css: { 'padding-bottom': '10px' } }, h('div.note.center', {}, hint))],
       (agent || !order.on) && [ui.bundle && h('div.picked', { key: 'bundle' }, ui.bundle.all.map(p => parcel(p))), writes && picked()],
       (agent || !order.on) && h('div.bar', {}, writes && plus(), writes ? bar(hintWith(q || s?.asks ? 'Your answer' : 'Type an order'), send) : h('div.grow'), busy && key('stop', 'Stop', stop, '.big.stop'),
         key(loud ? 'sound' : agent && live.on && (live.muted || live.silent) ? 'micoff' : 'mic', loud ? 'Interrupt' : !lit ? 'Talk' : 'Close the microphone', mic, '.big' + (lit ? '.fill' : '.calm'), { disabled: !agent && order.waits })),

@@ -21,13 +21,17 @@ import kotlinx.serialization.json.JsonPrimitive
 class App : Application() {
     val store by lazy { Store(this) }
     private val main = Handler(Looper.getMainLooper())
-    private var link: Link? = null
+    @Volatile private var link: Link? = null
     private var pairing: Link? = null
     private var shown = 0
     private val later = Runnable { if (shown == 0 && !Watch.on && !agent.on) close() }
     /** The Live model of the PC, on this phone. */
     val agent = Agent(this)
     val shortcuts by lazy { Shortcuts(this) }
+    /** Files that go along with an order, and those from the PC. */
+    val luggage by lazy { Luggage(this) }
+    /** For the field: what another app shares, or an order that did not get through. */
+    var draft by mutableStateOf<String?>(null)
 
     // What the screen shows. Written on the main thread only.
     var pc by mutableStateOf<Pc?>(null)
@@ -78,14 +82,16 @@ class App : Application() {
         lateinit var mine: Link
         mine = Link(p, phoneName, object : Link.Told {
             fun on(f: () -> Unit) { main.post { if (link === mine) f() } }
-            override fun line(now: Link.Line) = on { val back = now == Link.Line.Here && line != now; line = now; Watch.look(this@App); if (back && watching) watch(true) }
-            override fun said(o: JsonObject) = on { hear(o) }
+            override fun line(now: Link.Line) = on { val back = now == Link.Line.Here && line != now; line = now; Watch.look(this@App); if (back && watching) watch(true) }.also { val there = now == Link.Line.Here; if (link === mine) { val back = there && !luggage.there; luggage.there = there; if (back) luggage.parcels.anew() } }
+            override fun said(o: JsonObject) { if (o.text("t").startsWith("file")) { if (link === mine) luggage.parcels.said(o) } else on { hear(o) } }
+            override fun piece(p: ByteArray) { if (link === mine) luggage.parcels.got(p) }
             override fun picture(jpeg: ByteArray) { film.show(jpeg); on { pictureProblem = null } }
             override fun sound(p: Piece) { if (link === mine) agent.sound(p) }
             override fun film(p: ByteArray) { film.show(p) { n, missing -> pictureProblem = null; mine.seen(n, missing) } }
-            override fun arrived(id: String) = on { if (sending?.first == id) sending = null }
+            override fun arrived(id: String) = on { if (sending?.first == id) sending = null; luggage.arrived(id) }
             override fun lost(what: JsonObject) = on {
                 if (sending?.first == what.text("id")) sending = null
+                if ("files" in what) luggage.lost()?.let { if (it.isNotEmpty()) draft = it }
                 when (what.text("t")) {
                     "do" -> problem = "Not sent: ${p.name} did not answer. Is it on, and is Raptra running there?"
                     // Known only half a minute later. By then a newer request may have brought the picture.
@@ -103,7 +109,7 @@ class App : Application() {
         link = mine
     }
 
-    fun close() { link?.end(); link = null; if (!watching) film.end() }
+    fun close() { link?.end(); link = null; luggage.there = false; if (!watching) film.end() }
 
     private fun hear(o: JsonObject) {
         when (o.text("t")) {
@@ -117,12 +123,31 @@ class App : Application() {
 
     // What the user wants
 
-    /** `lang`: the language it was heard in. What is typed the PC reads itself. */
-    fun ask(text: String, spoken: Boolean, lang: String? = null) {
+    internal fun post(o: JsonObject, key: String?) { link?.post(o, key) }
+    internal fun piece(p: ByteArray, other: Int) { link?.piece(p, other) }
+    /** An order whose files the user takes back. */
+    internal fun never() { sending = null; link?.ask("stop"); Watch.look(this) }
+
+    /** `lang`: the language it was heard in. What is typed the PC reads itself. `alone`: without the files that were chosen. */
+    fun ask(text: String, spoken: Boolean, lang: String? = null, alone: Boolean = false) {
         val t = text.trim()
-        if (t.isEmpty()) return
+        // An answer to a question is no order that files could go along with.
+        val along = !alone && luggage.picked.isNotEmpty() && !Sort.small(t) && (t.isNotEmpty() || state?.part("question") == null)
+        if (t.isEmpty() && !along) return
         problem = null
         open()
+        if (along) {
+            if (luggage.stuck()) return
+            if (t.isNotEmpty()) store.tongue = lang ?: Tongue.of(t, store.tongue)
+            luggage.give(t) { ids ->
+                val id = link?.ask("do", mapOf("text" to JsonPrimitive(t), "spoken" to JsonPrimitive(spoken), "files" to JsonArray(ids.map { JsonPrimitive(it) })) + (if (lang != null) mapOf("lang" to JsonPrimitive(lang)) else emptyMap()))
+                luggage.ordered(id)
+                if (id != null) sending = id to t.ifEmpty { "Keep it on the PC" } else luggage.lost()
+            }
+            Talk.asked(this, spoken)
+            Watch.begin(this)
+            return
+        }
         val id = link?.ask("do", mapOf("text" to JsonPrimitive(t), "spoken" to JsonPrimitive(spoken)) + (if (lang != null) mapOf("lang" to JsonPrimitive(lang)) else emptyMap())) ?: return
         if (Tongue.answer(t) == null) store.tongue = lang ?: Tongue.of(t, store.tongue)
         sending = id to t
@@ -142,7 +167,7 @@ class App : Application() {
     fun closeSoon() { main.removeCallbacks(later); main.postDelayed(later, 5000) }
     fun clear() { problem = null; link?.ask("clear") }
     /** Written to the Live model, in the conversation that has this number. */
-    fun write(text: String, round: Long) { link?.ask("say", mapOf("text" to JsonPrimitive(text), "round" to JsonPrimitive(round))) }
+    fun write(text: String, round: Long, files: List<String> = emptyList()) { val id = link?.ask("say", mapOf("text" to JsonPrimitive(text), "round" to JsonPrimitive(round)) + (if (files.isEmpty()) emptyMap() else mapOf("files" to JsonArray(files.map { JsonPrimitive(it) })))); if (files.isNotEmpty()) luggage.ordered(id) }
     fun openOnPc(id: String) { problem = null; open(); link?.ask("open", mapOf("app" to JsonPrimitive(id)), true) }
     fun askApps() { open(); link?.ask("apps", instead = true) }
     fun askIcons(ids: List<String>, edge: Int) { link?.ask("icons", mapOf("of" to JsonArray(ids.map { JsonPrimitive(it) }), "edge" to JsonPrimitive(edge))) }
@@ -230,6 +255,7 @@ class App : Application() {
         state = null
         locking = null
         shortcuts.forget()
+        luggage.forget()
         watching = false
         film.end()
         joinProblem = why

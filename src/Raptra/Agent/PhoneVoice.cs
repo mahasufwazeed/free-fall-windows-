@@ -115,7 +115,7 @@ public sealed partial class AppState
         Heard(d, text, sure);
         if (Confirming is not null) { if (text.Length > 0) OnlyAnswer(text); }
         else if (text.Length == 0) Say(Status.Idle, null);
-        else if (sure) { Caption = $"“{text}”"; if (_voiceFiles.Count > 0) OrderWithFiles(d, text, true, null, _voiceFiles); else OrderFromPhone(d, text, true, null); }
+        else if (sure) { Caption = $"“{text}”"; if (_voiceFiles.Count > 0 && Confirming is null) OrderWithFiles(d, text, true, null, _voiceFiles); else OrderFromPhone(d, text, true, null); }
         else Say(Status.Idle, null);
         TellPhones(true);
     }

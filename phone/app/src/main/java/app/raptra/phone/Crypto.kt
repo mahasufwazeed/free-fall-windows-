@@ -124,7 +124,8 @@ object Crypto {
 class Session(val id: ByteArray, private val send: ByteArray, private val receive: ByteArray) {
     private var next = 0L
     private var highest = 0L
-    private var seen = 0L
+    /** Those of the last WINDOW that came. Two relays deliver out of order, and a piece of a file lets hundreds of pieces of sound go first. */
+    private val seen = java.util.BitSet(WINDOW)
 
     private fun nonce(n: Long): ByteArray = ByteBuffer.allocate(12).putInt(0).putLong(n).array()
 
@@ -142,13 +143,14 @@ class Session(val id: ByteArray, private val send: ByteArray, private val receiv
         if (n <= 0 || known(n)) return null
         val plain = Crypto.open(receive, nonce(n), p.copyOfRange(17, p.size), p.copyOf(17)) ?: return null
         if (n > highest) {
-            val by = n - highest
-            seen = if (by >= 64) 0 else seen shl by.toInt()
+            if (n - highest >= WINDOW) seen.clear() else for (i in highest + 1..n) seen.clear((i % WINDOW).toInt())
             highest = n
         }
-        seen = seen or (1L shl (highest - n).toInt())
+        seen.set((n % WINDOW).toInt())
         return plain
     }
 
-    private fun known(n: Long) = n <= highest && (highest - n >= 64 || (seen ushr (highest - n).toInt()) and 1L == 1L)
+    private fun known(n: Long) = n <= highest && (highest - n >= WINDOW || seen[(n % WINDOW).toInt()])
+
+    private companion object { const val WINDOW = 1024 }
 }
