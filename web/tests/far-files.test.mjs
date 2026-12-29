@@ -1,5 +1,5 @@
 // Files, a bell and the watch over the real relays on the internet, with the PC's own code. Not part of the usual tests: it
-// needs the internet and moves about 10 MB. Run: RAPTRA_FAR=1 RAPTRA_TESTS=<Raptra.Tests.exe> node --test web/tests/far-files.test.mjs
+// needs the internet and moves about 10 MB, on a slow line for minutes. Run: RAPTRA_FAR=1 RAPTRA_TESTS=<Raptra.Tests.exe> node --test web/tests/far-files.test.mjs
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
@@ -30,7 +30,7 @@ test('over the real relays', { skip }, async () => {
   await until('the state', () => now.state, 40_000)
 
   const photo = randomBytes(3_000_000), t0 = Date.now(), item = files.send(new Blob([photo]), 'photo.jpg', 'image/jpeg')
-  await until('it is there', () => item.state === 'there', 120_000)
+  await until('it is there', () => item.state === 'there', 400_000)
   console.log(`to the PC: 3 MB in ${((Date.now() - t0) / 1000).toFixed(1)} s, ${item.way.lost} pieces lost`)
   link.ask('do', { text: 'what is this', spoken: false, files: [item.f] })
   const line = await host.says(/file photo\.jpg \|/, 20_000)
@@ -39,7 +39,7 @@ test('over the real relays', { skip }, async () => {
   const paper = randomBytes(2_000_000), t1 = Date.now()
   writeFileSync(join(host.cwd, 'paper.pdf'), paper)
   appendFileSync(join(host.cwd, 'host.cmd'), `send ${join(host.cwd, 'paper.pdf')}\n`)
-  await until('the paper', () => now.came.length, 120_000)
+  await until('the paper', () => now.came.length, 400_000)
   console.log(`to the phone: 2 MB in ${((Date.now() - t1) / 1000).toFixed(1)} s`)
   assert.equal(sum(Buffer.from(await now.came[0].blob.arrayBuffer())), sum(paper))
 

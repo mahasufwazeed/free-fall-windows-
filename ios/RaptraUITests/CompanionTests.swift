@@ -166,7 +166,7 @@ final class PlusTests: PhoneTest {
         for name in ["Add", "Done"] where app.buttons[name].exists { app.buttons[name].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); say("chose with \(name)"); break }
         try need(app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] %@ AND label ENDSWITH[c] %@", "Take ", " off")).firstMatch, "the photo above the text", 40)
         shot("picked")
-        try write("what is in this photo", in: "Type an order")
+        try write("what is in this photo", in: "What to do with it?")
         try tap("Send")
         try need(words("on its way"), "that it is under way", 10)
         try need(button("Add photos, videos or files").exists ? button("Add photos, videos or files") : plus, "the first page again", 60)

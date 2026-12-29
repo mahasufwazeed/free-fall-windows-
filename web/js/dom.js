@@ -21,7 +21,7 @@ export function h(what, props, ...children) {
 function own(e, now) {
   const was = e.has ?? {}
   for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) {
-    if (k === 'value') { if (now.value != null && e.value !== now.value) e.value = now.value }
+    if (k === 'value') { if (now.value != null && e.value !== now.value) { e.value = now.value; now.onvalue?.(e) } }
     else if (k === 'css') { for (const p of Object.keys(was.css ?? {})) if (!(p in (now.css ?? {}))) e.style.removeProperty(p); for (const [p, v] of Object.entries(now.css ?? {})) e.style.setProperty(p, v) }
     else if (k !== 'made') e[k] = now[k] ?? null
   }

@@ -46,6 +46,18 @@ test('files: chosen, seen, one taken off, and sent with an order', { skip }, asy
   assert.ok(!existsSync(join(dir, 'got', 'not this.txt')))
 })
 
+test('the field is one line high again after a long order', { skip }, async () => {
+  const high = () => run(() => document.querySelector('textarea').offsetHeight), low = await high()
+  await type('tell me when the download of the large film about the birds of the mountains is finished')
+  assert.ok(await high() > low, 'it never grew')
+  // On an iPhone the tap on Send takes the focus away before the page hears of it.
+  await run(() => document.activeElement.blur())
+  await tap('Send')
+  await until('one line', async () => await high() === low)
+  await sees(/keeping watch/i)
+  await tap('Stop keeping watch: the download of the large film about the birds of the mountains is finished')
+  await until('it is over', async () => !/keeping watch/i.test(await text()))
+})
 test('a file without words, a film with its small pictures, and one with a spoken order', { skip }, async () => {
   host.forget()
   await choose(resolve('assets/deck.png'))

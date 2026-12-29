@@ -382,7 +382,7 @@ let breaks = false
 function bar(hint, send) {
   const grow = e => { e.style.height = '56px'; e.style.height = Math.min(144, e.scrollHeight) + 'px' }
   return h('label.field.cut.grow', {}, h('textarea', { rows: 1, placeholder: hint, 'aria-label': hint, enterkeyhint: 'send', autocapitalize: 'sentences', value: ui.text,
-    oninput: e => { ui.text = e.target.value; grow(e.target); changed() }, onpaste: e => { const f = [...e.clipboardData?.files ?? []]; if (f.length) { e.preventDefault(); add(f) } }, onkeydown: e => { breaks = e.shiftKey; if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send() } },
+    onvalue: grow, oninput: e => { ui.text = e.target.value; grow(e.target); changed() }, onpaste: e => { const f = [...e.clipboardData?.files ?? []]; if (f.length) { e.preventDefault(); add(f) } }, onkeydown: e => { breaks = e.shiftKey; if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send() } },
     // Some keyboards of an iPhone name no key and only say that a new line is wanted.
     onbeforeinput: e => { if (/^insert(LineBreak|Paragraph)$/.test(e.inputType) && !breaks) { e.preventDefault(); send() } } }), (ui.text.trim() || ui.picked.length > 0) && key('send', 'Send', send, '.accent'))
 }
