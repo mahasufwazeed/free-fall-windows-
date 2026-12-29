@@ -137,7 +137,11 @@ public sealed class Relay : IDisposable
 
     /// The first address that answers. A name can have addresses nobody listens at: one of the free relays has two of that
     /// kind, and one after the other they cost seven seconds, every time.
-    public static async Task<Socket> Reach(IPAddress[] at, int port, CancellationToken end)
+    public static Task<Socket> Reach(IPAddress[] at, int port, CancellationToken end) =>
+        Reach(at, port, end, static (socket, address, target, token) => socket.ConnectAsync(address, target, token));
+
+    internal static async Task<Socket> Reach(IPAddress[] at, int port, CancellationToken end,
+        Func<Socket, IPAddress, int, CancellationToken, ValueTask> connect)
     {
         // The two kinds take turns, so that a network without one of them loses nothing.
         var by = at.GroupBy(a => a.AddressFamily).SelectMany(g => g.Select((a, i) => (a, i))).OrderBy(x => x.i).Select(x => x.a).Take(8).ToList();
@@ -146,7 +150,7 @@ public sealed class Relay : IDisposable
         async Task<Socket> One(IPAddress a)
         {
             var s = new Socket(a.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-            try { await s.ConnectAsync(a, port, enough.Token); return s; } catch { s.Dispose(); throw; }
+            try { await connect(s, a, port, enough.Token); return s; } catch { s.Dispose(); throw; }
         }
         var (tries, next, why) = (new List<Task<Socket>>(), 0, default(Exception));
         try

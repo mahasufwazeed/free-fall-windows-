@@ -645,7 +645,15 @@ static class Phones
             home.Stop();
             string Why(System.Net.IPAddress[] at, int ms) { using var end = new CancellationTokenSource(ms); try { Relay.Reach(at, port, end.Token).GetAwaiter().GetResult().Dispose(); return "connected"; } catch (Exception e) { return e.GetType().Name; } }
             check("a relay: nobody listens", Why([System.Net.IPAddress.Loopback], 6000) == "SocketException", Why([System.Net.IPAddress.Loopback], 6000));
-            check("a relay: no answer in time", Why([nowhere], 500) is "TaskCanceledException" or "OperationCanceledException", Why([nowhere], 500));
+            // A router can reject TEST-NET immediately. Keep a dial pending until the deadline.
+            using var deadline = new CancellationTokenSource(500);
+            try
+            {
+                using var unexpected = Relay.Reach([System.Net.IPAddress.Loopback], port, deadline.Token,
+                    static (_, _, _, token) => new ValueTask(Task.Delay(Timeout.Infinite, token))).GetAwaiter().GetResult();
+                check("a relay: no answer in time", false, "connected");
+            }
+            catch (OperationCanceledException) { check("a relay: no answer in time", deadline.IsCancellationRequested, null); }
         }
 
         void Check(string name, bool ok, object? got = null) => check("phone: " + name, ok, got);

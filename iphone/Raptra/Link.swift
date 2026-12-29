@@ -63,7 +63,13 @@ struct Computer: Codable {
     }
 
     private static var query: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Bundle.main.bundleIdentifier ?? "Raptra", kSecAttrAccount as String: "paired-mac"]
+        var account = "paired-mac"
+        #if targetEnvironment(simulator) && DEBUG
+        if ProcessInfo.processInfo.environment["RAPTRA_UI_TEST"] == "1" {
+            account = "ui-test-mac"
+        }
+        #endif
+        return [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Bundle.main.bundleIdentifier ?? "Raptra", kSecAttrAccount as String: account]
     }
     static func load() -> Computer? {
         var q = query
@@ -270,6 +276,7 @@ final class Link {
     private var now: Double { ProcessInfo.processInfo.systemUptime }
     var onMessage: ((Message) -> Void)?
     var onDigits: ((String) -> Void)?
+    var onFrame: ((Data) -> Void)?
     var onPhoto: ((Data) -> Void)?
     var onOffline: (() -> Void)?
     var onTimeout: (() -> Void)?
@@ -307,7 +314,7 @@ final class Link {
         let id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         m["t"] = type; m["id"] = id
         if type == "stop" { pending.removeAll() }
-        if type != "screen" && type != "leave" { pending[id] = (m, now, now) }
+        if !["screen", "leave", "seen", "live"].contains(type) { pending[id] = (m, now, now) }
         post(m)
     }
     private func tick() {
@@ -352,6 +359,7 @@ final class Link {
         }
         guard let d = try? session?.unpack(data) else { return }
         heard = now
+        if d.first == 2 { onFrame?(d); return }
         if d.first == 1 { onPhoto?(Data(d.dropFirst())); return }
         guard d.first == 0, let m = try? JSONSerialization.jsonObject(with: Data(d.dropFirst())) as? Message else { return }
         if m["t"] as? String == "got", let id = m["id"] as? String { pending.removeValue(forKey: id) }

@@ -10,7 +10,7 @@ try {
   })
   const exit = await new Promise((resolve, reject) => { runner.on('error', reject); runner.on('exit', resolve) })
   if (exit !== 0) throw Error('Native iPhone test failed')
-  for (const text of [/answered False/, /"t":"leave"/]) {
+  for (const text of [/scroll down/, /press tab/, /live is over/, /answered False/, /"t":"leave"/]) {
     try { await host.says(text) } catch { throw Error('Missing host event ' + text) }
   }
   console.log('Passed native pairing, persistent reconnect, refusal and unlink')

@@ -20,7 +20,7 @@ fi
 candidate="$out/lib/universal.dylib"
 rm -f "$candidate"
 lipo -create "$out/lib/arm64.dylib" "$out/lib/x86_64.dylib" -output "$candidate"
-lipo "$candidate" -verify_arch arm64 x86_64
+for cpu in arm64 x86_64; do lipo "$candidate" -verify_arch "$cpu"; done
 codesign -s - -f "$candidate"
 codesign --verify --strict "$candidate"
 mv -f "$candidate" "$out/libraptra.dylib"

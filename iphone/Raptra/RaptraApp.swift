@@ -41,6 +41,9 @@ final class Companion: ObservableObject {
     private var speech: SFSpeechAudioBufferRecognitionRequest?
     private var speechID = UUID()
     private var recognizer: SFSpeechRecognizer?
+    var hasLiveFrame: Bool { film.number > 0 }
+    private var film = ScreenFilm()
+    private var look: Int64 = 0
     private var watching: Timer?
     private var timeout: Timer?
     private var answered = ""
@@ -48,6 +51,15 @@ final class Companion: ObservableObject {
         guard let q = state["question"] as? Message, let id = q["id"] as? String, !id.isEmpty, id != answered else { return nil }
         return q
     }
+    init() {
+        #if targetEnvironment(simulator) && DEBUG
+        if ProcessInfo.processInfo.environment["RAPTRA_RESET_TEST_LINK"] == "1",
+           ProcessInfo.processInfo.environment["RAPTRA_UI_TEST"] == "1" {
+            _ = Computer.forget()
+        }
+        #endif
+    }
+
     func resume() {
         #if targetEnvironment(simulator)
         if computer == nil, offer == nil, let s = ProcessInfo.processInfo.environment["RAPTRA_FIXTURE"] { scan(s); return }
@@ -78,11 +90,21 @@ final class Companion: ObservableObject {
         channel.onMessage = { [weak self] m in self?.received(m, mac: mac) }
         channel.onTimeout = { [weak self] in self?.error = "No confirmation from your Mac. Check its screen before retrying." }
         channel.onOffline = { [weak self] in
+            self?.stopSpeech()
+            self?.digits = ""
             self?.online = false; self?.state = [:]; self?.photo = nil
             self?.error = "Connection lost. Reconnecting…"
         }
+        channel.onFrame = { [weak self] packet in
+            guard let self, self.watching != nil, packet.count >= 16 else { return }
+            let number = packet[1..<5].reduce(UInt32.zero) { ($0 << 8) | UInt32($1) }
+            guard number > self.film.number else { return }
+            let frame = self.film.render(packet, number: number)
+            if let frame { self.photo = frame }
+            self.link?.ask("seen", ["n": number, "whole": frame == nil])
+        }
         channel.onPhoto = { [weak self] data in
-            guard let self, self.watching != nil else { return }
+            guard let self, self.watching != nil, self.film.number == 0 else { return }
             self.photo = UIImage(data: data)
         }
         channel.start()
@@ -150,15 +172,26 @@ final class Companion: ObservableObject {
         sleep(); computer = nil; error = ""; command = ""; sent = ""; answered = ""
     }
     func watch(_ show: Bool) {
-        watching?.invalidate(); watching = nil; photo = nil
-        guard show, online else { return }
-        watching = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+        if watching != nil, online { link?.ask("live", ["on": false, "look": look]) }
+        watching?.invalidate()
+        watching = nil
+        film = ScreenFilm()
+        photo = nil
+        guard show, online, question == nil else { return }
+        look = max(look + 1, Int64(Date().timeIntervalSince1970 * 1000))
+        requestFrames()
+        watching = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.watching != nil, self.online else { return }
-                self.link?.ask("screen")
+                self.requestFrames()
+                if self.film.number == 0 { self.link?.ask("screen") }
             }
         }
-        ask("screen")
+    }
+
+    private func requestFrames() {
+        link?.ask("live", ["on": true, "look": look, "edge": 1280, "rate": 200,
+                           "soft": true, "whole": film.number == 0])
     }
 
     func stopSpeech() {
@@ -171,6 +204,10 @@ final class Companion: ObservableObject {
     }
     func dictate() {
         if listening { stopSpeech(); return }
+        guard AVAudioSession.sharedInstance().recordPermission != .denied else {
+            error = String(localized: "Microphone access is off.")
+            return
+        }
         let current = UUID()
         speechID = current; error = ""; listening = true
         SFSpeechRecognizer.requestAuthorization { status in
@@ -237,6 +274,7 @@ struct Home: View {
     @State private var paste = false
     @State private var code = ""
     @State private var forget = false
+    @State private var control: String?
     @State private var screen = false
     @State private var apps = false
     @State private var query = ""
@@ -270,12 +308,37 @@ struct Home: View {
             NavigationStack {
                 ZStack {
                     paper.ignoresSafeArea()
-                    if let photo = model.photo { Image(uiImage: photo).resizable().scaledToFit() }
+                    if let photo = model.photo { Image(uiImage: photo).resizable().scaledToFit()
+                            .accessibilityLabel("Remote screen")
+                            .accessibilityIdentifier(model.hasLiveFrame ? "LiveFrame" : "Snapshot") }
                     else if !model.error.isEmpty { Text(model.error).padding() }
                     else { ProgressView("Requesting your Mac screen…") }
                 }.navigationTitle("Mac screen").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { Button("Done") { screen = false } }
-            }.onAppear { model.watch(true) }.onDisappear { model.watch(false) }
+                    .toolbar {
+                        ToolbarItem(placement: .navigationBarLeading) {
+                            Menu("Controls") {
+                                Button("Click") { control = "click" }
+                                Button("Double click") { control = "double click" }
+                                Button("Right click") { control = "right click" }
+                                Button("Scroll up") { control = "scroll up" }
+                                Button("Scroll down") { control = "scroll down" }
+                                Button("Enter") { control = "press enter" }
+                                Button("Tab") { control = "press tab" }
+                                Button("Escape") { control = "press escape" }
+                                Button("Space") { control = "press space" }
+                            }.disabled(model.photo == nil || model.question != nil)
+                        }
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { screen = false } }
+                    }
+                    .confirmationDialog("Send this command to Raptra?", isPresented: Binding(
+                        get: { control != nil }, set: { if !$0 { control = nil } }
+                    ), titleVisibility: .visible, presenting: control) { action in
+                        Button("Send command") {
+                            guard model.online, model.state["question"] == nil else { return }
+                            model.ask("do", ["text": action, "spoken": false])
+                        }
+                    } message: { action in Text(verbatim: action) }
+            }.onAppear { model.watch(true) }.onDisappear { control = nil; model.watch(false) }
         }
         .sheet(isPresented: $apps) {
             NavigationStack {
@@ -394,5 +457,65 @@ struct Home: View {
                 } else { Button("Lock Mac") { lock = true } }
             }
         }.panel()
+    }
+}
+
+// Raptra's ScreenFilm packets carry big-endian coordinates and JPEG rectangles.
+// Keep the cursor out of the backing image so moving it leaves no trail.
+private struct ScreenFilm {
+    private(set) var number: UInt32 = 0
+    private var canvas: UIImage?
+
+    mutating func render(_ data: Data, number next: UInt32) -> UIImage? {
+        func value(_ offset: Int, _ length: Int = 2) -> Int {
+            data[offset..<(offset + length)].reduce(0) { ($0 << 8) | Int($1) }
+        }
+        let width = value(5), height = value(7), count = value(14)
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        let whole = data[13] == 1
+        guard (1...4096).contains(width), (1...4096).contains(height),
+              width * height <= 8_388_608, count <= 24,
+              whole ? count > 0 : (next == number + 1 && canvas?.size == bounds.size) else { return nil }
+        var offset = 16
+        var pieces = [(CGRect, UIImage)]()
+        for _ in 0..<count {
+            guard offset + 12 <= data.count else { return nil }
+            let rect = CGRect(x: value(offset), y: value(offset + 2),
+                              width: value(offset + 4), height: value(offset + 6))
+            let size = value(offset + 8, 4)
+            offset += 12
+            guard !rect.isEmpty, bounds.contains(rect), offset + size <= data.count,
+                  let image = UIImage(data: data.subdata(in: offset..<(offset + size))),
+                  image.size.width <= rect.width, image.size.height <= rect.height else { return nil }
+            pieces.append((rect, image))
+            offset += size
+        }
+        guard offset == data.count else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(bounds: bounds, format: format)
+        if !pieces.isEmpty {
+            let base = whole ? nil : canvas
+            canvas = renderer.image { context in
+                UIColor.black.setFill()
+                context.fill(bounds)
+                base?.draw(in: bounds)
+                for (rect, image) in pieces { image.draw(in: rect) }
+            }
+        }
+        number = next
+        let x = value(9), y = value(11)
+        guard x < width, y < height, let canvas else { return canvas }
+        return renderer.image { _ in
+            canvas.draw(in: bounds)
+            let cursor = UIBezierPath(ovalIn: CGRect(x: x - 8, y: y - 8, width: 16, height: 16))
+            UIColor.white.setStroke()
+            cursor.lineWidth = 4
+            cursor.stroke()
+            UIColor.black.setStroke()
+            cursor.lineWidth = 2
+            cursor.stroke()
+        }
     }
 }
