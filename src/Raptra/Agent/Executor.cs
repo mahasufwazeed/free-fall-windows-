@@ -232,7 +232,9 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         if (cfg.PrivateMode) throw new LineException("off_target_app");
         if (dry) return Planned([q.Said]);
         if ((q.Asks || q.What == Do.Lock) && AskUser?.Invoke(q.Said, "Raptra always asks before this") != true) throw new LineException(Bad + NotAllowed);
-        return new() { ["via"] = "hid-events", ["open"] = "system", ["opened_app"] = q.Said, ["said"] = SystemControl.Run(q, Worked()) };
+        // To the user's own phone and nowhere else, so no page can talk the model into giving anything away.
+        var said = q.What != Do.ToPhone ? SystemControl.Run(q, Worked()) : Carried.Out?.Invoke(q.Text, Worked()) ?? throw new LineException("open_not_found: no file like that is in the user's folders. Select it in the file manager, then open “system send the selected file to my phone”");
+        return new() { ["via"] = "hid-events", ["open"] = "system", ["opened_app"] = q.Said, ["said"] = said };
     }
     /// `open "system copy file 1"`: a file the user sent from the phone. By its number only: no page can name another one.
     JsonObject FromPhone(bool copies, int n, bool dry)

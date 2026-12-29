@@ -150,6 +150,7 @@ public sealed partial class AppState : Observable, ISessionHost
         ApplyTolerance();
         WatchLock();
         WatchPhones();
+        Carried.Out = (what, window) => Carry(what, window, _viaPhone ? _orderFrom : null);
         _tick.Start();
         if (S.Onboarded) Connect();
         ListenAlong();

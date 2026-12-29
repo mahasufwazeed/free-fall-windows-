@@ -363,6 +363,41 @@ asyncio.run(loop.Brain._finalize(brain, NS(verb="type", args={}), None))
 check("a question about typing keeps the old rule", seen == [True, False])
 sending.stale, loop.Brain._small_change, loop.Brain._finalize = old_stale, old_small, old_finalize
 
+# A file for the user's own phone goes to nobody else
+from freefall.commands import Command  # noqa: E402
+from freefall.safety import gate as safety  # noqa: E402
+
+rule = safety.SafetyGate.assess
+
+
+async def careful(self, cmd, *a, **k):
+    return safety.Verdict("confirm", "looks like sending")
+
+safety.SafetyGate.assess = careful
+windows.own_phone()
+asked = lambda text, verb="open": asyncio.run(safety.SafetyGate.assess(None, Command(verb, {"text": text}, ""))).action == "confirm"  # noqa: E731
+check("a file for the own phone needs no question", not asked("system send C:/a/Steuer.pdf to my phone") and not asked("system send the selected file to my phone"))
+check("anything else that sends does", asked("system send a.pdf to Priya") and asked("system send a.pdf to my phone and delete it") and asked("send to my phone") and asked("system send a.pdf to my phone", "type"))
+safety.SafetyGate.assess = rule
+
+# What the PC does itself opens no window
+kept = loop.Brain._app_check, loop.Brain._verify_done
+heard = []
+
+
+async def look(self, summary):
+    heard.append(summary)
+    return 0.9
+loop.Brain._verify_done = look
+windows.no_window()
+b = lambda opened: NS(_opened=opened, cfg=NS(dry_run=False, background=False), frontmost_app=lambda: "Notepad")  # noqa: E731
+check("nobody waits for a window called “system volume 40”", loop.Brain._app_check(b("system volume 40")) is None)
+check("an app that was opened has to be there", "not in front" in (loop.Brain._app_check(b("Calculator")) or "") and loop.Brain._app_check(b("Notepad")) is None)
+asyncio.run(loop.Brain._verify_done(b("system volume 40"), "It is at 40"))
+asyncio.run(loop.Brain._verify_done(b("Notepad"), "It is open"))
+check("the second look knows what the PC confirmed", "system volume 40" in heard[0] and heard[1] == "It is open", heard)
+loop.Brain._app_check, loop.Brain._verify_done = kept
+
 agent.teach()
 check("the brain takes it", server.Session.plan.__name__ == "planned" and server.MAX_MEMORY_CHARS == 4000)
 print(f"{passed} passed, {failed} failed")

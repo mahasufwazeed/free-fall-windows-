@@ -78,7 +78,7 @@ public sealed partial class AppState
             if (here || command.Length > 0) try { written = await Speech.Listen(pcm, here ? S.Language : ""); } catch (Exception e) when (!here && e is InvalidOperationException or TimeoutException) { }
             if (command.Length > 0 && l.Files.Count == 0 && Agree.Fits(command, written.Text) && (!_locked || OnlyThePc(command)))
             {
-                (_viaPhone, Caption) = (true, $"“{command}”");
+                (_viaPhone, _orderFrom, Caption) = (true, d, $"“{command}”");
                 Rest();
                 if (TryHere(command, true)) { _voiceFrom = null; Heard(d, command, true); TellPhones(true); return; }
             }

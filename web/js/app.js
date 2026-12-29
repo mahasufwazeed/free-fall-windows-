@@ -138,6 +138,7 @@ async function save(c) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
 }
+async function take(c) { try { await navigator.clipboard.writeText(c.words); c.taken = true } catch { ui.problem = 'It could not be copied. Hold a finger on the text to select it.' } changed() }
 function putAway(c) { if (c.url) URL.revokeObjectURL(c.url); ui.came = ui.came.filter(x => x !== c); kept.dropCame(c.id); changed() }
 
 function hear(o) {
@@ -387,7 +388,9 @@ const hintWith = hint => !ui.picked.length ? hint : ui.state?.question || ui.sta
 const travelling = () => ui.bundle && h('div.card.cut.p', { key: 'bundle' }, part(`On its way to ${ui.pc.name}`, 'accent'), ui.bundle.text && h('div', {}, ui.bundle.text), h('div.col', { css: { gap: '8px' } }, ui.bundle.all.map(p => parcel(p))), note(`${ui.pc.name} begins when all of it is there. Keep Raptra open until then.`), h('div', {}, say('Take it back', takeBack, '.soft')))
 /** What the PC sent to this phone. */
 const arrivals = () => ui.came.map(c => { const kind = kindOf(c.name, c.blob.type); c.url ??= kind === 'photo' ? URL.createObjectURL(c.blob) : null
-  return h('div.card.cut.g', { key: c.id }, part(`From ${ui.pc.name}`, 'good'), c.url && h('img.sent', { src: c.url, alt: c.name }), h('div.row', {}, !c.url && sign(SIGN[kind], 28), h('div.grow', {}, h('div.one', {}, c.name), note(size(c.blob.size)))), h('div.pair', {}, act('Put away', () => putAway(c)), act(navigator.canShare ? 'Save or share' : 'Save', () => save(c), '.main'))) })
+  // A short text, such as a link that was copied on the PC, is there to be read and used at once.
+  if (c.words === undefined) { c.words = null; if (/\.txt$/i.test(c.name) && c.blob.size <= 20_000) c.blob.text().then(t => { c.words = t.trim() || null; changed() }) }
+  return h('div.card.cut.g', { key: c.id }, part(`From ${ui.pc.name}`, 'good'), c.url && h('img.sent', { src: c.url, alt: c.name }), h('div.row', {}, !c.url && sign(SIGN[kind], 28), h('div.grow', {}, h('div.one', {}, c.name), note(size(c.blob.size)))), c.words && h('div.text.came', {}, /^https:\/\/\S+$/i.test(c.words) ? h('a', { href: c.words, target: '_blank', rel: 'noopener noreferrer' }, c.words) : c.words), h('div.pair', {}, act('Put away', () => putAway(c)), c.words ? act(c.taken ? 'Copied' : 'Copy', () => take(c), '.main') : act(navigator.canShare ? 'Save or share' : 'Save', () => save(c), '.main'))) })
 function sent() { const e = document.activeElement; if (e?.tagName === 'TEXTAREA') { e.value = ''; e.style.height = '56px'; e.blur() } ui.text = ''; ui.check = false }
 
 function question(q, tight) {
@@ -472,7 +475,7 @@ function ideas(left) {
   return h('div.col', { key: 'ideas', css: { gap: '14px' } }, title('Give it a target', 26), note('Say it in your language, and the answer comes in the same one. For example: “Open Chrome and search for trains to Madurai”.'),
     left && h('button.card.cut.p', { type: 'button', onclick: () => ask('continue the task') }, part('Still open'), left, note('Tap to go on with it')),
     recent.length ? [part('Strike again'), h('div.col', { css: { gap: '8px' } }, recent.map(t => h('button.idea.cut', { type: 'button', onclick: () => ask(t) }, h('span.grow', {}, t), sign('refresh', 18))))]
-      : h('div.chips', {}, ['What is on the screen?', 'Pause the music', 'Volume 40', 'Battery'].map(t => h('button.chip.cut', { type: 'button', onclick: () => ask(t) }, t))))
+      : h('div.chips', {}, ['What is on the screen?', 'Pause the music', 'Volume 40', 'Battery', ...ui.state?.files > 0 ? ['Send me a screenshot'] : []].map(t => h('button.chip.cut', { type: 'button', onclick: () => ask(t) }, t))))
 }
 function seal(on) {
   const now = locksOf(ui.state), any = now?.display || now?.input, both = now?.display && now?.input

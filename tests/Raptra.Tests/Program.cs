@@ -33,6 +33,7 @@ if (args is ["host", ..]) return Raptra.Tests.Phones.Host(args.ElementAtOrDefaul
 if (args is ["livespeed"]) return Raptra.Tests.Live.Speed();
 #if !MAC
 if (args is ["clip"]) return Raptra.Tests.Files.Clip();
+if (args is ["selected"]) return Raptra.Tests.Files.Selected();
 #endif
 if (args is ["slowline"]) return Raptra.Tests.SlowLine.Measure();
 

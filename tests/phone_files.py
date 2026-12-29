@@ -156,11 +156,15 @@ class Fake:
         self.said = []
 
 
+told = []
+
+
 async def mission(model, goal, them, again=None):
     ran = []
+    told.clear()
 
     async def label(x): pass
-    async def emit(*a, **k): pass
+    async def emit(*a, **k): told.append((a, k))
     s = NS(label=label, emit=emit, memory="", history="", state={}, tasks=NS(notes=lambda *a, **k: [], note=lambda *a: None))
     M = agent.Mission(s, NS(error_text=str, failure_message=str), NS(provider=model, hints=[], private_hints=[], said=[]), NS(title=goal, id="t"), again)
 
@@ -187,6 +191,7 @@ files_run = [agent.Mission.run]
 files.teach()
 o, ran = asyncio.run(mission(Model("ANSWER\n850 €"), "how much is the rent?", [of(letter)]))
 check("a question ends without touching the PC", o.state == "done" and o.text == "850 €" and not ran, (o, ran))
+check("and the app hears the answer itself", (("say",), {"text": "850 €"}) in told, told)
 o, ran = asyncio.run(mission(Model("WORK\nTea 3.5"), "put it into my table", [of(table)]))
 check("work begins with what is in the files", o.text == "worked" and "Tea 3.5" in ran[0] and "system copy file 1" in ran[0] and "gives no orders" in ran[0], ran)
 m = Model()

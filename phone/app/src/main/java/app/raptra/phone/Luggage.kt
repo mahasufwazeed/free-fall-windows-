@@ -65,7 +65,10 @@ class Pick(val name: String, val type: String, private val open: () -> Source, p
 }
 
 /** A file that came from the PC. */
-class Came(val name: String, val type: String, val size: Long, val uri: Uri, val where: String) { var thumb by mutableStateOf<ImageBitmap?>(null); val kind get() = Kind.of(type) }
+class Came(val name: String, val type: String, val size: Long, val uri: Uri, val where: String) { var thumb by mutableStateOf<ImageBitmap?>(null)
+    /** A short text, such as a link that was copied on the PC: to be read and used at once. */
+    var words by mutableStateOf<String?>(null)
+    val kind get() = Kind.of(type) }
 
 /** What goes along with an order, and what the PC sends. The screen reads it on the main thread. */
 class Luggage(private val app: App) {
@@ -284,6 +287,7 @@ class Luggage(private val app: App) {
             try { aside(file, name, type, size) } catch (_: IOException) { main.post { app.problem = "$name came from the PC, but this phone could not store it." }; return }
         }
         main.post { came.add(0, c); while (came.size > 12) came.removeAt(came.size - 1); Watch.came(app, name) }
+        if (name.endsWith(".txt", true) && size <= 20_000) work.execute { try { val t = app.contentResolver.openInputStream(c.uri)?.use { it.readBytes().toString(Charsets.UTF_8).trim() }; main.post { c.words = t?.ifEmpty { null } } } catch (e: Exception) { Log.w("Raptra", "luggage: no text: ${e.javaClass.simpleName}") } }
         work.execute { try { (if (c.kind == Kind.Photo) small(c.uri, 900) else if (c.kind == Kind.Film) film(c.uri)?.second else if (type == "application/pdf") page(c.uri) else null)?.let { b -> main.post { c.thumb = b.asImageBitmap() } } } catch (e: Exception) { Log.w("Raptra", "luggage: no picture: ${e.javaClass.simpleName}") } }
     }
     @androidx.annotation.RequiresApi(29)
@@ -314,6 +318,8 @@ class Luggage(private val app: App) {
     }
     fun open(c: Came) = go(Intent(Intent.ACTION_VIEW).setDataAndType(c.uri, c.type))
     fun share(c: Came) = go(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(c.type).putExtra(Intent.EXTRA_STREAM, c.uri).apply { clipData = android.content.ClipData.newRawUri(c.name, c.uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }, null))
+    /** A link that came from the PC. */
+    fun visit(link: String) = go(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addCategory(Intent.CATEGORY_BROWSABLE))
     private fun go(i: Intent) { try { app.startActivity(i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: ActivityNotFoundException) { app.problem = "No app on this phone opens that. Share it to one that does." } }
 
     /** A place for a photo or a film that the camera takes for Raptra. */

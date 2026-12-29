@@ -133,7 +133,7 @@ public sealed partial class AppState
         if (_views.TryGetValue(d.Id, out var view)) view.Awake();
         if (_locked && !OnlyThePc(text)) { _phoneNote = "The PC is locked. Unlock it first: nobody can click on a locked screen, not even Raptra."; _tongue = lang ?? Tongue.Of(text, _tongue); return true; }
         if (Mode == Mode.Guide) { _phoneNote = "Raptra is a Coach on the PC: it only shows, and never clicks. Switch to Strike or Shadow there."; }
-        _phoneSpeaks = true;
+        (_phoneSpeaks, _orderFrom) = (true, d);
         _phoneTongue = lang;
         try { Submit(text, spoken); }
         finally { _phoneSpeaks = false; _phoneTongue = null; }

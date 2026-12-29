@@ -45,7 +45,8 @@ public partial class App : Application
         if (!first)
         {
             Win32.AllowSetForegroundWindow(uint.MaxValue);
-            Win32.PostMessageW(0xFFFF, Tray.ShowMessage, 0, 0);
+            // "Send to > My phone": the Raptra that runs takes the files.
+            Win32.PostMessageW(0xFFFF, Tray.ShowMessage, AppState.ForPhone(e.Args) ? 1 : 0, 0);
             Shutdown();
             return;
         }
@@ -74,6 +75,7 @@ public partial class App : Application
         Log.Write($"started {Log.AppVersion}");
         System.Threading.Tasks.Task.Run(Updates.Tidy);
         if (!_app.S.Onboarded) Onboard();
+        else if (AppState.ForPhone(e.Args)) _app.CarryListed();
         else if (!e.Args.Contains("--tray")) _deck.Reveal();
     }
 

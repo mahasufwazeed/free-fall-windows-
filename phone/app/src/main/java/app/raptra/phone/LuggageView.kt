@@ -2,6 +2,8 @@ package app.raptra.phone
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,6 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -143,6 +147,8 @@ internal fun TravellingSmall(app: App) {
 }
 
 /** What the PC sent to this phone. */
+private val LINK = Regex("https://\\S+", RegexOption.IGNORE_CASE)
+
 @Composable
 internal fun Arrivals(app: App) {
     val c = LocalPaint.current
@@ -156,7 +162,11 @@ internal fun Arrivals(app: App) {
             Column(Modifier.weight(1f)) { Text(f.name, maxLines = 2, overflow = TextOverflow.MiddleEllipsis); Note("${Parcel.size(f.size)} · ${f.where}") }
         }
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { Act("Open", { l.open(f) }, Modifier.weight(1f), main = true); Act("Share", { l.share(f) }, Modifier.weight(1f)) }
+        val words = f.words
+        if (words != null) { SelectionContainer { Text(words, Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) }; Spacer(Modifier.height(12.dp)) }
+        val context = LocalContext.current
+        var taken by remember(f) { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { if (words != null) Act(if (taken) "Copied" else "Copy", { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Raptra", words)); taken = true }, Modifier.weight(1f), main = true) else Act("Open", { l.open(f) }, Modifier.weight(1f), main = true); if (words != null && LINK.matches(words)) Act("Open", { l.visit(words) }, Modifier.weight(1f)) else Act("Share", { l.share(f) }, Modifier.weight(1f)) }
         Say("Put it away here", { l.came -= f }, Modifier.offset(x = (-10).dp), c.ink2)
     }
 }

@@ -344,6 +344,7 @@ def teach():
             except RuntimeError as exc:
                 raise agent.Over("failed", str(exc), "error") from None
             if form == "answer":
+                await self.s.emit("say", text=text)  # what the user reads and hears; the end alone is only the end
                 raise agent.Over("done", text)
             self.brief = text
         await begin(self)

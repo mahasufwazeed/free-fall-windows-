@@ -3,7 +3,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { address, enter, errors, hash, hears, host, linked, run, sees, send, shot, skip, tap, tell, text, type, until, wait } from './browser.mjs'
 
@@ -140,6 +141,22 @@ test('a file from the PC', { skip }, async () => {
   await sees(/FROM TEST-PC[\s\S]*deck\.png/i)
   await tap('Put away')
   await until('put away', async () => !/deck\.png/.test(await text()))
+})
+
+test('a link that was copied on the PC: read at once, and taken with one tap', { skip }, async () => {
+  const at = join(tmpdir(), `raptra-link-${process.pid}`), file = join(at, 'Copied text 2026-12-29.txt'), link = 'https://example.org/a?b=1&c=வணக்கம்'
+  mkdirSync(at, { recursive: true })
+  writeFileSync(file, link + '\n')
+  try {
+    await tell(`send ${file}`)
+    await sees(/https:\/\/example\.org\/a\?b=1&c=வணக்கம்/, 20_000)
+    await run(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async t => { window.taken = t } } }) })
+    await tap('Copy')
+    await until('taken', async () => await run(() => window.taken) === link)
+    await sees(/Copied/)
+    await shot('link-from-pc')
+    await tap('Put away')
+  } finally { rmSync(at, { recursive: true, force: true }) }
 })
 
 test('nothing went wrong on the way', { skip }, () => assert.deepEqual(errors, []))

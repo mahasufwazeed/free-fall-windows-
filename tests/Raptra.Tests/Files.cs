@@ -107,9 +107,43 @@ static class Files
         string? got = null;
         var t = new Thread(() => { var d = System.Windows.Clipboard.GetDataObject(); got = d?.GetData(System.Windows.DataFormats.FileDrop) is string[] f ? string.Join("|", f) : "nothing"; });
         t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join(5000);
+        var wrong = got == file ? new List<string>() : ["copied for others: " + got];
+        // The other way: what is on it goes to the phone.
+        var folder = Path.Combine(Path.GetTempPath(), "raptra-clip");
+        if (FileDesk.Copied(folder) is not [var same] || same != file) wrong.Add("a file");
+        void Put(Action what) { var p = new Thread(() => what()); p.SetApartmentState(ApartmentState.STA); p.Start(); p.Join(5000); }
+        Put(() => System.Windows.Clipboard.SetText("வணக்கம் https://example.com"));
+        if (FileDesk.Copied(folder) is not [var text] || File.ReadAllText(text) != "வணக்கம் https://example.com") wrong.Add("a text");
+        Put(() => System.Windows.Clipboard.SetImage(System.Windows.Media.Imaging.BitmapSource.Create(3, 2, 96, 96, System.Windows.Media.PixelFormats.Bgr32, null, Enumerable.Range(0, 24).Select(i => (byte)(i * 10)).ToArray(), 12)));
+        if (FileDesk.Copied(folder) is not [var png] || System.Windows.Media.Imaging.BitmapFrame.Create(new MemoryStream(File.ReadAllBytes(png))) is not { PixelWidth: 3, PixelHeight: 2 }) wrong.Add("a picture");
+        Put(System.Windows.Clipboard.Clear);
+        if (FileDesk.Copied(folder).Count != 0) wrong.Add("nothing");
         File.Delete(file);
-        Console.WriteLine($"clipboard: {(got == file ? "1 passed, 0 failed" : "FAIL " + got)}");
-        return got == file ? 0 : 1;
+        Directory.Delete(folder, true);
+        Console.WriteLine($"clipboard: {5 - wrong.Count} passed, {wrong.Count} failed {string.Join(", ", wrong)}");
+        return wrong.Count;
+    }
+
+    /// What is selected in a window of the Explorer. Opens one for a moment, so nobody may be at the PC.
+    public static int Selected()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "raptra-selected " + Guid.NewGuid().ToString("N")[..6]);
+        Directory.CreateDirectory(folder);
+        foreach (var n in (string[])["one.txt", "two வணக்கம்.txt", "three.txt"]) File.WriteAllText(Path.Combine(folder, n), n);
+        nint window = 0;
+        try
+        {
+            System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{Path.Combine(folder, "two வணக்கம்.txt")}\"")?.Dispose();
+            bool Mine(nint h) => Win32.ClassName(h) == "CabinetWClass" && Win32.Title(h).StartsWith(Path.GetFileName(folder), StringComparison.OrdinalIgnoreCase);
+            CodePhone.Until(() => (window = Win32.GetForegroundWindow()) != 0 && Mine(window), 12);
+            if (!Mine(window)) { Console.WriteLine("selected: no window came to the front, not tested"); window = 0; return 2; }
+            List<string> got = [];
+            CodePhone.Until(() => (got = FileDesk.Selected(window)).Count > 0, 5);
+            var ok = got is [var one] && Path.GetFileName(one) == "two வணக்கம்.txt";
+            Console.WriteLine($"selected: {(ok ? "1 passed, 0 failed" : "FAIL " + string.Join("|", got))}");
+            return ok ? 0 : 1;
+        }
+        finally { if (window != 0) Win32.PostMessageW(window, 0x0010, 0, 0); Thread.Sleep(600); try { Directory.Delete(folder, true); } catch (IOException) { } }
     }
 #endif
 
@@ -203,11 +237,51 @@ static class Files
         a.Said(phone, Read(new() { ["t"] = "file", ["f"] = "00112233445566ab", ["of"] = "00112233445566aa", ["name"] = "look.jpg", ["size"] = 3 }));
         a.Got(phone, FilePiece.Pack("00112233445566ab", 0, [1, 2, 3]));
         var look = a.Find(phone, "00112233445566aa")?.Look;
+        // Sent while the phone is away: it waits, without hurry, and goes when the phone is back.
+        (cut, loses) = (true, 0); back.Clear(); went.Clear();
+        var before = pieces;
+        check("a file for a phone that is away is taken", a.Send(phone, photo) is null && !CodePhone.Until(() => back.Count > 0 || went.Count > 0, 1.6) && pieces == before, $"{back.Count}, {pieces - before} pieces");
+        cut = false;
+        check("and arrives when the phone is back", CodePhone.Until(() => back.Count == 1 && went.Count == 1, 8) && went.First().Why is null && Equal(back.First().Path, photo), $"{back.Count}, {went.FirstOrDefault().Why}");
+        check("without a phone it says so, and nothing breaks", a.Send(null, photo) == "No phone is connected yet" && a.Moving is null, a.Moving);
         check("a look belongs to its file and not into the folder", look is not null && File.ReadAllBytes(look).Length == 3 && !File.Exists(Path.Combine(under, "pc", "look.jpg")), look);
+    }
+
+    /// “Send this to my phone”: what is understood, and which file is found.
+    static void Carrying(Action<string, bool, object?> check)
+    {
+        string Read(string text, bool phone = false) => Quick.Parse(text, Around.Nothing with { Phone = phone }) is { } q ? string.Join(" + ", q.Select(x => x.What == Do.ToPhone ? x.Text : x.What.ToString())) : "model";
+        void Is(string text, string want, bool phone = false) => check($"“{text}”{(phone ? ", on the phone" : "")}", Read(text, phone) == want, $"{Read(text, phone)}, wanted {want}");
+        Is("send this to my phone", "picked"); Is("Send this file to my phone, please.", "picked"); Is("copy these photos to my iPhone", "picked"); Is("send the selected files to my mobile", "picked"); Is("please send it to my phone now", "picked");
+        Is("send a screenshot to my phone", "screen"); Is("Share the screen with my phone", "screen"); Is("send a picture of the screen to my phone", "screen"); Is("send my phone a screenshot", "screen");
+        Is("send the clipboard to my phone", "copied"); Is("send what I copied to my phone", "copied"); Is("send the latest download to my phone", "find newest download"); Is("send Budget 2026.xlsx to my phone", "find budget 2026.xlsx");
+        Is("send the rental contract to my phone", "find rental contract"); Is("send the newest photo to my phone", "find newest photo"); Is(@"send C:\Users\Me\My File.pdf to my phone", @"path C:\Users\Me\My File.pdf"); Is("send /Users/me/Plan B.pdf to my phone", "path /Users/me/Plan B.pdf");
+        Is("send me the budget pdf", "find budget pdf", true); Is("send me a screenshot", "screen", true); Is("send me the newest photo", "find newest photo", true); Is("give me the clipboard", "copied", true); Is("send the invoice file to me", "find invoice file", true);
+        Is("send me the budget pdf", "model"); Is("give me the weather", "model", true); Is("show me the screen", "model", true); Is("send me an email with the budget", "model", true); Is("get me a taxi", "model", true);
+        Is("send a message to my phone", "model"); Is("send the contract and the invoice to my phone", "model"); Is("send the photo to Anna", "model"); Is("send the page about trains to my phone", "model"); Is("call my phone", "model"); Is("take a screenshot and send it to my phone", "Screenshot + picked");
+        Is("இதை என் போனுக்கு அனுப்பு", "picked"); Is("இந்த ஃபைலை என் போனுக்கு அனுப்புங்க", "picked"); Is("ஸ்கிரீன்ஷாட் எடுத்து என் போனுக்கு அனுப்பு", "screen"); Is("என் போனுக்கு screenshot அனுப்பு", "screen"); Is("budget.xlsx என் போனுக்கு அனுப்பு", "find budget.xlsx");
+        Is("idha en phone ku anuppu", "picked"); Is("கடைசி போட்டோவை என் போனுக்கு அனுப்பு", "find newest photo"); Is("எனக்கு screenshot அனுப்பு", "screen", true); Is("அம்மாவுக்கு போட்டோ அனுப்பு", "model"); Is("வாடகை ஒப்பந்தத்தை என் போனுக்கு அனுப்பு", "model");
+        check("the model's line keeps the letters of a path", Quick.FromLine(@"system send C:\Data\Plan B.PDF to my phone") is { What: Do.ToPhone, Text: @"path C:\Data\Plan B.PDF" }, Quick.FromLine(@"system send C:\Data\Plan B.PDF to my phone"));
+        check("and says the same words as the user", Quick.FromLine("system send the selected file to my phone") is { Text: "picked" } && Quick.FromLine("system send a screenshot to my phone") is { Text: "screen" }, null);
+
+        var home = Path.Combine(Paths.Data, "carried");
+        if (Directory.Exists(home)) Directory.Delete(home, true);
+        var hours = 100;
+        void Put(string name) { var f = Path.Combine(home, name); Directory.CreateDirectory(Path.GetDirectoryName(f)!); File.WriteAllText(f, name); File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddHours(-hours--)); }
+        foreach (var f in (string[])["docs/Rental Contract.pdf", "docs/old/rental contract 2019 draft.docx", "docs/Budget 2026.xlsx", "docs/Budget 2025.xlsx", "docs/invoice-march.pdf", "docs/invoice-april.pdf", "docs/~$Budget 2026.xlsx", "docs/Location services.txt", "docs/மின் கட்டணம்.pdf",
+            "docs/node_modules/budget 2026.xlsx", "pics/IMG_1.jpg", "pics/IMG_2.HEIC", "pics/film.mp4", "down/setup.exe", "down/tickets.pdf", "down/half.pdf.crdownload", "docs/Project presentation.pdf", "docs/link to budget 2027.lnk"]) Put(f);
+        string Found(string what) => string.Join(", ", Carried.Find(what, [Path.Combine(home, "docs"), Path.Combine(home, "pics"), Path.Combine(home, "down"), Path.Combine(home, "docs", "old"), Path.Combine(home, "away")], Path.Combine(home, "down")).Select(Path.GetFileName));
+        void Finds(string what, string want) => check($"looking for “{what}”", Found(what) == want, $"{Found(what)}, wanted {want}");
+        Finds("rental contract", "Rental Contract.pdf"); Finds("budget 2026.xlsx", "Budget 2026.xlsx"); Finds("budget 2026", "Budget 2026.xlsx"); Finds("budget excel", "Budget 2025.xlsx, Budget 2026.xlsx"); Finds("newest budget excel", "Budget 2025.xlsx");
+        Finds("invoice pdf", "invoice-april.pdf, invoice-march.pdf"); Finds("april invoice", "invoice-april.pdf"); Finds("newest photo", "IMG_2.HEIC"); Finds("newest download", "tickets.pdf"); Finds("newest video", "film.mp4"); Finds("project presentation", "Project presentation.pdf");
+        Finds("location", ""); Finds("budget 2031.xlsx", ""); Finds("photo", ""); Finds("மின் கட்டணம்", "மின் கட்டணம்.pdf"); Finds("budget 2027 file", ""); Finds("rent contract", "rental contract 2019 draft.docx, Rental Contract.pdf");
+        Directory.Delete(home, true);
+        check("the places where files are looked for are the user's own", Carried.Places().Any() && Carried.Places().All(p => !Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).Equals(p.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)), string.Join(", ", Carried.Places().Select(Path.GetFileName)));
     }
 
     public static void Run(Action<string, bool, object?> check)
     {
+        Carrying(check);
         const int MB = 1_000_000;
         var good = Over(10 * MB, 0, 300, 1_500_000, 1);
         check("a file over a good line arrives whole, and nothing goes twice", good.Same && good.Sent == FilePiece.Count(10 * MB) && good.Seconds < 20, good);

@@ -12,13 +12,13 @@ public static class Tamil
 
     /// Written with Tamil letters, or with the Latin spelling of a Tamil verb.
     public static bool Is(string s) => s.Any(c => c is >= '\u0B80' and <= '\u0BFF') || s.ToLowerInvariant().Split(' ', ',', '.').Any(w => Verbs.Contains(w));
-    static readonly HashSet<string> Verbs = [.. "pannu panu pannunga panunga pannidu moodu mudu thira thirakkavum vai vei vechidu podu thedu niruthu nirutthu azhuthu amukku seiyyu seyyu venam vendam vendaam ippove ippave ippovey aama aamaa aamam aduthu adutha keezha keela thodaru".Split(' ')];
+    static readonly HashSet<string> Verbs = [.. "pannu panu pannunga panunga pannidu moodu mudu thira thirakkavum vai vei vechidu podu thedu niruthu nirutthu azhuthu amukku anuppu anupu anuppunga seiyyu seyyu venam vendam vendaam ippove ippave ippovey aama aamaa aamam aduthu adutha keezha keela thodaru".Split(' ')];
 
     static readonly Dictionary<string, string> Latin = new()
     {
         ["pannu"] = "பண்ணு", ["panu"] = "பண்ணு", ["pannunga"] = "பண்ணு", ["panunga"] = "பண்ணு", ["pannidu"] = "பண்ணு", ["moodu"] = "மூடு", ["mudu"] = "மூடு", ["thira"] = "திற", ["vai"] = "வை", ["vei"] = "வை", ["vechidu"] = "வை", ["podu"] = "போடு",
         ["thedu"] = "தேடு", ["niruthu"] = "நிறுத்து", ["nirutthu"] = "நிறுத்து", ["azhuthu"] = "அழுத்து", ["amukku"] = "அழுத்து", ["seiyyu"] = "பண்ணு", ["seyyu"] = "பண்ணு", ["venam"] = "வேண்டாம்", ["vendam"] = "வேண்டாம்", ["vendaam"] = "வேண்டாம்",
-        ["ippove"] = "இப்பவே", ["ippave"] = "இப்பவே", ["ippovey"] = "இப்பவே", ["aama"] = "ஆமா", ["aamaa"] = "ஆமா", ["aamam"] = "ஆமா", ["aduthu"] = "அடுத்த", ["adutha"] = "அடுத்த", ["keezha"] = "கீழே", ["keela"] = "கீழே", ["mela"] = "மேலே", ["po"] = "போ",
+        ["anuppu"] = "அனுப்பு", ["anupu"] = "அனுப்பு", ["anuppunga"] = "அனுப்பு", ["idha"] = "இதை", ["itha"] = "இதை", ["ithai"] = "இதை", ["idhai"] = "இதை", ["ippove"] = "இப்பவே", ["ippave"] = "இப்பவே", ["ippovey"] = "இப்பவே", ["aama"] = "ஆமா", ["aamaa"] = "ஆமா", ["aamam"] = "ஆமா", ["aduthu"] = "அடுத்த", ["adutha"] = "அடுத்த", ["keezha"] = "கீழே", ["keela"] = "கீழே", ["mela"] = "மேலே", ["po"] = "போ",
         ["thodaru"] = "தொடர்", ["paattu"] = "பாட்டு", ["pattu"] = "பாட்டு", ["pudhu"] = "புது", ["puthu"] = "புது", ["kurai"] = "குறை", ["yethu"] = "ஏத்து", ["ethu"] = "ஏத்து", ["yaethu"] = "ஏத்து", ["kaattu"] = "காட்டு", ["kattu"] = "காட்டு", ["kammi"] = "கம்மி", ["jaasthi"] = "ஜாஸ்தி", ["jasthi"] = "ஜாஸ்தி", ["adhigam"] = "அதிகம்", ["eduthu"] = "எடு", ["edu"] = "எடு",
     };
 
@@ -88,6 +88,25 @@ public static class Tamil
         On = Rx($"(?<e>youtube|google maps|google|amazon|நெட்|இன்டர்நெட்|ஆன்லைன்)(?:ல| @) (?<q>.+?) (?:{Look})"),
         Opens = Rx($"(?<n>.+?) (?:{Open})"), Closes = Rx($"(?<n>.+?) (?:{Shut})"), Clicks = Rx($"(?<n>.+?)(?: button| பட்டனை| பட்டன்)? (?:{Hit})"), Types = Rx(@"(?<t>.+?)(?:\s?-?(?:ன்னு|னு|என்று|என))? type பண்ணு");
 
+    // “இந்த ஃபைலை என் போனுக்கு அனுப்பு”
+    const string Goes = "(?:அனுப்பு|அனுப்புங்க|அனுப்பவும்|அனுப்பிடு|அனுப்பி விடு|அனுப்பி வை|அனுப்பி வைங்க|send பண்ணு|share பண்ணு|ஷேர் பண்ணு)";
+    static readonly Regex Sends = Rx($"(?:(?<x>.+?) )?(?:என் |என்னோட |என்னுடைய |my |en |ennoda )?(?:போனுக்கு|ஃபோனுக்கு|போன்ல|ஃபோன்ல|போனில்|மொபைலுக்கு|மொபைல்ல|மொபைலில்|(?:phone|mobile)(?:-?க்கு|-?k?ku| k?ku| @| to)?)(?: (?<y>.+?))? {Goes}"),
+        SendsMe = Rx($"(?:எனக்கு |enaku |enakku )(?<x>.+?) {Goes}|(?<x>.+?) (?:எனக்கு|enaku|enakku) {Goes}"),
+        SentThis = Rx("|(?:இதை?|இத|அதை?|அத|இதெல்லாம்|(?:இந்த |அந்த )?(?:file|photo|video|pdf|document|படம்|படத்தை?|ஃபைல்|பைல்|ஃபைலை?|பைலை?|போட்டோ|போட்டோவை?|ஃபோட்டோ|ஃபோட்டோவை?|வீடியோ|வீடியோவை?|டாக்குமெண்ட்|டாக்குமெண்ட்டை?|டாக்குமெண்டை?))"),
+        SentScreen = Rx("(?:ஒரு )?screenshot(?: எடுத்து| எடுத்து வச்சு)?|screen|திரையை?|ஸ்கிரீனை?"), SentCopy = Rx("(?:நான் )?copy (?:பண்ணதை?|பண்ணினதை|பண்ணத|செய்ததை)|clipboard"),
+        SentNew = Rx("(?:கடைசி|கடைசியா|புது|புதிய|லேட்டஸ்ட்|latest|last)(?: எடுத்த| வந்த| பண்ண)? (?<k>download|photo|video|pdf|file|போட்டோ|போட்டோவை?|ஃபோட்டோவை?|படத்தை?|வீடியோவை?|டவுன்லோடை?|ஃபைலை?|பைலை?)"),
+        SentName = Rx("(?<n>[a-z0-9][a-z0-9 ._-]*?)(?: (?:file|ஃபைலை?|பைலை?|ஃபைல்|பைல்|என்ற ஃபைலை?|னு இருக்க ஃபைலை?))?");
+    /// What goes to the phone, in English. Null: a name in Tamil letters, or a job. The model knows those.
+    static string? Sent(string what)
+    {
+        what = Regex.Replace(what.Trim(), "^(?:இந்த|அந்த|என்) ", "");
+        if (SentThis.IsMatch(what)) return "this";
+        if (SentScreen.IsMatch(what)) return "a screenshot";
+        if (SentCopy.IsMatch(what)) return "the clipboard";
+        if (SentNew.Match(what) is { Success: true } n) return "the newest " + (n.Groups["k"].Value is var k && k[0] < 128 ? k : k.StartsWith('ப') && k[1] == 'ை' || k.StartsWith('ஃ') && k[1] == 'ப' && k[2] == 'ை' ? "file" : k.StartsWith('வ') ? "video" : k.StartsWith('ட') ? "download" : "photo");
+        return SentName.Match(what) is { Success: true } m && m.Groups["n"].Value.Trim() is { Length: > 1 } name ? (m.Length > m.Groups["n"].Length ? $"the file {name}" : name) : null;
+    }
+
     static readonly Regex GoesOn = Rx("(?:மீதி|மீதியை|மீதிய|விட்ட இடத்துல இருந்து|விட்ட இடத்திலிருந்து|அந்த வேலையை|வேலையை|அதை)? ?(?:தொடர்|தொடரு|தொடரவும்|தொடருங்க|continue பண்ணு|கன்டின்யூ பண்ணு|முடி|முடிச்சிடு)");
     /// "Go on with it."
     public static bool Continues(string said) => GoesOn.IsMatch(Plain(said));
@@ -100,6 +119,8 @@ public static class Tamil
         if (AtOnce.Match(s) is { Success: true, Index: > 0 } go && s[..go.Index] is not ("சரி" or "ஆமா" or "ஆமாம்")) return English(s[..go.Index]) is { } first ? first + ", do it now" : null;
         foreach (var (rx, e) in Table) if (rx.IsMatch(s)) return e;
         if (Clocks(s) is { } clock) return clock;
+        if (Sends.Match(s) is { Success: true } se && Sent(se.Groups["x"].Value + " " + se.Groups["y"].Value) is { } sent) return $"send {sent} to my phone";
+        if (SendsMe.Match(s) is { Success: true } sm && Sent(sm.Groups["x"].Value) is { } mine) return $"send me {mine}";
         if (Level.Match(s) is { Success: true } l) return $"{(l.Groups["w"].Value == "brightness" ? "brightness" : "volume")} {l.Groups["n"].Value}";
         if (On.Match(s) is { Success: true } o && Words(o.Groups["q"].Value)) return $"search {(o.Groups["e"].Value is var e2 && e2[0] < 128 ? e2 : "google")} for {Asked(said, o.Groups["q"].Value)}";
         // The names of apps and buttons are English here. A name in Tamil letters is one the model has to look for.

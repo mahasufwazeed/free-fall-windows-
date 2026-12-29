@@ -187,11 +187,78 @@ public sealed partial class AppState
 
     // The other way
 
-    /// Files from this PC to every phone that is there. Null: they are on their way.
+    /// The phone the order comes from that begins now.
+    PhoneDevice? _orderFrom;
+    /// Pictures and texts that were made only to be sent.
+    static string Outbox => Path.Combine(Paths.Data, "to-phone");
+
+    /// "Send this to my phone". Null: nothing here is meant by that for sure, so the model looks for it.
+    async System.Threading.Tasks.Task<string?> CarryOut(string what, nint window, bool phone)
+    {
+        var to = phone ? _orderFrom : null;
+        return await System.Threading.Tasks.Task.Run(() => Carry(what, window, to));
+    }
+    string? Carry(string what, nint window, PhoneDevice? to, List<string>? these = null)
+    {
+        if (!S.PhoneOn || S.Phones.Count == 0) throw new LineException("open_failed: no phone is linked. Link one in Settings > Phone");
+        if (what == "screen" && to is not null && !S.PhoneSees) throw new LineException("open_failed: showing the screen is switched off on the PC, in Settings > Phone");
+        try { if (Directory.Exists(Outbox)) foreach (var f in new DirectoryInfo(Outbox).EnumerateFiles()) if (f.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-1)) f.Delete(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        List<string> files;
+        if (these is not null) files = these;
+        else if (what == "screen")
+        {
+            try { files = [Capturer.Save(Outbox)]; }
+            catch (Exception e) when (e is CaptureException or IOException or System.Runtime.InteropServices.COMException or System.ComponentModel.Win32Exception) { throw new LineException("open_failed: " + (_locked ? "the PC is locked, so there is no picture of the screen" : "Windows did not allow a picture right now")); }
+        }
+        else if (what == "copied") { files = FileDesk.Copied(Outbox); if (files.Count == 0) throw new LineException("open_failed: there is nothing on the clipboard that can be sent"); }
+        else if (what == "picked") { files = FileDesk.Selected(window); if (files.Count == 0) return null; }
+        else if (what.StartsWith("path ", StringComparison.Ordinal)) files = [what[5..].Trim()];
+        else
+        {
+            files = Carried.Find(what[(what.IndexOf(' ') + 1)..], Carried.Places(), FileNames.Downloads());
+            if (files.Count == 0) return null;
+            if (files.Count > 1) throw new LineException($"open_failed: there are {(files.Count > 5 ? "many" : files.Count)} files like that: {string.Join(", ", files.Take(5).Select(Path.GetFileName))}. Say the whole name, or say “the newest”");
+        }
+        if (files.Any(Directory.Exists)) throw new LineException("open_failed: a whole folder cannot go to the phone. Select the files in it");
+        if (files.Find(f => !File.Exists(f)) is { } gone) throw new LineException($"open_failed: {Path.GetFileName(gone)} is not there");
+        if (files.Count > MostFiles) throw new LineException($"open_failed: {MostFiles} files at once are the most");
+        if (ToPhone(files, to) is { } wrong) throw new LineException("open_failed: " + char.ToLowerInvariant(wrong[0]) + wrong[1..]);
+        Log.Write($"phone: {files.Count} files go to it");
+        var names = Handed.Names(files.Select(f => Path.GetFileName(f)));
+        return S.Phones.Any(d => _phones?.Connected(d) == true) ? $"{names} {(files.Count > 1 ? "go" : "goes")} to your phone now" : $"{names} will be on your phone as soon as you open Raptra there";
+    }
+
+    /// "Send to > My phone" in the Explorer starts Raptra a second time, with the files. It writes down which for the one that runs.
+    public static bool ForPhone(string[] args)
+    {
+        if (args is not ["--to-phone", .. var files]) return false;
+        Directory.CreateDirectory(Outbox);
+        File.WriteAllLines(Path.Combine(Outbox, $"{Guid.NewGuid():N}.list"), files);
+        return true;
+    }
+    public async void CarryListed()
+    {
+        try
+        {
+            var said = await System.Threading.Tasks.Task.Run(() =>
+            {
+                var files = new List<string>();
+                foreach (var l in Directory.GetFiles(Outbox, "*.list")) { files.AddRange(File.ReadAllLines(l)); File.Delete(l); }
+                return files.Count == 0 ? null : Carry("these", 0, null, files);
+            });
+            if (said is not null) Say(Status.Done, Fit(T(said)), 4);
+        }
+        catch (LineException e) { Say(Status.Error, Fit(T(Wrong(e))), 6); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"files: a list was not read: {e.GetType().Name}"); }
+    }
+
+    /// Files from this PC to every phone that is there. When none is, to the one that was here last: it gets them when it
+    /// comes back. Null: they are on their way.
     public string? ToPhone(IEnumerable<string> paths, PhoneDevice? to = null)
     {
         var there = to is not null ? [to] : S.Phones.Where(d => _phones?.Connected(d) == true).ToList();
-        if (there.Count == 0) return "Your phone is not here right now. Open Raptra on it and try again";
+        if (there.Count == 0 && S.Phones.MaxBy(d => d.Seen ?? d.Added) is { } last) there.Add(last);
+        if (there.Count == 0) return "No phone is linked. Link one in Settings > Phone";
         foreach (var p in paths) foreach (var d in there) if (Files.Send(d, p) is { } wrong) return wrong;
         return null;
     }

@@ -552,7 +552,7 @@ private fun Ideas(app: App, left: String, pick: (String) -> Unit) {
             }
         }
     } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (t in listOf("What is on the screen?", "Pause the music", "Volume 40", "Battery"))
+        for (t in listOf("What is on the screen?", "Pause the music", "Volume 40", "Battery") + (if ((app.state?.number("files") ?: 0.0) > 0) listOf("Send me a screenshot") else emptyList()))
             Box(Modifier.heightIn(min = 44.dp).clip(Medium).background(c.raised).border(1.dp, c.edge, Medium).clickable(role = Role.Button) { pick(t) }.padding(horizontal = 16.dp), Alignment.Center) { Text(t, fontFamily = Narrow, fontWeight = FontWeight.Medium, fontSize = 16.sp) }
     }
 }

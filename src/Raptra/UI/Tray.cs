@@ -107,7 +107,7 @@ public sealed class Tray : IDisposable
         }
         else if (m == 0x0312) { Hotkey((int)w); done = true; }
         else if ((uint)m == _taskbarCreated) Send(0); // Explorer restarted
-        else if ((uint)m == ShowMessage) _app.ShowDeck();
+        else if ((uint)m == ShowMessage) { if (w == 1) _app.CarryListed(); else _app.ShowDeck(); }
         else if (m == 0x001A) Application.Current.Dispatcher.BeginInvoke(() => { if (_app.S.Theme == "System") Skin.Apply("System"); else Send(1); });
         return 0;
     }

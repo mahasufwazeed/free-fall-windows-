@@ -115,6 +115,9 @@ sealed class CodePhone : IDisposable
     /// The Live model's voice.
     public readonly List<(SoundPiece Piece, long At)> Voice = [];
     readonly InOrder _voice = new();
+    /// Files, for the end of the line that knows them.
+    public Action<JsonElement>? Filed;
+    public Action<byte[]>? Piece;
     public string Out => "freefall/" + PhoneCrypto.Topic(_secret, "pc");
 
     public CodePhone(string relay, byte[] secret, string name)
@@ -130,6 +133,8 @@ sealed class CodePhone : IDisposable
             if (plain[0] == 2) { lock (Got) Film.Add((plain, Environment.TickCount64)); Say(new() { ["t"] = "seen", ["n"] = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(plain.AsSpan(1)) }); return; }
             if (SoundPiece.Read(plain) is { } s) { // twice, or not in order
                 lock (Got) foreach (var x in _voice.Take(s, Environment.TickCount64)) Voice.Add((x, Environment.TickCount64)); return; }
+            if (plain[0] == 4) { Piece?.Invoke(plain); return; }
+            if (plain[0] == 0 && Filed is { } f && JsonDocument.Parse(plain.AsMemory(1)).RootElement.Clone() is var j && j.Text("t").StartsWith("file")) { f(j); return; }
             lock (Got) if (plain[0] == 1) Pictures.Add(plain[1..]); else Got.Add(JsonDocument.Parse(plain.AsMemory(1)).RootElement.Clone());
         };
     }
@@ -146,6 +151,7 @@ sealed class CodePhone : IDisposable
     /// After the PC was started again: the same hello, as the app says it when nobody answers.
     public void Again() { Session = null; _relay.Send(Out, _hello); Until(() => Session is not null, 2); if (Session is not null) Ping(); }
     public void Sound(SoundPiece p) { for (var i = 0; i < 2; i++) _relay.Send(Out, Session!.Pack(p.ToBytes())); }
+    public void Parcel(byte[] piece) => _relay.Send(Out, Session!.Pack(piece));
     public void Ping() => Say(new() { ["t"] = "ping" });
     public byte[] Say(JsonObject o) { var p = Session!.Pack([0, .. Encoding.UTF8.GetBytes(o.ToJsonString())]); _relay.Send(Out, p); return p; }
     public string Do(string text, bool spoken = true) { var id = Guid.NewGuid().ToString("N"); Say(new() { ["t"] = "do", ["id"] = id, ["text"] = text, ["spoken"] = spoken }); return id; }
@@ -389,7 +395,7 @@ static class Phones
                         case "it": call.It = rest; Words(); break;
                         case "hush": voice?.Hush(); break;
                         case "step": Talk(true, null, rest); break;
-                        case "send": Log($"sends {files.Send(last!, rest) ?? "it"}"); break;
+                        case "send": Log($"sends {files.Send(last, rest) ?? "it"}"); break;
                         case "end": HangUp(rest); break;
                         case "ask": askedAt = Environment.TickCount64; Set(s => { s["line"] = "Waiting for you"; s["question"] = new JsonObject { ["id"] = "q" + Guid.NewGuid().ToString("N")[..6], ["ask"] = "Press “Delete account”?", ["why"] = "This cannot be undone.", ["hands"] = false, ["left"] = 60, ["again"] = 0 }; }); break;
                     }
@@ -492,7 +498,7 @@ static class Phones
         {
             Thread.Sleep(500);
             host.Look();
-            if (host.Pairing == PhoneHost.Pair.Asking) { Thread.Sleep(4000); Log($"allowed {host.Allow(true)?.Name}"); }
+            if (host.Pairing == PhoneHost.Pair.Asking) { Thread.Sleep(4000); last = host.Allow(true); Log($"allowed {last?.Name}"); }
         }
     }
 

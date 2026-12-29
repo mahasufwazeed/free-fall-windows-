@@ -16,7 +16,7 @@ public sealed class PhoneFiles : IDisposable
     /// The usual relays are free for everybody, so a file has to end there. Over a relay of the user's own it may be large.
     public const long Free = 300_000_000, Own = 4_000_000_000;
     const long LookMost = 3_000_000, Spare = 500_000_000;
-    const int Together = 60, Forgotten = 15 * 60_000, Unclaimed = 2 * 60;
+    const int Together = 60, Forgotten = 15 * 60_000, Patient = 24 * 3600_000, Unclaimed = 2 * 60;
 
     sealed class In(Receiving into, string of) { public readonly Receiving Into = into; public readonly string Of = of; public bool News; public long Told; }
     sealed class Out(PhoneDevice to, string id, FileStream from, string name)
@@ -59,8 +59,11 @@ public sealed class PhoneFiles : IDisposable
         _under = Path.Combine(Paths.Data, "incoming");
         // Left by a Raptra that ended in the middle.
         try { if (Directory.Exists(_under)) foreach (var f in Directory.EnumerateFiles(_under).Where(f => f.EndsWith(".part") || f.EndsWith(".look"))) File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        _tick = new(_ => Tick(), null, Timeout.Infinite, Timeout.Infinite);
+        // What goes wrong on a clock ends the whole app. A file is never worth that.
+        _tick = new(_ => { try { Tick(); } catch (Exception e) when (e is not OutOfMemoryException) { if (e.GetType().Name is var s && s != _failed) Log.Write($"phone files: {_failed = s}: {e.StackTrace?.Split('\n').FirstOrDefault()?.Trim()}"); } }, null, Timeout.Infinite, Timeout.Infinite);
     }
+
+    string? _failed;
 
     /// What is on its way: the names, and how much of all of it is there.
     public (string Name, double Part, bool Leaves)? Moving
@@ -150,7 +153,7 @@ public sealed class PhoneFiles : IDisposable
             try { i.Into.Put(p.N, piece.AsSpan(FilePiece.Head)); }
             catch (IOException e)
             {
-                Log.Write($"phone: a file could not be written: {e.Message}");
+                Log.Write($"phone: a file could not be written: {e.GetType().Name}");
                 _in.Remove((d.Id, p.File));
                 i.Into.Dispose();
                 _post(d, new() { ["t"] = "fileno", ["f"] = p.File, ["why"] = "The PC could not write it down." }, null);
@@ -204,7 +207,7 @@ public sealed class PhoneFiles : IDisposable
                         if (FileNames.Dangerous(to)) Warn(to);
                         _done[(d.Id, f)] = file = file with { Path = to, Name = Path.GetFileName(to), Kept = true };
                     }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"phone: a file could not be moved: {e.Message}"); return (o, $"{file.Name} could not be saved in {_folder()}"); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"phone: a file could not be moved: {e.GetType().Name}"); return (o, $"{file.Name} could not be saved in {_folder()}"); }
                 o.Add(file with { Look = _looks.GetValueOrDefault((d.Id, f)) });
             }
         return (o, null);
@@ -244,8 +247,9 @@ public sealed class PhoneFiles : IDisposable
     // To the phone
 
     /// Null: it is on its way. Otherwise why not.
-    public string? Send(PhoneDevice to, string path)
+    public string? Send(PhoneDevice? to, string path)
     {
+        if (to is null) return "No phone is connected yet";
         FileStream from;
         try { from = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return $"{Path.GetFileName(path)} could not be read"; }
@@ -302,7 +306,9 @@ public sealed class PhoneFiles : IDisposable
     // The clock
 
     bool _runs;
-    void Awake() { lock (_gate) if (!_runs) { _runs = true; _tick.Change(50, 100); } }
+    /// Nobody is there: a look now and then is enough.
+    bool _slow;
+    void Awake() { lock (_gate) if (!_runs || _slow) { (_runs, _slow) = (true, false); _tick.Change(50, 100); } }
     long _shown;
     void Tick()
     {
@@ -318,12 +324,14 @@ public sealed class PhoneFiles : IDisposable
             // One after the other: two at once would only take from each other. The first one a phone took goes on.
             foreach (var o in _out.GroupBy(o => o.To.Id).Select(g => g.First()).ToList())
             {
-                if (now - o.Heard > Forgotten) { Drop(o); lost.Add((o, "The phone was not there.")); continue; }
-                if (!Here(o.To)) { o.Wanted = false; continue; }
+                // A phone that is away gets it when it comes back, but not days later.
+                if (!Here(o.To)) { (o.Wanted, o.Heard) = (false, now); if (now - o.Began > Patient) { Drop(o); lost.Add((o, $"{o.Name} did not get to your phone, because it was not there.")); } continue; }
+                if (now - o.Heard > Forgotten) { Drop(o); lost.Add((o, $"{o.Name} did not get to your phone. Please send it again.")); continue; }
                 if (!o.Wanted) { if (now - o.Offered > 3000) { o.Offered = now; o.Way.Anew(); _post(o.To, new() { ["t"] = "file", ["f"] = o.Id, ["name"] = o.Name, ["size"] = o.Size }, "file " + o.Id); } }
                 else try { Go(o); } catch (IOException) { Drop(o); lost.Add((o, "It could not be read any more.")); }
             }
             if (_in.Count == 0 && _out.Count == 0) { _runs = false; _tick.Change(Timeout.Infinite, Timeout.Infinite); }
+            else if (_slow != (_slow = _in.Count == 0 && !_out.Any(o => Here(o.To)))) _tick.Change(_slow ? 1000 : 50, _slow ? 1000 : 100);
         }
         foreach (var (o, why) in lost) Went?.Invoke(o.To, o.Name, why);
         if (now - _shown > 400 || lost.Count > 0) { _shown = now; Changed?.Invoke(); }

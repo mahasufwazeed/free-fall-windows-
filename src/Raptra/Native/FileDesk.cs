@@ -43,6 +43,55 @@ public static unsafe class FileDesk
         if (wrong is not null) { Log.Write($"clipboard: {wrong.GetType().Name}"); throw new LineException("open_failed: another app is using the clipboard"); }
     }
 
+    /// On a thread of the kind that the Explorer and the clipboard want.
+    static T Asked<T>(Func<T> what, T otherwise, int ms = 5000)
+    {
+        var got = otherwise;
+        var t = new Thread(() => { try { got = what(); } catch (Exception e) { Log.Write($"files: {e.GetType().Name}"); } }) { IsBackground = true };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        return t.Join(ms) ? got : otherwise;
+    }
+
+    /// What is selected in this window of the Explorer, or on the desktop. Nothing for any other window.
+    public static List<string> Selected(nint window)
+    {
+        var name = Win32.ClassName(window);
+        if (name is not ("CabinetWClass" or "Progman" or "WorkerW")) return [];
+        var title = Win32.Title(window);
+        return Asked(() =>
+        {
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")!)!;
+            dynamic all = shell.Windows();
+            var tabs = new List<(string Name, List<string> Files)>();
+            void Look(dynamic w) { var files = new List<string>(); foreach (dynamic i in w.Document.SelectedItems()) if ((string)i.Path is { Length: > 0 } p && (File.Exists(p) || Directory.Exists(p))) files.Add(p); tabs.Add(((string)w.LocationName, files)); }
+            if (name != "CabinetWClass") { int at = 0; Look(all.FindWindowSW(0, 0, 8, out at, 1)); }
+            // Every tab says it is this window. The one in front gives the window its title.
+            else for (var i = 0; i < (int)all.Count; i++) try { dynamic? w = all.Item(i); if (w is not null && (nint)(long)w.HWND == window) Look(w); } catch (Exception e) when (e is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
+            var here = tabs.Where(t => t.Name.Length > 0 && title.StartsWith(t.Name, StringComparison.CurrentCultureIgnoreCase)).ToList();
+            return (here.Count > 0 ? here : tabs).Select(t => t.Files).FirstOrDefault(f => f.Count > 0) ?? [];
+        }, []);
+    }
+
+    /// What is on the clipboard, as files: those that were copied, a picture, or a text. New ones are put into `folder`.
+    public static List<string> Copied(string folder) => Asked(() =>
+    {
+        if (System.Windows.Clipboard.ContainsFileDropList()) return [.. System.Windows.Clipboard.GetFileDropList().Cast<string>().Where(File.Exists)];
+        Directory.CreateDirectory(folder);
+        if (System.Windows.Clipboard.ContainsImage() && System.Windows.Clipboard.GetImage() is { } picture)
+        {
+            var file = Path.Combine(folder, $"Copied picture {DateTime.Now:yyyy-MM-dd HHmmss}.png");
+            var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            // Some apps leave the part empty that says how solid a picture is. It would come out as nothing.
+            png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(new System.Windows.Media.Imaging.FormatConvertedBitmap(picture, System.Windows.Media.PixelFormats.Bgr32, null, 0)));
+            using var f = File.Create(file);
+            png.Save(f);
+            return [file];
+        }
+        if (System.Windows.Clipboard.GetText() is { } text && text.Trim().Length > 0) { var file = Path.Combine(folder, "Copied text.txt"); File.WriteAllText(file, text); return [file]; }
+        return new List<string>();
+    }, []);
+
     // PDF, with what Windows itself has for it. Its classes are of a kind that .NET only takes with an extra library of 25 MB,
     // so they are called here as what they are: tables of functions. The numbers are those of Windows.Data.winmd.
 
