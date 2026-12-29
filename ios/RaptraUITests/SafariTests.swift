@@ -96,7 +96,8 @@ final class HomeTests: PhoneTest {
         try need(words("to the home screen"), "the steps to the home screen", 90)
         try share()
         // Another name than that of the app of this folder, which is on this iPhone, too.
-        let field = app.textFields.firstMatch
+        // Behind the dialog of iOS 18 lies the address field of Safari, which is a field as well.
+        let field = app.textFields.matching(NSPredicate(format: "identifier != %@", "TabBarItemTitle")).firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 20), "no name can be given")
         shot("add")
         field.tap()
