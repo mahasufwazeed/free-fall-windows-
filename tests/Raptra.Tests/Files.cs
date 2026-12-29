@@ -342,6 +342,11 @@ static class Files
         File.WriteAllText(Path.Combine(folder, "one.txt"), "");
         check("the same name again gets a number", Path.GetFileName(FileNames.Free(folder, "one.txt")) == "one (2).txt" && Path.GetFileName(FileNames.Free(folder, "two.txt")) == "two.txt", FileNames.Free(folder, "one.txt"));
 
+        foreach (var rate in (int[])[12_000, 8_000, 5_000])
+        {
+            var weak = Over(1_500_000, 0, 1500, rate, 4);
+            check($"a very slow line, {rate / 1000} KB a second: late is not lost", weak.Same && weak.Sent <= 18 && weak.Seconds < 1_500_000.0 / rate * 1.5, weak);
+        }
         var crawl = Over(MB, 0, 500, 20_000, 8);
         check("a line of 20 KB a second is not taken for a dead one", crawl.Same && crawl.Lost == 0 && crawl.Seconds < 70, crawl);
         Both(check);

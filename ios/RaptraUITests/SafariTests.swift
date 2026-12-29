@@ -120,8 +120,8 @@ final class HomeTests: PhoneTest {
         try need(words("Linked · Shadow"), "the link", 60)
         shot("linked")
         // The page has to reach the lower edge: what lies below it would stay empty.
-        let whole = app.frame, page = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Raptra")).allElementsBoundByIndex.map(\.frame).max { $0.height < $1.height } ?? .zero
-        say("the page is \(page), the display \(whole)")
+        let whole = app.frame, shown = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Raptra")).allElementsBoundByIndex.map(\.frame).max { $0.height < $1.height } ?? .zero
+        say("the page is \(shown), the display \(whole)")
         let keys = try keyboard(for: "Type an order")
         if keys { try write("tell me when the download is finished", in: "Type an order"); try tap("Send") } else { try tap("Tell me when the download is finished") }
         try need(words("Keeping watch"), "what the PC watches")
@@ -130,7 +130,7 @@ final class HomeTests: PhoneTest {
         shot("watch")
         try cut()
         XCTAssertTrue(keys, "the keyboard never came")
-        XCTAssertGreaterThan(page.maxY, whole.maxY - 2, "the page ends above the lower edge")
+        XCTAssertGreaterThan(shown.maxY, whole.maxY - 2, "the page ends above the lower edge")
     }
     /// Does a finger on the field bring the keyboard? Each way is written down, because on the home screen it is not the same as in Safari.
     private func keyboard(for name: String) throws -> Bool {

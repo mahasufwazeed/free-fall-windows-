@@ -29,6 +29,7 @@ function over(size, loses, delay, rate, seed) {
 
 test('a good line: whole, and nothing twice', () => { const r = over(10e6, 0, 300, 1.5e6, 1); assert.ok(r.done && r.sent === r.count && r.seconds < 20, JSON.stringify(r)) })
 test('a slow line gets no more than it can take', () => { const r = over(3e6, 0, 400, 60e3, 2); assert.ok(r.done && r.sent <= r.count + 3 && r.seconds < 75, JSON.stringify(r)); const c = over(1e6, 0, 500, 20e3, 8); assert.ok(c.done && !c.lost, JSON.stringify(c)) })
+for (const rate of [12e3, 8e3, 5e3]) test(`a very slow line, ${rate / 1000} KB a second`, () => { const r = over(1.5e6, 0, 1500, rate, 4); assert.ok(r.done && r.sent <= r.count + 6 && r.seconds < 1.5e6 / rate * 1.5, JSON.stringify(r)) })
 for (const [loses, seed] of [[0.02, 3], [0.1, 4], [0.3, 5]]) test(`a line that loses ${loses * 100}%`, () => { const r = over(4e6, loses, 300, 8e5, seed); assert.ok(r.done, JSON.stringify(r)) })
 
 test('pieces look the same as on the PC', () => {

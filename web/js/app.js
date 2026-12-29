@@ -398,6 +398,7 @@ const picked = () => [ui.filesNote && h('div', { key: 'filesnote', css: { 'paddi
 const hintWith = hint => !ui.picked.length ? hint : ui.state?.question || ui.state?.asks ? 'Your answer' : ui.picked.length > 1 ? 'What to do with them?' : 'What to do with it?'
 /** An order whose files are still on their way. */
 const travelling = () => ui.bundle && h('div.card.cut.p', { key: 'bundle' }, part(`On its way to ${ui.pc.name}`, 'accent'), ui.bundle.text && h('div', {}, ui.bundle.text), h('div.col', { css: { gap: '8px' } }, ui.bundle.all.map(p => parcel(p))), note(`${ui.pc.name} begins when all of it is there. Keep Raptra open until then.`), h('div', {}, say('Take it back', takeBack, '.soft')))
+const arriving = () => { const i = files.coming; return i && h('div.card.cut.g', { key: 'coming', role: 'group', 'aria-label': `${i.name} is coming` }, part(`Coming from ${ui.pc.name}`, 'good'), h('div.one', {}, i.name), note(`${Math.min(99, Math.floor(i.into.part * 100))} % of ${size(i.size)}`), h('div.load', {}, h('div', { css: { width: `${i.into.part * 100}%` } }))) }
 /** What the PC sent to this phone. */
 const arrivals = () => ui.came.map(c => { const kind = kindOf(c.name, c.blob.type); c.url ??= kind === 'photo' ? URL.createObjectURL(c.blob) : null
   // A short text, such as a link that was copied on the PC, is there to be read and used at once.
@@ -465,6 +466,7 @@ function remote() {
       ui.problem && card('b', note(ui.problem, 'ink')), s?.note && card('w', note(s.note, 'ink')), ui.joinProblem && card('w', note(ui.joinProblem, 'ink')),
       q && question(q),
       ringing(),
+      arriving(),
       arrivals(),
       h('div.tiles', { key: 'tiles' },
         h('div.tilebox', {}, h('button.tile.cut', { type: 'button', 'aria-label': 'Live: see the PC and talk', disabled: !on, onclick: openLive }, sign('screen'), h('div', {}, title('Live view'), note(store.agent && live.names.length ? `With ${live.name}` : 'See it and talk')))),

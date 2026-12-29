@@ -45,7 +45,8 @@ public sealed class Sending(long size)
     readonly SortedSet<int> _again = [];
     readonly BitArray _there = new(FilePiece.Count(size));
     int _next, _have;
-    double _window = 3, _rtt, _quick = double.MaxValue;
+    double _window = 2, _rtt, _quick = double.MaxValue;
+    int _patience;
     bool _calm;
     long _calmed;
 
@@ -64,7 +65,7 @@ public sealed class Sending(long size)
     {
         if (Done) return null;
         // Nothing heard for long: the line is slow, or they are gone.
-        var patience = _rtt == 0 ? 12_000 : Math.Max(5000, _rtt * 4);
+        var patience = (_rtt == 0 ? 20_000 : Math.Max(5000, _rtt * 4)) * (1 << _patience);
         if (_away.Count > 0 && now - _away.Values.Max(a => a.At) > patience)
         {
             foreach (var n in _away.Keys) _again.Add(n);
@@ -72,6 +73,8 @@ public sealed class Sending(long size)
             _away.Clear();
             (_window, _calm) = (Least, true);
             Silent++;
+            // On a slow line they are only late. Without more patience the same pieces would fill it again and again.
+            _patience = Math.Min(_rtt == 0 ? 3 : 1, _patience + 1);
         }
         if (_away.Count >= (int)_window) return null;
         int go;
@@ -98,6 +101,7 @@ public sealed class Sending(long size)
             news++;
             if (a.Again) return; // of which of the two is this the answer?
             var took = now - a.At;
+            _patience = 0;
             _rtt = _rtt == 0 ? took : _rtt * 0.8 + took * 0.2;
             _quick = Math.Min(_quick, took);
         }
@@ -132,7 +136,7 @@ public sealed class Sending(long size)
     {
         foreach (var n in _away.Keys) _again.Add(n);
         _away.Clear();
-        _window = 3;
+        _window = 2;
         (_rtt, _quick, _calm) = (0, double.MaxValue, false);
     }
     /// The other side knows nothing of it any more.

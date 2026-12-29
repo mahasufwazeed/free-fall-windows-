@@ -51,6 +51,7 @@ class ParcelTest {
         val c = over(1_000_000, 0.0, 500, 20e3, 8)
         assertTrue("$c", c.done && c.lost == 0)
     }
+    @Test fun verySlowLines() { for (rate in listOf(12e3, 8e3, 5e3)) { val r = over(1_500_000, 0.0, 1500, rate, 4); assertTrue("$rate: $r", r.done && r.sent <= r.count + 6 && r.seconds < 1.5e6 / rate * 1.5) } }
     @Test fun linesThatLoseSome() { for ((loses, seed) in listOf(0.02 to 3, 0.1 to 4, 0.3 to 5)) { val r = over(4_000_000, loses, 300, 8e5, seed); assertTrue("$loses: $r", r.done) } }
 
     @Test fun piecesLookTheSameAsOnThePc() {
@@ -133,7 +134,7 @@ class ParcelTest {
     @Test fun takenBackAndRefused() {
         val p = pair()
         val i = p.ends[0].send(p.source(Random(4).nextBytes(6_000_000)), "x.mov", "")
-        assertTrue(until { p.ends[1].coming != null })
+        assertTrue(until { p.pieces > 3 })
         p.ends[0].back(i)
         assertTrue(until { !p.ends[1].busy && i.state == Parcels.State.Gone })
         assertEquals(0, p.came.size)

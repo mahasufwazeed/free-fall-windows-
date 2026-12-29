@@ -66,7 +66,8 @@ class Sending(size: Long) {
     private val again = TreeSet<Int>()
     private var next = 0
     private var have = 0
-    private var room = 3.0
+    private var room = 2.0
+    private var patience = 0
     private var rtt = 0.0
     private var quick = Double.MAX_VALUE
     private var calm = false
@@ -84,13 +85,15 @@ class Sending(size: Long) {
 
     fun next(now: Long): Int? {
         if (done) return null
-        if (away.isNotEmpty() && now - away.values.maxOf { it.at } > (if (rtt > 0) max(5000.0, rtt * 4) else 12_000.0)) {
+        if (away.isNotEmpty() && now - away.values.maxOf { it.at } > (if (rtt > 0) max(5000.0, rtt * 4) else 20_000.0) * (1 shl patience)) {
             again += away.keys
             lost += away.size
             away.clear()
             room = LEAST
             calm = true
             silent++
+            // On a slow line they are only late. Without more patience the same pieces would fill it again and again.
+            patience = min(if (rtt > 0) 1 else 3, patience + 1)
         }
         if (away.size >= room.toInt()) return null
         val once = again.pollFirst()
@@ -111,6 +114,7 @@ class Sending(size: Long) {
             news++
             if (a.again) return // of which of the two is this the answer?
             val took = (now - a.at).toDouble()
+            patience = 0
             rtt = if (rtt == 0.0) took else rtt * 0.8 + took * 0.2
             quick = min(quick, took)
         }
@@ -137,7 +141,7 @@ class Sending(size: Long) {
         room = max(LEAST, room * by)
     }
     /** A new line: what was on the way is gone. */
-    fun anew() { again += away.keys; away.clear(); room = 3.0; rtt = 0.0; quick = Double.MAX_VALUE; calm = false }
+    fun anew() { again += away.keys; away.clear(); room = 2.0; rtt = 0.0; quick = Double.MAX_VALUE; calm = false }
     /** The PC knows nothing of it any more. */
     fun fromStart() { there.clear(); again.clear(); away.clear(); next = 0; have = 0; done = false; anew() }
 
@@ -207,7 +211,7 @@ class Parcels(private val folder: File, private val told: Told) {
         @Volatile var why: String? = null
             internal set
     }
-    private class In(val into: Receiving, val name: String, val type: String, var heard: Long) { var news = false; var toldAt = 0L; var fresh = true }
+    private class In(val into: Receiving, val name: String, val type: String, var heard: Long) { val began = heard; var news = false; var toldAt = 0L; var fresh = true }
 
     private val work = Executors.newSingleThreadScheduledExecutor { Thread(it, "files").apply { isDaemon = true } }
     private val out = mutableListOf<Item>()
@@ -217,8 +221,9 @@ class Parcels(private val folder: File, private val told: Told) {
     private var shown = 0L
     @Volatile var busy = false
         private set
-    /** What comes from the PC right now: its name, and how much of it is here. */
-    @Volatile var coming: Pair<String, Float>? = null
+    class Coming(val name: String, val size: Long, val part: Float)
+    /** What comes from the PC right now, once it takes longer than a moment. */
+    @Volatile var coming: Coming? = null
         private set
 
     init { later { folder.mkdirs(); folder.listFiles()?.forEach { if (it.name.endsWith(".part")) it.delete() } } }
@@ -343,7 +348,7 @@ class Parcels(private val folder: File, private val told: Told) {
                 told.piece(Parcel.pack(o.f, n, b), o.way.silent)
             }
         }
-        coming = comes.values.firstOrNull { t - it.heard < 10_000 }?.let { it.name to it.into.part }
+        coming = comes.values.firstOrNull { t - it.heard < 10_000 && t - it.began > 1000 }?.let { Coming(it.name, it.into.size, it.into.part) }
         busy = out.isNotEmpty() || comes.isNotEmpty()
         if (!busy) { clock?.cancel(false); clock = null; told.changed() } else if (t - shown > 300) { shown = t; told.changed() }
     }

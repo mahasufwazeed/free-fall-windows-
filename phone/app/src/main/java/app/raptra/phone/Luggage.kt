@@ -90,6 +90,7 @@ class Luggage(private val app: App) {
     var beat by mutableIntStateOf(0)
         private set
     val busy get() = bundle != null || parcels.busy
+    val coming get() = parcels.coming
 
     val parcels: Parcels = Parcels(File(app.cacheDir, "parcels"), object : Parcels.Told {
         override fun post(o: JsonObject, key: String?) = app.post(o, key)

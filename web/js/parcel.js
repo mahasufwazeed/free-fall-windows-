@@ -26,9 +26,10 @@ const MOST = 24, LEAST = 2
 export class Sending {
   #away = new Map() // number: [when, again, how many later ones came before it]
   #again = new Set()
+  #patience = 0
   #next = 0
   #have = 0
-  #window = 3
+  #window = 2
   #rtt = 0
   #quick = Infinity
   #calm = false
@@ -45,13 +46,15 @@ export class Sending {
 
   next(now) {
     if (this.done) return null
-    if (this.#away.size && now - Math.max(...[...this.#away.values()].map(a => a[0])) > (this.#rtt ? Math.max(5000, this.#rtt * 4) : 12_000)) {
+    if (this.#away.size && now - Math.max(...[...this.#away.values()].map(a => a[0])) > (this.#rtt ? Math.max(5000, this.#rtt * 4) : 20_000) * 2 ** this.#patience) {
       for (const n of this.#away.keys()) this.#again.add(n)
       this.lost += this.#away.size
       this.#away.clear()
       this.#window = LEAST
       this.#calm = true
       this.silent++
+      // On a slow line they are only late. Without more patience the same pieces would fill it again and again.
+      this.#patience = Math.min(this.#rtt ? 1 : 3, this.#patience + 1)
     }
     if (this.#away.size >= this.window) return null
     let go
@@ -76,6 +79,7 @@ export class Sending {
       news++
       if (a[1]) return // of which of the two is this the answer?
       const took = now - a[0]
+      this.#patience = 0
       this.#rtt = this.#rtt ? this.#rtt * 0.8 + took * 0.2 : took
       this.#quick = Math.min(this.#quick, took)
     }
@@ -103,7 +107,7 @@ export class Sending {
     this.#window = Math.max(LEAST, this.#window * by)
   }
   /** A new line: what was on the way is gone. */
-  anew() { for (const n of this.#away.keys()) this.#again.add(n); this.#away.clear(); this.#window = 3; this.#rtt = 0; this.#quick = Infinity; this.#calm = false }
+  anew() { for (const n of this.#away.keys()) this.#again.add(n); this.#away.clear(); this.#window = 2; this.#rtt = 0; this.#quick = Infinity; this.#calm = false }
   /** The PC knows nothing of it any more. */
   fromStart() { this.there.fill(0); this.#again.clear(); this.#away.clear(); this.#next = this.#have = 0; this.done = false; this.anew() }
 }
@@ -156,6 +160,8 @@ export class Files {
   forget(items) { this.out = this.out.filter(o => !(items.includes(o) && o.state !== 'waits' && o.state !== 'goes')) }
   /** The line is new. What the PC has of a file it says when it is offered again. */
   anew() { for (const o of this.out) if (o.state === 'goes') { o.state = 'waits'; o.offered = 0 } this.#wake() }
+  /** What comes from the PC right now, once it takes longer than a moment. */
+  get coming() { return [...this.comes.values()].find(i => Date.now() - i.began > 1000 && Date.now() - i.heard < 10_000) }
   get busy() { return this.out.some(o => o.state === 'waits' || o.state === 'goes') || this.comes.size > 0 }
 
   said(o) {
@@ -179,7 +185,7 @@ export class Files {
     if (!i) {
       if (!Number.isInteger(o.size) || o.size < 0) return
       if (o.size > SPARE) { this.post({ t: 'fileno', f: o.f, why: `This phone takes at most ${size(SPARE)} at once.` }); return }
-      i = { f: o.f, name: clean(o.name), type: String(o.type ?? '').slice(0, 100), size: o.size, into: new Receiving(o.size), news: false, told: Date.now(), fresh: true }
+      i = { f: o.f, name: clean(o.name), type: String(o.type ?? '').slice(0, 100), size: o.size, into: new Receiving(o.size), news: false, told: Date.now(), began: Date.now(), fresh: true }
       this.comes.set(o.f, i)
       this.changed()
     }

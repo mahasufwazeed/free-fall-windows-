@@ -128,6 +128,18 @@ test('files stay with the user: for a yes, while the PC is just coming back, and
   await until('nothing on the way', () => run(() => !raptra.ui.bundle && !raptra.ui.picked.length))
 })
 
+test('a large file from the PC shows how far it is', { skip }, async () => {
+  const f = '00000000000000aa'
+  await run(async f => {
+    const { pack, PIECE } = await import('./js/parcel.js')
+    raptra.files.said({ t: 'file', f, name: 'plan.pdf', size: 1_500_000 })
+    for (let n = 0; n < 5; n++) raptra.files.got(pack(f, n, new Uint8Array(PIECE)))
+  }, f)
+  await sees(/COMING FROM TEST-PC\s+plan\.pdf\s+41 % of 1\.5 MB/i, 5000)
+  await shot('coming')
+  await run(f => raptra.files.said({ t: 'filestop', f }), f)
+  await until('it is gone again', async () => !/coming from/i.test(await text()))
+})
 test('a file from the PC', { skip }, async () => {
   host.forget()
   await tell(`send ${resolve('assets/deck.png')}`)

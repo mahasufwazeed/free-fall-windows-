@@ -153,6 +153,17 @@ private val LINK = Regex("https://\\S+", RegexOption.IGNORE_CASE)
 internal fun Arrivals(app: App) {
     val c = LocalPaint.current
     val l = app.luggage
+    l.beat // how far it is
+    l.coming?.let { i ->
+        Card(spark = c.good) {
+            Part("Coming from ${app.pc?.name ?: "the PC"}", color = c.good, bar = c.good)
+            Spacer(Modifier.height(8.dp))
+            Text(i.name, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
+            Note("${(i.part * 100).toInt().coerceAtMost(99)} % of ${Parcel.size(i.size)}")
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.fillMaxWidth().height(3.dp).background(c.edge)) { Box(Modifier.fillMaxWidth(i.part.coerceIn(0f, 1f)).height(3.dp).background(c.pulse)) }
+        }
+    }
     for (f in l.came) Card(spark = c.good) {
         Part("From ${app.pc?.name ?: "the PC"}", color = c.good, bar = c.good)
         Spacer(Modifier.height(10.dp))
