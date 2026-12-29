@@ -81,6 +81,11 @@ static class Looks
             }
             var fly = new Deck(app);
             Shoot(fly, "panel");
+            app.Vigils.All.AddRange([new() { What = "the download is finished", Kind = "download", Seen = "43 percent" }, new() { What = "the export is done", Then = "click save" }]);
+            fly.Close();
+            fly = new Deck(app);
+            Shoot(fly, "panel-watch");
+            app.Vigils.All.Clear();
             typeof(AppState).GetProperty(nameof(AppState.Task))!.SetValue(app, new TaskRecord { Id = "9", Title = "Find the price of the lamp, write it into the note and save it" });
             typeof(AppState).GetMethod("ShowPlan", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(app, [new List<(string, string)> { ("Open the shop and find the lamp", "done"), ("Write the price into the note", "active"), ("Save the note", "waiting") }]);
             app.Steps.Add(new() { Text = "Click", State = "done", Time = "0.2 s" });
