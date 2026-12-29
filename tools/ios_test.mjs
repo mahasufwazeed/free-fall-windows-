@@ -28,7 +28,8 @@ const all = {
 // Built first: the code of the PC is good for five minutes only.
 await xcode(15, {}, 'build-for-testing')
 let failed = 0, port = 18790 + process.pid % 90 * 2
-for (const [name, reached] of Object.entries(all).filter(([n]) => !wanted.length || wanted.includes(n))) {
+const list = Object.entries(all).filter(([n]) => !wanted.length || wanted.includes(n)), again = new Set()
+for (const [name, reached] of list) {
   port += 2
   const server = await serve(port + 1), page = `http://localhost:${port + 1}/`, said = join(shots, `${name}.txt`)
   await rm(said, { force: true })
@@ -41,7 +42,7 @@ for (const [name, reached] of Object.entries(all).filter(([n]) => !wanted.length
   }
   const host = await pc(port, { picture: resolve('assets/deck.png') })
   try {
-    await xcode(14, { TEST_RUNNER_RAPTRA_CODE: host.code, TEST_RUNNER_RAPTRA_PAGE: page, TEST_RUNNER_RAPTRA_SHOTS: shots }, `-only-testing:RaptraUITests/${name}`, '-resultBundlePath', resolve(`out/${name}.xcresult`), 'test-without-building')
+    await xcode(14, { TEST_RUNNER_RAPTRA_CODE: host.code, TEST_RUNNER_RAPTRA_PAGE: page, TEST_RUNNER_RAPTRA_SHOTS: shots }, `-only-testing:RaptraUITests/${name}`, '-resultBundlePath', resolve(`out/${name}${again.has(name) ? "-again" : ""}.xcresult`), 'test-without-building')
     // What the iPhone shows has to be what arrived at the PC.
     await reached(host)
     await host.says(/"t":"leave"/)
@@ -49,6 +50,8 @@ for (const [name, reached] of Object.entries(all).filter(([n]) => !wanted.length
     if (!there || there !== here) throw Error(`the iPhone showed the digits ${there}, the PC ${here}`)
     console.log(`ok ${name}: linked, the same digits on both, everything reached the PC, and the link is cut`)
   } catch (e) {
+    // The first start of a simulated iPhone can take longer than the five minutes a code is good for. Once more then, with a new one.
+    if (host.all.some(l => / Late /.test(l)) && !again.has(name)) { again.add(name); list.push([name, reached]); console.log(`${name}: the code was too old before it was used; again at the end`); continue }
     failed++
     console.log(`FAIL ${name}: ${e.message}\nThe PC said last:\n${host.all.filter(l => !l.startsWith('CODE ')).slice(-12).map(l => l.slice(0, 220)).join('\n')}`)
   } finally { host.end(); server.close() }

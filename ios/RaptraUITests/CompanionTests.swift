@@ -168,7 +168,8 @@ final class PlusTests: PhoneTest {
         shot("picked")
         try write("what is in this photo", in: "What to do with it?")
         try tap("Send")
-        try need(words("on its way"), "that it is under way", 10)
+        // On its way, or done already: a small photo is quicker than this test.
+        try need(words("what is in this photo"), "the order that went with it", 20)
         try need(button("Add photos, videos or files").exists ? button("Add photos, videos or files") : plus, "the first page again", 60)
         sleep(6)
         shot("sent")
