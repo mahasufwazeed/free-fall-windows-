@@ -159,9 +159,11 @@ final class PlusTests: PhoneTest {
         if !photo.waitForExistence(timeout: 40) { shot("failed"); print("ON THE SCREEN\n\(app.debugDescription)"); throw Missing(what: "a photo") }
         sleep(2)
         shot("photos")
-        photo.tap()
-        sleep(1)
-        for name in ["Add", "Done"] where app.buttons[name].exists && app.buttons[name].isHittable { app.buttons[name].tap(); say("chose with \(name)"); break }
+        // The photos belong to another program, so they are there but cannot be tapped by name.
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        sleep(2)
+        shot("chosen")
+        for name in ["Add", "Done"] where app.buttons[name].exists { app.buttons[name].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); say("chose with \(name)"); break }
         try need(app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] %@ AND label ENDSWITH[c] %@", "Take ", " off")).firstMatch, "the photo above the text", 40)
         shot("picked")
         try write("what is in this photo", in: "Type an order")

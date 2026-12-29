@@ -119,12 +119,31 @@ final class HomeTests: PhoneTest {
         try digits()
         try need(words("Linked · Shadow"), "the link", 60)
         shot("linked")
-        try write("tell me when the download is finished", in: "Type an order")
-        try tap("Send")
+        // The page has to reach the lower edge: what lies below it would stay empty.
+        let whole = app.frame, page = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Raptra")).allElementsBoundByIndex.map(\.frame).max { $0.height < $1.height } ?? .zero
+        say("the page is \(page), the display \(whole)")
+        let keys = try keyboard(for: "Type an order")
+        if keys { try write("tell me when the download is finished", in: "Type an order"); try tap("Send") } else { try tap("Tell me when the download is finished") }
         try need(words("Keeping watch"), "what the PC watches")
         sleep(1)
         say("messages while it is closed: \(button("Also tell me while Raptra is closed").exists ? "offered" : "not offered")")
         shot("watch")
         try cut()
+        XCTAssertTrue(keys, "the keyboard never came")
+        XCTAssertGreaterThan(page.maxY, whole.maxY - 2, "the page ends above the lower edge")
+    }
+    /// Does a finger on the field bring the keyboard? Each way is written down, because on the home screen it is not the same as in Safari.
+    private func keyboard(for name: String) throws -> Bool {
+        let field = try need(app.webViews.textViews[name], "the field “\(name)”")
+        for (n, way) in ["a tap", "another tap", "a tap after a pause", "a tap after the app was away"].enumerated() {
+            if n == 2 { sleep(5) }
+            if n == 3 { XCUIDevice.shared.press(.home); sleep(2); app.activate(); sleep(3) }
+            if n == 0 { field.tap() } else { field.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).tap() }
+            let own = app.keyboards.firstMatch.waitForExistence(timeout: 5), other = board.keyboards.firstMatch.exists
+            say("\(way): the keyboard is \(own ? "there" : other ? "there, in another program" : "not there")")
+            shot("keys-\(n)")
+            if own || other { return own }
+        }
+        return false
     }
 }

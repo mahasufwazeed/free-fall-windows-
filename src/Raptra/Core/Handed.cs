@@ -39,11 +39,13 @@ public static partial class Handed
         return Keeps().IsMatch(t) || KeepsTa().IsMatch(t) ? (FileJob.Keep, "") : null;
     }
 
+    /// Where it goes. A folder that is not there yet, such as Music on a new Mac, is made.
     public static string? Folder(string where) => where switch
     {
-        "desktop" => Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "documents" => Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "pictures" => Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
-        "videos" => Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "music" => Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "downloads" => FileNames.Downloads(), _ => null,
+        "desktop" => Own(Environment.SpecialFolder.DesktopDirectory), "documents" => Own(Environment.SpecialFolder.MyDocuments), "pictures" => Own(Environment.SpecialFolder.MyPictures),
+        "videos" => Own(Environment.SpecialFolder.MyVideos), "music" => Own(Environment.SpecialFolder.MyMusic), "downloads" => FileNames.Downloads(), _ => null,
     } is { Length: > 0 } p ? p : null;
+    static string Own(Environment.SpecialFolder f) => Environment.GetFolderPath(f, Environment.SpecialFolderOption.Create);
 
     /// Does it speak of something that was sent just before? “Translate it”, “what does the photo say”.
     [GeneratedRegex(@"\b(?:it|this|that|them|these|those|files?|photos?|pictures?|images?|videos?|documents?|pdf|letter|attachment|page|scan|receipt|bill|invoice)\b|இது|இதை|இத|அது|அதை|இந்த|அந்த|போட்டோ|படம்|படத்|ஃபைல்|பைல்|வீடியோ|டாக்குமெண்ட்|यह|इस|ये|फोटो|फाइल", RegexOptions.IgnoreCase)] private static partial Regex Means();

@@ -4,10 +4,15 @@ on:
   push:
     branches: [next]
   workflow_dispatch:
+    inputs:
+      iphone:
+        description: Only these iPhone tests, such as "HomeTests PlusTests"
+        default: ''
 permissions:
   contents: read
 jobs:
   mac:
+    if: ${{ !inputs.iphone }}
     strategy:
       fail-fast: false
       matrix:
@@ -98,6 +103,7 @@ jobs:
           dotnet build tests/Raptra.Mac.Tests -c Debug -o out/tests --nologo -v q
           cp out/mac/libraptra.dylib out/tests/; mkdir -p out/seen
       - name: The app for a real iPhone, not signed
+        if: ${{ !cancelled() && !inputs.iphone }}
         run: |
           xcodebuild -version
           plutil -lint ios/Raptra/Info.plist ios/Raptra.xcodeproj/project.pbxproj
@@ -111,10 +117,21 @@ jobs:
           xcrun simctl spawn $id defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
       - name: With a finger and its keyboard, the app and the page in Safari
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
-        run: SHOTS=$PWD/out/seen RAPTRA_TESTS=$PWD/out/tests/Raptra.Mac.Tests node tools/ios_test.mjs
+        env:
+          ONLY: ${{ inputs.iphone }}
+        run: SHOTS=$PWD/out/seen RAPTRA_TESTS=$PWD/out/tests/Raptra.Mac.Tests node tools/ios_test.mjs $ONLY
       - name: Inside the page in Safari
-        if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.phone.outcome == 'success' && !inputs.iphone }}
         run: sudo safaridriver --enable; SHOTS=$PWD/out/seen RAPTRA_TESTS=$PWD/out/tests/Raptra.Mac.Tests perl -e 'alarm 900; exec @ARGV' node --test --test-reporter=spec web/tests/iphone.test.mjs
+      - name: Small pictures # to look at over a slow line
+        if: always()
+        run: mkdir -p out/small; cp out/seen/*.txt out/small/ || true; for p in out/seen/*.png; do sips -Z 900 -s format jpeg -s formatOptions 45 "$p" --out "out/small/$(basename "$p" .png).jpg" > /dev/null || true; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: small-iphone-${{ matrix.on }}-${{ matrix.ios }}
+          path: out/small
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always()
         with:
