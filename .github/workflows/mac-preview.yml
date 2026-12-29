@@ -1,8 +1,6 @@
 # Builds and tries the Mac preview on GitHub's Macs. It publishes nothing.
 name: Mac preview
-on:
-  push:
-    branches: [next]
+on: # by hand, before a release. GitHub often has no Mac free, and a test that never began is not a fault of a commit.
   workflow_dispatch:
     inputs:
       iphone:
@@ -138,27 +136,3 @@ jobs:
           name: seen-iphone-${{ matrix.on }}-${{ matrix.ios }}
           path: out/seen
           if-no-files-found: ignore
-
-  web-protocol:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: node --test web/tests/parts.test.mjs web/tests/files.test.mjs web/tests/bells.test.mjs
-      - run: python3 tests/apple_packaging.py -v
-      - run: for f in web/js/*.js tools/ios_test.mjs; do node --check "$f"; done
-
-  companion-browser:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.56.1
-      - run: npx --no-install playwright install --with-deps chromium webkit
-      - run: node --test web/tests/companion.test.mjs

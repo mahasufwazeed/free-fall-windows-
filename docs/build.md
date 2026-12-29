@@ -26,7 +26,7 @@ sh tools/mac.sh out/mac          # the part in Swift
 sh tools/mac_app.sh out/mac      # out/mac/Raptra.app with its brain, for the kind of Mac you are on
 ```
 
-`.github/workflows/mac-preview.yml` does this, and all tests for the Mac and the iPhone, on GitHub's Macs.
+`.github/workflows/mac-preview.yml` does this, and all tests for the Mac and the iPhone, on GitHub's Macs. It starts by hand: Actions > Mac preview > Run workflow, or `gh workflow run mac-preview.yml --ref next`.
 
 ## Tests
 
