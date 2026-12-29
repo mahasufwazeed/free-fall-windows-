@@ -38,7 +38,8 @@ Tap **+** beside the text: **Photos and videos**, **Files**, **Camera** or **Fil
 | A photo, during a live talk | "What is this?" | The Live model looks at it |
 
 - It reads pictures, PDF, Word, Excel and PowerPoint files, text and tables. Of a film it sees a few still pictures, not the sound. What it reads goes to your model, as the screen does.
-- Up to 300 MB a file over the free relays, up to 4 GB over your own. Up to 20 at a time. A film takes as long as your network needs, and a line shows how far it is.
+- Up to 300 MB a file over the free relays, up to 4 GB over your own. Up to 20 at a time, and a line shows how far each is.
+- How long it takes is up to your network and the relays. Measured over the free ones on a phone's hotspot: 20 to 120 KB a second. A photo is there in seconds, and 100 MB of film takes a quarter of an hour at best. Orders go ahead of files meanwhile.
 - When the line breaks, it goes on where it was. **Take it back** ends it.
 - Files that are programs open on the PC only after a yes.
 - *Take files from it* in Settings > Phone on the PC switches this off.
