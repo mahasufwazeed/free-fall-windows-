@@ -94,7 +94,10 @@ public static class PhoneCrypto
 public sealed class PhoneSession(byte[] id, byte[] send, byte[] receive)
 {
     public byte[] Id { get; } = id;
-    ulong _next, _highest, _seen; // _seen: the 64 numbers up to the highest, because two relays may deliver out of order
+    /// Two relays deliver out of order, and a piece of a file lets hundreds of pieces of sound go first.
+    const int Window = 1024;
+    ulong _next, _highest;
+    readonly ulong[] _seen = new ulong[Window / 64]; // the numbers up to the highest that came, in a ring
     readonly Lock _gate = new();
 
     static byte[] Nonce(ulong n) { var b = new byte[12]; BinaryPrimitives.WriteUInt64BigEndian(b.AsSpan(4), n); return b; }
@@ -121,12 +124,16 @@ public sealed class PhoneSession(byte[] id, byte[] send, byte[] receive)
         lock (_gate)
         {
             if (Known(n)) return null;
-            if (n > _highest) { var by = n - _highest; _seen = by >= 64 ? 0 : _seen << (int)by; _highest = n; }
-            _seen |= 1UL << (int)(_highest - n);
+            if (n > _highest)
+            {
+                if (n - _highest >= Window) Array.Clear(_seen); else for (var i = _highest + 1; i < n; i++) _seen[i % Window / 64] &= ~(1UL << (int)(i % 64));
+                _highest = n;
+            }
+            _seen[n % Window / 64] |= 1UL << (int)(n % 64);
         }
         return plain;
     }
-    bool Known(ulong n) => n == 0 || (n <= _highest && (_highest - n >= 64 || (_seen >> (int)(_highest - n) & 1) == 1));
+    bool Known(ulong n) => n == 0 || (n <= _highest && (_highest - n >= Window || (_seen[n % Window / 64] >> (int)(n % 64) & 1) == 1));
 }
 
 /// What the QR code says: the secret, the PC's name, and the relays when they are not the usual ones.

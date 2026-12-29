@@ -97,6 +97,7 @@ public sealed partial class AppState
     void WrittenToLive(PhoneDevice d, JsonElement m)
     {
         var text = m.Text("text").Trim();
+        if (FilesOf(m) is { Count: > 0 } ids) { OrderWithFiles(d, text, false, null, ids, m.TryGetProperty("round", out var of) && of.ValueKind == JsonValueKind.Number && of.TryGetInt64(out var its) ? its : 0); return; }
         if (text.Length == 0) return;
         if (text.Length > 4000) text = text[..4000];
         // Asked while it was on its way.

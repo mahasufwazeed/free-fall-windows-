@@ -27,6 +27,11 @@ static unsafe partial class Lib
         try { return new ReadOnlySpan<byte>((void*)p, n).ToArray(); } finally { Free(p); }
     }
 
+    /// The first pages of a PDF as JPEG files `to`-1.jpg and so on. Returns how many were written.
+    [LibraryImport(Name, EntryPoint = "raptra_pdf", StringMarshalling = StringMarshalling.Utf8)] public static partial int Pdf(string path, string to, int most, int edge, out int pages);
+    /// Files on the clipboard, as the Finder puts them there. One path a line.
+    [LibraryImport(Name, EntryPoint = "raptra_copy_files", StringMarshalling = StringMarshalling.Utf8)] public static partial int CopyFiles(string paths);
+
     // Displays, windows, apps
 
     [LibraryImport(Name, EntryPoint = "raptra_displays")] private static partial nint displays();

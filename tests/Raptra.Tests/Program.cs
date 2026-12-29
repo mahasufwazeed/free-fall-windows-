@@ -31,6 +31,9 @@ if (args is ["relay", var number]) return Raptra.Tests.Phones.Serve(int.Parse(nu
 if (args is ["far", var word, var minutes]) return Raptra.Tests.Phones.Far(word, double.Parse(minutes, System.Globalization.CultureInfo.InvariantCulture));
 if (args is ["host", ..]) return Raptra.Tests.Phones.Host(args.ElementAtOrDefault(1) ?? "", args.ElementAtOrDefault(2));
 if (args is ["livespeed"]) return Raptra.Tests.Live.Speed();
+#if !MAC
+if (args is ["clip"]) return Raptra.Tests.Files.Clip();
+#endif
 if (args is ["slowline"]) return Raptra.Tests.SlowLine.Measure();
 
 int passed = 0, failed = 0;
@@ -44,9 +47,9 @@ bool SameKeys(IEnumerable<string> a, IEnumerable<string> b)
 }
 bool Refuses(string line) { try { LineParser.Parse(line); return false; } catch (LineException) { return true; } }
 
-// `part logic|phone|sound|clock|update|live|slow`: these do not depend on each other and can run at the same time
+// `part logic|phone|files|sound|clock|update|live|slow`: these do not depend on each other and can run at the same time
 var part = args is ["part", var one] ? one : null;
-if (part is "phone" or "live" or "slow" or "sound" or "clock" or "update") return End();
+if (part is "phone" or "files" or "live" or "slow" or "sound" or "clock" or "update") return End();
 if (part is not null) args = [];
 
 // Command lines
@@ -298,6 +301,7 @@ Check("a known end leaves nothing to explain", !File.Exists(note) && Log.Tail(3)
 int End()
 {
     if (part is null or "phone") Raptra.Tests.Phones.Run(Check);
+    if (part is null or "files") Raptra.Tests.Files.Run(Check);
 #if !MAC
     if (part is null or "sound") Raptra.Tests.Sounds.Run(Check);
 #endif

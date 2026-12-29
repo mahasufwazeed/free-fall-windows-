@@ -12,7 +12,8 @@ worked, which unticks a box or sends twice. They get one more line after each st
 On a Mac the brain has the line for `open` already. There it only learns what else Raptra can do with it.
 
 What Live and the brain's questions need is in raptra_windows_live.py, long tasks are in
-raptra_windows_agent.py. The user is answered in the language they ask in: raptra_windows_tongue.py.
+raptra_windows_agent.py. The user is answered in the language they ask in: raptra_windows_tongue.py. What the user sends
+from the phone is read in raptra_windows_files.py.
 """
 
 import importlib.util
@@ -165,7 +166,7 @@ def teach_more(name):
 
 
 if __name__ == "__main__":
-    for what, lesson in (("name", own_name), ("instructions", lambda: teach(on_this_pc(sys.argv))), ("patience", patient), ("answers in the user's language", lambda: teach_more("raptra_windows_tongue")), ("live tools", lambda: teach_more("raptra_windows_live")), ("long tasks", lambda: teach_more("raptra_windows_agent"))):
+    for what, lesson in (("name", own_name), ("instructions", lambda: teach(on_this_pc(sys.argv))), ("patience", patient), ("answers in the user's language", lambda: teach_more("raptra_windows_tongue")), ("live tools", lambda: teach_more("raptra_windows_live")), ("long tasks", lambda: teach_more("raptra_windows_agent")), ("files from the phone", lambda: teach_more("raptra_windows_files"))):
         try:
             lesson()
         except (ImportError, AttributeError, OSError) as e:

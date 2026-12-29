@@ -431,6 +431,8 @@ public sealed class Session : IDisposable
     public void Remember(string text) => Send("memory.set", new() { ["text"] = text });
     /// The language the user wants to be answered in. Only for the brain this app started: another one does not know this.
     public void Speak(string tongue) => Send("tongue.set", new() { ["code"] = tongue, ["name"] = Tongue.Name(tongue) });
+    /// The files from the phone that the next request may be about. Only for the brain this app started.
+    public void Files(JsonArray files) => Send("files.set", new() { ["files"] = files });
     public void Insert(string text) => Post(() => { _dropUntilPause = false; FreshFrame(1500); Send("answer.insert", new() { ["text"] = text.Length > 2000 ? text[..2000] : text }); });
     public void DrawEvent(string kind, IEnumerable<string>? ids = null)
     {
@@ -442,7 +444,7 @@ public sealed class Session : IDisposable
     public void StartLive(string spec, bool speak) => Post(() => { FreshFrame(1500); Send("live.start", new() { ["provider"] = spec, ["speak"] = speak }); });
     public void StopLive() => Send("live.stop", new());
     /// Text instead of speech. Only for the brain this app started. `stop`: what is being done ends first.
-    public void WriteLive(string text, bool stop) => Send("live.text", new() { ["text"] = text, ["stop"] = stop });
+    public void WriteLive(string text, bool stop, bool files = false) => Send("live.text", new() { ["text"] = text, ["stop"] = stop, ["files"] = files });
 
     /// Stops at once: the running line ends, held keys and buttons go up, the brain is told.
     public void Stop(string scope)

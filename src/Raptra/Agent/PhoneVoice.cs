@@ -14,6 +14,8 @@ public sealed partial class AppState
     /// One order on its way.
     sealed class Letter(PhoneDevice phone, long round)
     {
+        /// The files this order is about.
+        public List<string> Files = [];
         const int Most = 60 * Media.SampleRate * 2;
         public readonly PhoneDevice Phone = phone;
         public readonly long Round = round;
@@ -28,6 +30,8 @@ public sealed partial class AppState
         public byte[] All { get { lock (_in) { Write(_in.Rest()); return _pcm.ToArray(); } } }
     }
     volatile Letter? _letter;
+    /// The files that belong to the words that are being written down.
+    List<string> _voiceFiles = [];
     /// Whose words are being written down right now. Null: those of the user at the PC.
     PhoneDevice? _voiceFrom;
     /// What comes late belongs to an earlier order.
@@ -54,6 +58,8 @@ public sealed partial class AppState
         // The last pieces may still be on their way.
         for (var (all, end) = (N("n"), Environment.TickCount64 + 2500); l.Came < all && Environment.TickCount64 < end;) await System.Threading.Tasks.Task.Delay(50);
         if (_letter == l) _letter = null;
+        l.Files = FilesOf(m);
+        _voiceFiles = l.Files;
         var pcm = l.All;
         Log.Write($"phone: said something ({pcm.Length / 48000.0:0.0} s, {l.Lost} pieces lost)");
         void No(string why) { _phoneNote = why; TellPhones(true); }
@@ -70,7 +76,7 @@ public sealed partial class AppState
             (string Text, double Sure) written = ("", 0);
             var here = S.VoiceLocal || (Confirming is not null && !(Missions && _session is { Open: true }));
             if (here || command.Length > 0) try { written = await Speech.Listen(pcm, here ? S.Language : ""); } catch (Exception e) when (!here && e is InvalidOperationException or TimeoutException) { }
-            if (command.Length > 0 && Agree.Fits(command, written.Text) && (!_locked || OnlyThePc(command)))
+            if (command.Length > 0 && l.Files.Count == 0 && Agree.Fits(command, written.Text) && (!_locked || OnlyThePc(command)))
             {
                 (_viaPhone, Caption) = (true, $"“{command}”");
                 Rest();
@@ -109,7 +115,7 @@ public sealed partial class AppState
         Heard(d, text, sure);
         if (Confirming is not null) { if (text.Length > 0) OnlyAnswer(text); }
         else if (text.Length == 0) Say(Status.Idle, null);
-        else if (sure) { Caption = $"“{text}”"; OrderFromPhone(d, text, true, null); }
+        else if (sure) { Caption = $"“{text}”"; if (_voiceFiles.Count > 0) OrderWithFiles(d, text, true, null, _voiceFiles); else OrderFromPhone(d, text, true, null); }
         else Say(Status.Idle, null);
         TellPhones(true);
     }

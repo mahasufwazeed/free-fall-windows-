@@ -610,7 +610,13 @@ static class Phones
         Check("and the real one still does", pc.Unpack(two) is not null);
         var many = Enumerable.Range(0, 70).Select(i => phone.Pack([(byte)i])).ToList();
         Check("out of order is fine", pc.Unpack(many[5]) is not null && pc.Unpack(many[2]) is not null && pc.Unpack(many[2]) is null && pc.Unpack(many[69]) is not null && pc.Unpack(many[60]) is not null);
-        Check("too old is not", pc.Unpack(many[3]) is null && pc.Unpack(many[5]) is null);
+        Check("also far behind, as a piece of a file is", pc.Unpack(many[3]) is not null && pc.Unpack(many[3]) is null && pc.Unpack(many[5]) is null);
+        for (var i = 0; i < 1020; i++) phone.Pack("x"u8);
+        Check("a jump forgets nobody who may still come", pc.Unpack(phone.Pack("y"u8)) is not null && pc.Unpack(many[69]) is null && pc.Unpack(many[68]) is not null && pc.Unpack(many[68]) is null);
+        for (var i = 0; i < 100; i++) phone.Pack("x"u8);
+        Check("too old is not", pc.Unpack(phone.Pack("z"u8)) is not null && pc.Unpack(many[67]) is null && pc.Unpack(many[4]) is null);
+        var fresh = new List<byte[]>(); for (var i = 0; i < 3000; i++) fresh.Add(phone.Pack("x"u8));
+        Check("a long row, every other one twice", fresh.Where((_, i) => i % 2 == 0).All(p => pc.Unpack(p) is not null) && fresh.Where((_, i) => i % 2 == 0).All(p => pc.Unpack(p) is null) && fresh.Skip(2100).Where((_, i) => i % 2 == 1).All(p => pc.Unpack(p) is not null));
         Check("another secret gets no answer", PhoneCrypto.Answer(other, hello, []) is null && PhoneCrypto.Welcomed(other, key, a.Packet) is null);
         var again = PhoneCrypto.Answer(secret, hello, "pc"u8.ToArray())!.Value;
         Check("a recorded hello leads nowhere: another key every time", again.Session.Unpack(phone.Pack("x"u8)) is null && !again.Session.Id.SequenceEqual(pc.Id));

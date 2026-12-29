@@ -44,11 +44,11 @@ public sealed class Relay : IDisposable
     /// `perSecond`: for tests.
     public Relay(RelayAddress a, int perSecond = 0) { (Address, _out) = (a, new(perSecond > 0 ? perSecond : Outbox.Takes(a.Host))); _ = Task.Run(Run); }
 
-    void Put(byte[] packet, bool first = false, string? key = null)
+    void Put(byte[] packet, bool first = false, string? key = null, bool last = false)
     {
         lock (_outGate)
         {
-            _out.Add(packet, Environment.TickCount64, first, key);
+            _out.Add(packet, Environment.TickCount64, first, key, last);
             if (_news.CurrentCount == 0) _news.Release();
         }
     }
@@ -68,7 +68,7 @@ public sealed class Relay : IDisposable
         }
     }
     /// `first`: sound, which cannot wait. `key`: only the newest of this kind counts.
-    public void Send(string topic, byte[] body, bool first = false, string? key = null) { if (Up) Put(Packet(0x30, [.. Text(topic), .. body]), first, key is null ? null : $"{topic} {key}"); }
+    public void Send(string topic, byte[] body, bool first = false, string? key = null, bool last = false) { if (Up) Put(Packet(0x30, [.. Text(topic), .. body]), first, key is null ? null : $"{topic} {key}", last); }
 
     /// After sleep or on another network the old line is dead, and waiting would only take longer. But not every change of the
     /// network concerns this line: one that may still work is asked for a sign of life, and only cut when it gives none.

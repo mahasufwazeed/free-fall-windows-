@@ -528,6 +528,8 @@ async def written(live, data):
         return
     if getattr(live, "pen", None) is None:
         live.pen = asyncio.Lock()
+    if data.get("files") is True and (files := sys.modules.get("raptra_windows_files")):
+        text = await files.for_live(live, text)
     async with live.pen:  # two texts, one after the other
         await write(live, text, data.get("stop") is True)
 

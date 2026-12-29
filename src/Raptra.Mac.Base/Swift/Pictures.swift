@@ -78,6 +78,37 @@ enum Stage {
     return CGImageDestinationFinalize(to) ? give(d as Data, n) : nil
 }
 
+@_cdecl("raptra_pdf") public func raptraPdf(_ path: UnsafePointer<CChar>?, _ to: UnsafePointer<CChar>?, _ most: Int32, _ edge: Int32, _ pages: UnsafeMutablePointer<Int32>) -> Int32 {
+    pages.pointee = 0
+    guard let doc = CGPDFDocument(URL(fileURLWithPath: text(path)) as CFURL), doc.isUnlocked, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return 0 }
+    pages.pointee = Int32(doc.numberOfPages)
+    var made: Int32 = 0
+    for i in 0..<min(Int(most), doc.numberOfPages) {
+        guard let page = doc.page(at: i + 1) else { break }
+        let box = page.getBoxRect(.cropBox), turned = page.rotationAngle % 180 != 0
+        let size = turned ? CGSize(width: box.height, height: box.width) : box.size
+        guard size.width > 0, size.height > 0 else { break }
+        let scale = CGFloat(edge) / max(size.width, size.height), w = max(1, Int((size.width * scale).rounded())), h = max(1, Int((size.height * scale).rounded()))
+        guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue) else { break }
+        c.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        c.scaleBy(x: scale, y: scale)
+        // Its own way to fit a page never makes it larger, so the scale is set before.
+        c.concatenate(page.getDrawingTransform(.cropBox, rect: CGRect(origin: .zero, size: size), rotate: 0, preserveAspectRatio: true))
+        c.drawPDFPage(page)
+        guard let image = c.makeImage(), let file = CGImageDestinationCreateWithURL(URL(fileURLWithPath: "\(text(to))-\(i + 1).jpg") as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { break }
+        CGImageDestinationAddImage(file, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+        guard CGImageDestinationFinalize(file) else { break }
+        made += 1
+    }
+    return made
+}
+
+@_cdecl("raptra_copy_files") public func raptraCopyFiles(_ paths: UnsafePointer<CChar>?) -> Int32 {
+    let all = text(paths).split(separator: "\n").map { NSURL(fileURLWithPath: String($0)) }
+    return onMain { NSPasteboard.general.clearContents(); return NSPasteboard.general.writeObjects(all) ? 1 : 0 }
+}
+
 @_cdecl("raptra_grey") public func raptraGrey(_ jpeg: UnsafePointer<UInt8>, _ n: Int32, _ x: Int32, _ y: Int32, _ size: Int32, _ to: UnsafeMutablePointer<UInt8>) -> Int32 {
     guard let s = CGImageSourceCreateWithData(Data(bytes: jpeg, count: Int(n)) as CFData, nil), let all = CGImageSourceCreateImageAtIndex(s, 0, nil),
           let part = all.cropping(to: CGRect(x: Int(x), y: Int(y), width: Int(size), height: Int(size))),

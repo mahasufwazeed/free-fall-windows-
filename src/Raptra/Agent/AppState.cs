@@ -306,7 +306,7 @@ public sealed partial class AppState : Observable, ISessionHost
         if (text.Length == 0) return;
         // “Yes” to a question changes nothing. The phone knows what it listened for.
         if (_phoneTongue is { } heard) _tongue = heard; else if (!Quick.Answers(text)) _tongue = Tongue.Of(text, _tongue);
-        if (!replay && TryHere(text, spoken)) return;
+        if (!replay && !_withFiles && TryHere(text, spoken)) return;
         // One word that is no clear answer is a yes or a no that was heard only in part, not a new request that replaces the task.
         if (!replay && spoken && Confirming is not null && !text.Any(char.IsWhiteSpace)) { _unclear++; if (_viaPhone) _phoneNote = Unclear; Say(Status.Waiting, Unclear); return; }
         // Raptra asked something: this is the answer. The planner sees when it is not.
@@ -344,6 +344,7 @@ public sealed partial class AppState : Observable, ISessionHost
         _askedAt = Environment.TickCount64;
         if (Missions) s.Speak(_tongue);
         s.Remember(Known(answer is null ? text : $"{text} {answer}"));
+        TellFiles(s, text);
         if (again is null) s.Ask(text, spoken, replay);
         else if (Missions) s.Resume(again, answer);
         else s.Ask(answer is null ? again.Goal : $"{again.Goal}\nYou asked: {again.Summary}\nMy answer: {answer}", spoken);

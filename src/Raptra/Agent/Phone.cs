@@ -28,6 +28,8 @@ public sealed partial class AppState
         p.Wants += (d, said) => { var m = said.Clone(); On(() => FromPhone(d, m)); };
         p.Seen += (d, n, whole) => { if (_views.TryGetValue(d.Id, out var v)) v.Seen(n, whole); };
         p.Heard += PhoneSound;
+        p.Filed += (d, said) => { if (S.PhoneOn) Files.Said(d, said); };
+        p.Piece += (d, piece) => Files.Got(d, piece);
         var asked = false;
         p.Changed += () => On(() =>
         {
@@ -96,11 +98,12 @@ public sealed partial class AppState
         switch (m.Text("t"))
         {
             case "do":
+                if (FilesOf(m) is { Count: > 0 } ids) { OrderWithFiles(d, m.Text("text"), m.TryGetProperty("spoken", out var sp) && sp.ValueKind == JsonValueKind.True, Heard(m, m.Text("text")), ids); break; }
                 if (!OrderFromPhone(d, m.Text("text"), m.TryGetProperty("spoken", out var s) && s.ValueKind == JsonValueKind.True, Heard(m, m.Text("text")))) return;
                 break;
             case "voice": VoiceFromPhone(d, m); break;
             case "answer" when Confirming is { } c && c.Id == m.Text("q"): AnswerConfirm(m.TryGetProperty("yes", out var y) && y.ValueKind == JsonValueKind.True, "you, on the phone"); break;
-            case "stop": StopAll("you stopped it on the phone"); break;
+            case "stop": _waits = null; StopAll("you stopped it on the phone"); break;
             case "clear": if (!IsBusy) DismissAnswer(); _phoneNote = null; break;
             case "screen": _ = ShowPhone(d); break;
             case "live": View(d, m); return;
@@ -223,8 +226,9 @@ public sealed partial class AppState
             // The language to speak in, and whether the line says more than the name of a state.
             ["lang"] = _tongue, ["news"] = Pill is not null, ["talk"] = LiveForPhone(), ["lock"] = LocksForPhone(),
             // What this version can do for the phone: a list of its apps, and text for the Live model. Another brain than Raptra's own cannot read text.
-            ["apps"] = true, ["writes"] = Missions, ["hears"] = true,
+            ["apps"] = true, ["writes"] = Missions, ["hears"] = true, ["files"] = FilesMost(),
         };
+        if (_waits is { } waits) o["waits"] = waits.Ids.Count(f => !Files.All(waits.From, [f]));
         if (Task is { } t)
         {
             o["task"] = new JsonObject { ["id"] = t.Id, ["title"] = Cut(t.Title, 600), ["ended"] = t.Ended is not null, ["landed"] = t.Landed, ["problem"] = t.Problem, ["end"] = _end };

@@ -31,6 +31,6 @@
     <Resource Include="Assets\*.png" />
     <Resource Include="Assets\*.ico" />
   </ItemGroup>
-  <ItemGroup><Content Include="raptra_windows.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_tongue.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_live.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_agent.py" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup><Content Include="raptra_windows.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_tongue.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_live.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_files.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_agent.py" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="Raptra.Tests" /></ItemGroup>
 </Project>
