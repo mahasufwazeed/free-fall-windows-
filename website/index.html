@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Raptra. Say it, and your PC does it.</title>
+<meta name="description" content="Raptra sees your screen, finds the right button and presses it. Talk, type, or send an order from your phone. Free and open source, for Windows, Mac, Android and iPhone.">
+<meta name="theme-color" content="#0a0c0f">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Raptra. Say it, and your PC does it.">
+<meta property="og:description" content="It sees your screen, finds the right button and presses it. Free and open source, for Windows, Mac, Android and iPhone.">
+<meta property="og:image" content="pictures/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="pictures/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="pictures/icon-180.png">
+<link rel="preload" href="fonts/display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/text.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<script type="module" src="js/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+
+<svg class="store" aria-hidden="true">
+  <symbol id="raptor" viewBox="0 13 100 87"><path class="r-head" d="M0 15 L30 22 L45 35 L50 32.5 L55 35 L70 22 L100 15 L88 36 L70 42 L54.5 50.5 L59 62 L56 80 L50 98 L44 80 L41 62 L45.5 50.5 L30 42 L12 36 Z M17 49.5 L25 60 L37.5 63 L40 79 L27 68 Z M83 49.5 L75 60 L62.5 63 L60 79 L73 68 Z"/><path class="r-shade" d="M50 32.5 L55 35 L70 22 L100 15 L88 36 L70 42 L54.5 50.5 L59 62 L56 80 L50 98 Z M83 49.5 L75 60 L62.5 63 L60 79 L73 68 Z"/><path class="r-eyes" d="M14.5 40 L30 46 L41.5 52 L38 58.5 L25.5 56 Z M85.5 40 L70 46 L58.5 52 L62 58.5 L74.5 56 Z"/></symbol>
+  <symbol id="eyes" viewBox="10 36 80 26"><path d="M14.5 40 L30 46 L41.5 52 L38 58.5 L25.5 56 Z M85.5 40 L70 46 L58.5 52 L62 58.5 L74.5 56 Z"/></symbol>
+  <symbol id="word" viewBox="0 0 533 100"><g fill-rule="evenodd"><path d="M0 0H60L78 18V44L64 58.5L80 100H55.5L41.5 64H31L22 73V100H0ZM22 20V44H50L56 38V26L50 20Z"/><path transform="translate(85)" d="M32 0H56L88 100H64.5L44 33L23.5 100H0Z"/><path transform="translate(184)" d="M0 0H60L78 18V46L60 64H31L22 73V100H0ZM22 20V44H50L56 38V26L50 20Z"/><path transform="translate(269)" d="M0 0H82L75 20H52V91L41 100L30 91V20H7Z"/><path transform="translate(360)" d="M0 0H60L78 18V44L64 58.5L80 100H55.5L41.5 64H31L22 73V100H0ZM22 20V44H50L56 38V26L50 20Z"/><path transform="translate(445)" d="M32 0H56L88 100H64.5L44 33L23.5 100H0Z"/></g></symbol>
+  <symbol id="i-down" viewBox="0 0 20 20"><path d="M10 2v11M5.5 8.8 10 13.3l4.5-4.5M3 17.5h14" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 20 20"><path d="M10 2.2a2.6 2.6 0 0 1 2.6 2.6v4.8a2.6 2.6 0 0 1-5.2 0V4.8A2.6 2.6 0 0 1 10 2.2Z" fill="currentColor"/><path d="M4.6 9.4a5.4 5.4 0 0 0 10.8 0M10 14.8v3.4" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-go" viewBox="0 0 20 20"><path d="M2.5 3 18 10 2.5 17l1.8-7Z" fill="currentColor"/></symbol>
+  <symbol id="i-x" viewBox="0 0 20 20"><path d="M4 4l12 12M16 4 4 16" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-win" viewBox="0 0 24 24"><path fill="currentColor" d="M1 3.4 10.6 2v9.5H1ZM11.8 1.8 23 .2v11.3H11.8ZM1 12.7h9.6v9.4L1 20.8ZM11.8 12.7H23v11.1l-11.2-1.5Z"/></symbol>
+  <symbol id="i-android" viewBox="0 0 24 24"><path fill="currentColor" d="M1.5 18.2a10.5 10.5 0 0 1 5.3-8.5L4.9 6.4a.6.6 0 0 1 1-.6l2 3.4a11 11 0 0 1 8.2 0l2-3.4a.6.6 0 0 1 1 .6l-1.9 3.3a10.5 10.5 0 0 1 5.3 8.5ZM7.3 15.2a1.1 1.1 0 1 0 0-2.2 1.1 1.1 0 0 0 0 2.2Zm9.4 0a1.1 1.1 0 1 0 0-2.2 1.1 1.1 0 0 0 0 2.2Z"/></symbol>
+  <symbol id="i-apple" viewBox="0 0 24 24"><path fill="currentColor" d="M16.9 0c.1 2.9-2.2 5.3-5 5.2C11.700 2.500 14.200.1 16.900 0ZM21 8.200c-3.900 2.500-3.500 7.500.700 9.200-1.300 3.300-3.100 6.500-5.500 6.500-1.700 0-2.200-1-4.200-1s-2.600 1-4.200 1C5.300 24 1.900 17.600 1.900 12.600c0-4 2.600-6.700 5.500-6.700 1.900 0 3.300 1.200 4.700 1.200 1.300 0 2.900-1.300 5.100-1.300 1.500 0 2.900.900 3.800 2.400Z"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M7 1.500h10A1.500 1.500 0 0 1 18.500 3v18a1.500 1.500 0 0 1-1.500 1.500H7A1.500 1.500 0 0 1 5.500 21V3A1.500 1.500 0 0 1 7 1.500ZM10 4h4"/></symbol>
+</svg>
+
+<header class="top" id="top">
+  <a class="logo" href="#top" aria-label="Raptra, to the top"><svg class="mark"><use href="#raptor"/></svg><svg class="name"><use href="#word"/></svg></a>
+  <nav aria-label="Parts of this page" id="nav">
+    <a href="#strike">How it works</a><a href="#phone">Phone</a><a href="#safety">Safety</a><a href="#maker">Maker</a><a href="#questions">Questions</a><a href="https://github.com/mahasufwazeed/raptra">GitHub</a>
+  </nav>
+  <a class="btn small" href="#download" data-say="get raptra">Get Raptra</a>
+  <button class="burger" aria-expanded="false" aria-controls="nav" aria-label="Menu"><i></i><i></i></button>
+</header>
+
+<main id="main">
+
+<section class="hero" data-names="start beginning top home hero raptor crest">
+  <canvas id="feathers" aria-hidden="true"></canvas>
+  <img class="still" src="pictures/head.webp" width="880" height="880" alt="" fetchpriority="high">
+  <canvas id="crest" role="img" aria-label="The raptor of Raptra, made of steel. Its eyes glow and follow your pointer."></canvas>
+  <div class="hero-text">
+    <h1>Say it.<br>Your PC does it.</h1>
+    <div class="hero-side">
+      <p>Raptra sees your screen, finds the right button and presses it. Talk to it, type, or send the order from your phone.</p>
+      <div class="row"><a class="btn" id="main-get" href="#download"><svg><use href="#i-down"/></svg><span>Download for Windows</span></a><a class="btn line" href="#download">All devices</a></div>
+      <p class="tiny">Free and open source. Version <span data-version>1.3.0</span></p>
+    </div>
+  </div>
+</section>
+
+<section class="strike" id="strike" data-names="how it works sees dives strikes demo tour explain" aria-label="How it works">
+  <div class="pin">
+    <ol class="acts">
+      <li class="on"><h2>Sees.</h2><p>It reads your windows like you do: buttons, fields, prices. Password fields are black in every picture it takes.</p></li>
+      <li><h2>Dives.</h2><p>It goes straight to the one right spot, even in a window that lies behind the one you are working in.</p></li>
+      <li><h2>Strikes.</h2><p>It clicks and types. Then it looks again to see whether it worked, and finds another way if it did not.</p></li>
+    </ol>
+    <div class="desk" role="img" aria-label="A drawn PC screen with a lamp shop and a note. Raptra gets the order “Write the price of the table lamp into the note”, finds the price, 49 euros, and types it into the note.">
+      <div class="win shop"><b class="bar"><i></i>Shop</b><h3>Lamps</h3>
+        <div class="lamps">
+          <div><svg viewBox="0 0 60 60"><path d="M20 12h20l9 22H11Z" fill="#e8a33a"/><path d="M30 34v16M20 50h20" stroke="#30363a" stroke-width="3"/></svg><span>Table lamp</span><b id="price">49 €</b></div>
+          <div><svg viewBox="0 0 60 60"><path d="M30 2v16" stroke="#30363a" stroke-width="2"/><path d="M10 38a20 20 0 0 1 40 0Z" fill="#4d8794"/><circle cx="30" cy="41" r="6" fill="#ffe08a"/></svg><span>Hanging lamp</span><b>79 €</b></div>
+          <div><svg viewBox="0 0 60 60"><path d="M22 52h20M30 52 20 32l18-14" stroke="#30363a" stroke-width="3" fill="none"/><path d="m33 8 16 13-16 9Z" fill="#c1503d"/></svg><span>Desk lamp</span><b>38 €</b></div>
+        </div></div>
+      <div class="win note"><b class="bar"><i></i>Note</b><pre>For the living room
+
+- curtains   ordered
+- shelf      Friday
+- lamp       <span id="typed"></span></pre></div>
+      <div class="scan"></div>
+      <div class="frames" aria-hidden="true"></div>
+      <svg class="hunter" aria-hidden="true"><use href="#raptor"/></svg>
+      <p class="heard"><span></span></p>
+    </div>
+  </div>
+</section>
+
+<section class="orders bone" id="orders" data-names="orders examples what can you do say commands list">
+  <div class="wide">
+    <h2>What you can ask it to do</h2>
+    <ul>
+      <li class="on"><button aria-expanded="true">“Open YouTube”</button><p>Done at once. Clear orders are understood on your PC, without a model and without the internet.</p></li>
+      <li><button aria-expanded="false">“Find the three cheapest flights to Berlin and put them in a table”</button><p>It makes a plan and goes through it part by part. When something fails, it looks at the screen and finds another way.</p></li>
+      <li><button aria-expanded="false">“Message Anna: I am on my way”</button><p>It finds Anna in your contacts and writes the message. Then it asks you, and only then it is sent.</p></li>
+      <li><button aria-expanded="false">“Tell me when the export is done, then shut down”</button><p>Go and do something else. It keeps an eye on it, rings on the PC and on your phone, and does the rest.</p></li>
+      <li><button aria-expanded="false">“Send the newest download to my phone”</button><p>The file goes to your phone, encrypted, wherever you are.</p></li>
+      <li><button aria-expanded="false">“Run invoices”</button><p>Save anything as a workflow and start it with one word, or let it run by itself every weekday at 8:30.</p></li>
+      <li lang="ta"><button aria-expanded="false">“சென்னைக்கு அடுத்த ரயில் எப்போது?”</button><p lang="en">Ask in Tamil, and it answers in Tamil. Hindi, Telugu, Malayalam, Kannada and others work, too.</p></li>
+      <li><button aria-expanded="false">“Seal the PC”</button><p>The display is blurred, keyboard and mouse are off, and you work on from your phone.</p></li>
+    </ul>
+    <p class="more"><a href="https://github.com/mahasufwazeed/raptra/blob/main/docs/orders.md">All orders in the handbook</a></p>
+  </div>
+</section>
+
+<section class="phone" id="phone" data-names="phone mobile android iphone pocket anywhere remote app">
+  <div class="wide">
+    <div class="phone-text">
+      <h2>Your PC, from anywhere</h2>
+      <p>On the bus, abroad, or on the sofa: any network will do, and nothing has to be changed in your router.</p>
+      <div class="picks" role="tablist" aria-label="What the phone can do">
+        <button role="tab" aria-selected="true" data-text="Tap the +, take a photo of the bill and say what is to become of it. Photos, videos, PDFs and other files go to the PC, and files from the PC come back.">Send a photo with an order</button>
+        <button role="tab" aria-selected="false" data-text="See the screen of your PC move, and talk with it like on a call. Talking live needs your own Gemini or OpenAI key.">Watch it work, live</button>
+        <button role="tab" aria-selected="false" data-text="“Tell me when the download is finished.” Close the app. Your phone rings when it has happened.">Be told when it is done</button>
+        <button role="tab" aria-selected="false" data-text="Before it sends, deletes or pays, the question comes to your phone. No answer means no.">Say yes or no</button>
+        <button role="tab" aria-selected="false" data-text="Lock display, keyboard and mouse for everybody at the desk. Your phone works on.">Seal the PC</button>
+        <button role="tab" aria-selected="false" data-text="The same on an iPhone, as a page on your home screen. It works while it is open, and can send you a message when it is closed.">Use an iPhone</button>
+      </div>
+      <p class="pick-text" role="status"></p>
+    </div>
+    <div class="fan">
+      <figure><img src="pictures/android-photo.webp" width="600" height="1333" alt="Raptra for Android: a photo of a bill goes along with the order “Add it to my expenses”"></figure>
+      <figure><img src="pictures/android-live.webp" width="600" height="1333" loading="lazy" alt="Raptra for Android: the live view of the PC, and the answer “The table lamp costs 49 euros. It is in your note now.”"></figure>
+      <figure><img src="pictures/android-watch.webp" width="600" height="1333" loading="lazy" alt="Raptra for Android keeps watch until the download is finished: 43 percent"></figure>
+      <figure><img src="pictures/android-ask.webp" width="600" height="1333" loading="lazy" alt="Raptra asks on the phone: Press “Delete account”? No, or Do it now"></figure>
+      <figure><img src="pictures/android-seal.webp" width="600" height="1333" loading="lazy" alt="Seal the PC: display, keyboard and mouse are locked"></figure>
+      <figure class="ios"><img src="pictures/iphone-watch.webp" width="414" height="900" loading="lazy" alt="Raptra on an iPhone keeps watch until the download is finished"></figure>
+    </div>
+  </div>
+</section>
+
+<section class="safety" id="safety" data-names="safety safe risk asks question dangerous permission">
+  <div class="wide">
+    <div class="safe-text">
+      <h2>Nothing risky without you</h2>
+      <ul class="rules">
+        <li>It asks before it <b>sends, deletes or pays</b>, and before it closes, restarts or shuts down anything.</li>
+        <li>It reads the name of the button right before the click. <b>A model that aims wrong is stopped, too.</b></li>
+        <li><b>Passwords, signing in and payments</b> need your own click. Anyone in the room could say yes.</li>
+        <li><kbd>Esc</kbd> <kbd>Esc</kbd> stops everything, at any moment.</li>
+      </ul>
+    </div>
+    <div class="mail">
+      <div class="win"><b class="bar"><i></i>Mail</b>
+        <dl><dt>To</dt><dd>Priya Raman</dd><dt>Subject</dt><dd>The lamp for the living room</dd></dl>
+        <p>Hi Priya,<br>it costs 49 €. Shall I order two?</p>
+        <button id="send" data-risky="Nothing is really sent here.">Send</button> <span id="sent" role="status"></span>
+      </div>
+      <p class="tiny">Try it: press Send, or tell this page “press Send”.</p>
+    </div>
+  </div>
+
+  <div class="wide stances" id="stances" data-names="stances scout shadow strike coach control modes">
+    <h2>You decide how far it goes</h2>
+    <div class="four">
+      <article style="--c:#4fc3ff"><svg><use href="#eyes"/></svg><h3>Coach</h3><p>Draws on your screen and shows you how. You do the clicking.</p></article>
+      <article style="--c:#b18cff"><svg><use href="#eyes"/></svg><h3>Scout</h3><p>Shows every step it would take, and touches nothing.</p></article>
+      <article style="--c:#c8ff2e"><svg><use href="#eyes"/></svg><h3>Shadow</h3><p>Works inside your apps, unseen. Your mouse and keyboard stay yours. For every day.</p></article>
+      <article style="--c:#ffb224"><svg><use href="#eyes"/></svg><h3>Strike</h3><p>Takes the real mouse and keyboard, for stubborn apps. Off until you allow it.</p></article>
+    </div>
+  </div>
+</section>
+
+<section class="privacy bone" id="privacy" data-names="privacy data leaves private security encrypted">
+  <div class="wide">
+    <h2>What leaves your PC</h2>
+    <fieldset class="switch"><legend>You choose the brain</legend>
+      <label><input type="radio" name="brain" value="local" checked><span>Local, with Ollama</span></label>
+      <label><input type="radio" name="brain" value="cloud"><span>Gemini, OpenAI, Anthropic and others</span></label>
+    </fieldset>
+    <table>
+      <tbody>
+        <tr><th scope="row">Your order and pictures of the screen</th><td data-local="Stay on your PC" data-cloud="Go to that company, only after you agreed to it by name">Stay on your PC</td></tr>
+        <tr><th scope="row">Your voice</th><td data-local="English is written down on your PC" data-cloud="Stays on your PC in English. Goes to Google or OpenAI only if you choose them to write it down, or while you talk live">English is written down on your PC</td></tr>
+        <tr><th scope="row">What passes between phone and PC</th><td data-both="Encrypted before it leaves either of them. The relay sees that something passes, never what">Encrypted before it leaves either of them. The relay sees that something passes, never what</td></tr>
+        <tr><th scope="row">Settings, history, memory, contacts</th><td data-local="Stay on your PC, where you can read and delete them" data-cloud="Stay on your PC. Only what fits an order goes along with it">Stay on your PC, where you can read and delete them</td></tr>
+        <tr><th scope="row">Passwords</th><td data-both="Never. Password fields and password managers are black in every picture">Never. Password fields and password managers are black in every picture</td></tr>
+      </tbody>
+    </table>
+    <p class="more"><a href="https://github.com/mahasufwazeed/raptra#what-leaves-your-pc">The whole list</a></p>
+  </div>
+</section>
+
+<section class="download" id="download" data-names="download downloads get install setup installer files">
+  <div class="wide">
+    <h2>Get Raptra <span data-version>1.3.0</span></h2>
+    <p class="lead">Free, for every device. The phone apps need Raptra on your PC or Mac.</p>
+    <div class="list" id="list">
+
+      <article data-os="windows">
+        <svg class="os"><use href="#i-win"/></svg>
+        <div class="who"><h3>Windows</h3><p>Windows 10 (2004 or newer) and 11, 64-bit</p></div>
+        <div class="get"><a class="btn ink" data-file="RaptraSetup.exe" href="https://github.com/mahasufwazeed/raptra/releases/latest/download/RaptraSetup.exe"><svg><use href="#i-down"/></svg><span>Download for Windows</span></a><small><span data-size="RaptraSetup.exe">230 MB</span></small></div>
+        <details><summary>The first start</summary>
+          <ol><li>Open <b>RaptraSetup.exe</b>. It installs for you only, without administrator rights.</li><li>The file is not signed by a company. If Windows says it protected your PC, choose <b>More info</b>, then <b>Run anyway</b>.</li><li>Pick a brain, and hold <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> to talk.</li></ol>
+          <p class="sum">SHA-256 <code data-sum="RaptraSetup.exe">6ad0392c76a28c435bae48f27d62cf14e1dcbe1e45d5d5efd0c72580377c5710</code></p></details>
+      </article>
+
+      <article data-os="android">
+        <svg class="os"><use href="#i-android"/></svg>
+        <div class="who"><h3>Android</h3><p>Android 8 or newer</p></div>
+        <div class="get"><a class="btn ink" data-file="Raptra-Android.apk" href="https://github.com/mahasufwazeed/raptra/releases/latest/download/Raptra-Android.apk"><svg><use href="#i-down"/></svg><span>Download for Android</span></a><small><span data-size="Raptra-Android.apk">44 MB</span></small></div>
+        <details><summary>The first start</summary>
+          <ol><li>Open the file on the phone. It is not from the Play Store, so Android asks whether your browser may install apps.</li><li>On the PC: Settings &gt; Phone &gt; <b>Connect a phone</b>.</li><li>On the phone: <b>Scan the code</b>. When both show the same four digits, choose <b>Allow</b> on the PC.</li></ol>
+          <p class="sum">SHA-256 <code data-sum="Raptra-Android.apk">327e5ce53e0e47146580a9384cb2e4324f504dfee2f9b9cec1a729fc05c50136</code></p></details>
+      </article>
+
+      <article data-os="ios">
+        <svg class="os"><use href="#i-phone"/></svg>
+        <div class="who"><h3>iPhone and iPad</h3><p>iOS 16.4 or newer. Not in the App Store: it is a page that lives on your home screen like an app</p></div>
+        <div class="get"><a class="btn ink" id="ios-get" href="https://mahasufwazeed.github.io/raptra/"><svg><use href="#i-phone"/></svg><span>Get it on your iPhone</span></a><small>Nothing to download</small></div>
+        <div class="code" id="ios-code" hidden><img src="pictures/iphone-code.svg" width="160" height="160" alt="Code with the address mahasufwazeed.github.io/raptra"><p>Point the camera of your iPhone here. Or open <a href="https://mahasufwazeed.github.io/raptra/">mahasufwazeed.github.io/raptra</a> on it.</p></div>
+        <details><summary>The first start</summary>
+          <ol><li>On the PC: Settings &gt; Phone &gt; <b>Connect a phone</b> &gt; <b>iPhone</b>, and point the camera at the code there.</li><li>In Safari: <b>Share</b>, then <b>Add to Home Screen</b>.</li><li>Open Raptra from the home screen and tap <b>Link</b>. When both show the same four digits, choose <b>Allow</b> on the PC.</li></ol></details>
+      </article>
+
+      <article data-os="mac">
+        <svg class="os"><use href="#i-apple"/></svg>
+        <div class="who"><h3>Mac <em>Preview</em></h3><p>macOS 14 or newer</p></div>
+        <div class="get two"><a class="btn ink" data-file="Raptra-Mac-Apple.zip" href="https://github.com/mahasufwazeed/raptra/releases/latest/download/Raptra-Mac-Apple.zip"><svg><use href="#i-down"/></svg><span>Mac with Apple chip</span></a><small>M1 or newer, <span data-size="Raptra-Mac-Apple.zip">91 MB</span></small><a class="btn ink line" data-file="Raptra-Mac-Intel.zip" href="https://github.com/mahasufwazeed/raptra/releases/latest/download/Raptra-Mac-Intel.zip"><svg><use href="#i-down"/></svg><span>Mac with Intel</span></a><small><span data-size="Raptra-Mac-Intel.zip">90 MB</span></small></div>
+        <details><summary>The first start</summary>
+          <ol><li>Unpack the file and move Raptra into <b>Applications</b>. Which Mac you have is in the Apple menu &gt; <b>About This Mac</b>.</li><li>Open it once. macOS says it cannot check who made it, because it is not registered with Apple.</li><li>System Settings &gt; <b>Privacy &amp; Security</b> &gt; <b>Open Anyway</b>. Then allow what Raptra asks for.</li></ol>
+          <p class="sum">SHA-256, Apple chip <code data-sum="Raptra-Mac-Apple.zip">55cf5cd284925a608b4a87a02ecdf77852f921622fc574b4134a26edca2d7a80</code></p>
+          <p class="sum">SHA-256, Intel <code data-sum="Raptra-Mac-Intel.zip">51a0df398403acd9cf055efd2cf35917a949f71ec7088ca6b3b71cca1d137dfd</code></p></details>
+      </article>
+    </div>
+    <p class="more"><a href="https://github.com/mahasufwazeed/raptra/releases/latest">What is new in this version</a><a href="https://github.com/mahasufwazeed/raptra/releases">All versions</a></p>
+  </div>
+</section>
+
+<section class="first" id="first" data-names="first minute begin keys shortcuts brain">
+  <div class="wide">
+    <h2>Your first minute</h2>
+    <ol>
+      <li><h3>Pick a brain</h3><p><b>Demo</b> needs nothing and only plans. <b>Local</b> runs on your own graphics card with Ollama. Or use your own key for Gemini, OpenAI, Anthropic and others. You pay them for what you use, and Raptra nothing.</p></li>
+      <li><h3>Say what you want</h3><p>Hold <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd>, say “open Calculator”, and let go. Or switch on <b>Hey Raptra</b> and just say its name. The name is heard on your PC, by a small model of its own.</p></li>
+      <li><h3>Stop it whenever you like</h3><p>Press <kbd>Esc</kbd> twice. <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>R</kbd> opens its window, where you see the plan and every step.</p></li>
+    </ol>
+    <img class="deck" src="pictures/deck.webp" width="1200" height="1041" loading="lazy" alt="The window of Raptra on the PC, at work on “Write the price of the table lamp into the note”, with its plan and its steps">
+  </div>
+</section>
+
+<section class="maker" id="maker" data-names="maker about author developer who made contact team">
+  <div class="wide">
+    <figure><img src="pictures/maker.webp" width="400" height="400" loading="lazy" alt="Mohamed Mahasuf Wazeed"></figure>
+    <div>
+      <h2>Made in Chennai</h2>
+      <p class="lead">What if you could ask your computer to move a price into a note, and watch it find the right place to type? That is the idea behind Raptra.</p>
+      <p>I am Mohamed Mahasuf Wazeed, a full-stack developer who studies AI and Data Science at VISTAS, graduating in 2028. My work at Twelve Space Studio includes Boring360, a platform for 360° photography and virtual tours.</p>
+      <p>I also made <a href="https://agriveda-ai.vercel.app/">AgriVeda AI</a> for planning a farm, <a href="https://part-rose.vercel.app/">PART</a> for finding work nearby, and <a href="https://github.com/mahasufwazeed/FinX-">FinX</a> for tracking milestone payments.</p>
+      <p class="more"><a href="https://masuu-portfolio.vercel.app/">Portfolio</a><a href="https://github.com/mahasufwazeed">GitHub</a><a href="https://www.linkedin.com/in/mohamed-mahasuf-wazeed-599623300">LinkedIn</a><a href="mailto:Mohamedmahasufwazeed@gmail.com">Write to me</a></p>
+    </div>
+  </div>
+</section>
+
+<section class="questions" id="questions" data-names="questions faq help answers">
+  <div class="wide">
+    <h2>Questions</h2>
+    <div class="faq">
+      <details><summary>Is it really free?</summary><p>Yes. Raptra is open source under the MIT License. If you use a model from a company, such as Gemini or OpenAI, you pay that company for what you use. A local model with Ollama costs nothing.</p></details>
+      <details><summary>Does it work without the internet?</summary><p>Clear orders such as “open Notepad”, “click Save” or “volume 40”, timers and sums do. Larger tasks need a model: with a local one they work without the internet, too, as far as the task itself does.</p></details>
+      <details><summary>Is there an app in the App Store or the Play Store?</summary><p>No. For Android you download the app from GitHub. On an iPhone, Raptra is a page that you put on your home screen.</p></details>
+      <details><summary>Why does Windows or macOS warn me?</summary><p>Because the files are not signed by a company. Each file on GitHub has a SHA-256, a kind of fingerprint. It is under “The first start” of each download here, so you can check that you got the right one.</p></details>
+      <details><summary>Can I talk to it in Tamil?</summary><p>Yes, and it answers in Tamil. Clear orders work in Tamil as well: “நோட்பேட் ஓபன் பண்ணு”. English is written down on your PC. For other languages Google or OpenAI understand more, if you let them.</p></details>
+      <details><summary>How far may my phone be from the PC?</summary><p>As far as you like. Both only have to be on the internet, each on whatever network it likes. The PC has to be on, awake and unlocked, with Raptra running.</p></details>
+      <details><summary>What can it not do?</summary><p>It cannot act in apps that run as administrator, or answer the permission prompt of Windows. The Mac version is a preview. When it is not sure what you said, it asks again. It never acts on a guess.</p></details>
+      <details><summary>What if a task gets interrupted?</summary><p>Say “continue the task”, or let the window of Raptra go on with it. What is done is not done again. A long task pauses by itself after 20 minutes. You can change that in Settings &gt; General.</p></details>
+      <details><summary>What does it remember, and can I delete that?</summary><p>What you asked for, how it went, and what you tell it to remember. All of it is on your PC. In Settings &gt; Memory you switch it on or off, read it, and delete single entries or everything. Or say “forget about the old address”.</p></details>
+      <details><summary>Is there a version for Linux?</summary><p>Not yet.</p></details>
+    </div>
+    <p class="more"><a href="https://github.com/mahasufwazeed/raptra/issues">Ask something else on GitHub</a></p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wide cols">
+    <div><h3>Raptra</h3><a href="#download">Downloads</a><a href="https://github.com/mahasufwazeed/raptra/releases">All versions</a><a href="https://github.com/mahasufwazeed/raptra">Source code</a></div>
+    <div><h3>Handbook</h3><a href="https://github.com/mahasufwazeed/raptra/blob/main/docs/orders.md">Orders</a><a href="https://github.com/mahasufwazeed/raptra/blob/main/docs/hey-raptra.md">Hey Raptra</a><a href="https://github.com/mahasufwazeed/raptra/blob/main/docs/phone.md">Android</a><a href="https://github.com/mahasufwazeed/raptra/blob/main/docs/iphone.md">iPhone</a><a href="https://github.com/mahasufwazeed/raptra/blob/main/docs/mac.md">Mac</a></div>
+    <div><h3>Take part</h3><a href="https://github.com/mahasufwazeed/raptra/blob/main/CONTRIBUTING.md">Contributing</a><a href="https://github.com/mahasufwazeed/raptra/issues">Report a problem</a><a href="https://github.com/mahasufwazeed/raptra/blob/main/SECURITY.md">Report a security hole</a></div>
+    <div class="legal"><p>Open source under the <a href="https://github.com/mahasufwazeed/raptra/blob/main/LICENSE">MIT License</a>. The part that plans the steps is <a href="https://github.com/walidboulanouar/freefall">Freefall</a> by the Freefall contributors, also under the MIT License. Raptra is not made or endorsed by them.</p><p>This website sets no cookies and counts nobody. It asks GitHub which version is the newest. If you speak to it, your browser writes that down, and Chrome or Safari may send the sound to Google or Apple for it.</p><p>Google, Gemini, OpenAI, Anthropic, Microsoft, Windows, Android, Apple, iPhone and Mac are names of their owners. This project has nothing to do with them.</p></div>
+  </div>
+  <svg class="giant" aria-hidden="true"><use href="#word"/></svg>
+</footer>
+
+<div class="dock" id="dock">
+  <div class="hints" id="hints" hidden></div>
+  <div class="answer" id="answer" role="status" hidden><p></p><div class="row" hidden><button class="btn line" id="no">No</button><button class="btn" id="yes">Do it now</button></div><i class="left"></i></div>
+  <form id="order" autocomplete="off">
+    <button type="button" class="open" aria-label="Give this page an order"><svg class="mark"><use href="#raptor"/></svg></button>
+    <input id="say" type="text" aria-label="Give this page an order" placeholder="Give this page an order" enterkeyhint="go" maxlength="120">
+    <button type="button" class="lang" id="lang" hidden aria-label="Language you speak: English">EN</button>
+    <button type="button" class="mic" id="mic" hidden aria-label="Say the order"><svg><use href="#i-mic"/></svg></button>
+    <button class="go" aria-label="Do it"><svg><use href="#i-go"/></svg></button>
+  </form>
+</div>
+<div id="sealed" hidden role="dialog" aria-modal="true" aria-label="This page is sealed"><svg class="mark"><use href="#raptor"/></svg><h2>Sealed</h2><p>On a real PC, only your phone could open it now.</p><button class="btn">Open the seal</button></div>
+</body>
+</html>
