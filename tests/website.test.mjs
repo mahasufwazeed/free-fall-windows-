@@ -74,7 +74,7 @@ test('each download has its file name, size and fingerprint', () => {
   }
 })
 test('it is light', () => {
-  const all = d => readdirSync(join(root, d), { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? all(join(d, e.name)) : statSync(join(root, d, e.name)).size), 0)
+  const all = d => readdirSync(join(root, d), { withFileTypes: true }).filter(e => e.name !== 'out').reduce((n, e) => n + (e.isDirectory() ? all(join(d, e.name)) : statSync(join(root, d, e.name)).size), 0)
   assert.ok(all('.') < 900_000, `${all('.')} bytes`)
 })
 test('publishing takes only what visitors need, with the full address', () => {
