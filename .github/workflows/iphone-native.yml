@@ -1,0 +1,46 @@
+name: Native iPhone
+on:
+  push:
+    branches: [feat/swift-iphone]
+    paths: ['iphone/**', 'tools/native_iphone_test.mjs', '.github/workflows/iphone-native.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: macos-15-intel
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build iPhone app
+        run: |
+          xcodebuild -version
+          xcodebuild -quiet -project iphone/Raptra.xcodeproj -scheme Raptra -configuration Release -destination 'generic/platform=iOS' -derivedDataPath out/device CODE_SIGNING_ALLOWED=NO build
+          mkdir -p out/Payload
+          cp -R out/device/Build/Products/Release-iphoneos/Raptra.app out/Payload/
+          cd out
+          file Payload/Raptra.app/Raptra
+          lipo Payload/Raptra.app/Raptra -verify_arch arm64
+          if otool -L Payload/Raptra.app/Raptra | grep -q 'WebKit.framework'; then exit 1; fi
+          zip -qry Raptra-unsigned.ipa Payload
+          shasum -a 256 Raptra-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Raptra-iPhone
+          path: out/Raptra-unsigned.ipa
+          if-no-files-found: error
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - name: Build simulator and local Mac test host
+        run: |
+          id=$(xcrun simctl list devices available -j | jq -er '[.devices|to_entries[]|select(.key|contains("iOS-18"))|.value[]|select(.name|startswith("iPhone"))][-1].udid')
+          echo "IPHONE_ID=$id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$id"
+          xcodebuild -quiet -project iphone/Raptra.xcodeproj -scheme Raptra -destination "platform=iOS Simulator,id=$id" -derivedDataPath out/sim build-for-testing
+          sh tools/mac.sh out/mac
+          dotnet build tests/Raptra.Mac.Tests -c Debug -o out/tests --nologo -v q
+          cp out/mac/libraptra.dylib out/tests/
+          xcrun simctl bootstatus "$id" -b
+      - name: Pair and refuse a simulated risky request
+        run: RAPTRA_TESTS="$PWD/out/tests/Raptra.Mac.Tests" node tools/native_iphone_test.mjs
