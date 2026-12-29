@@ -128,7 +128,7 @@ Switch it on once in Settings > Voice > **Hey Raptra**. A small model on your PC
 ## In your pocket
 
 <p align="center">
-  <img src="assets/phone.png" alt="Four screens of Raptra for Android: orders and shortcuts, the live view of the PC, a question with No and Do it now, and the sealed PC." width="100%">
+  <img src="assets/phone.png" alt="Four screens of Raptra for Android: a photo of a bill goes along with the order “Add it to my expenses”, the live view of the PC, a question with No and Do it now, and the sealed PC." width="100%">
 </p>
 
 1. Install [Raptra-Android.apk](../../releases/latest/download/Raptra-Android.apk) on the phone.

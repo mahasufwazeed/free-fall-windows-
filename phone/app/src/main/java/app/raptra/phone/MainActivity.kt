@@ -361,6 +361,8 @@ private fun Remote(app: App) {
             }
         }
     }
+    // The keyboard belongs to the field on this page. Another page over it would open half covered.
+    LaunchedEffect(looking, settings, sealing) { if (looking || settings || sealing) focus.clearFocus() }
     // What lies under another page is not read aloud.
     val under = Modifier.fillMaxSize().safeDrawingPadding().imePadding().then(if (looking || settings || sealing) Modifier.clearAndSetSemantics {} else Modifier)
     // Held sideways, the page is on the left and everything to talk with on the right, as in the live view.

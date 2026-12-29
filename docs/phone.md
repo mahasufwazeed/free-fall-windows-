@@ -2,7 +2,7 @@
 
 Give the order on your phone, and Raptra strikes on your PC, in the same Wi-Fi or in any other network. For Android 8 or newer. [Back to the front page](../README.md)
 
-<img src="../assets/phone.png" alt="Four screens of Raptra for Android: orders and shortcuts, the live view of the PC, a question with No and Do it now, and the sealed PC." width="100%">
+<img src="../assets/phone.png" alt="Four screens of Raptra for Android: a photo of a bill goes along with the order “Add it to my expenses”, the live view of the PC, a question with No and Do it now, and the sealed PC." width="100%">
 
 ## Link them once
 
