@@ -18,9 +18,17 @@ export async function pc(port, { picture, relay = `tcp://127.0.0.1:${port}`, env
     const w = { what, done: x => { clearTimeout(t); done(x) } }, t = setTimeout(() => no(new Error(`the PC never said ${what}. It said:\n${all.slice(-12).join('\n')}`)), ms)
     waits.push(w)
   })
-  const office = relay.includes('127.0.0.1') ? run('relay', String(port)) : null
+  let office = relay.includes('127.0.0.1') ? run('relay', String(port)) : null
   if (office) await says(/^relay /)
   const host = run('host', relay, ...(picture ? [picture] : []))
   const code = (await says(/^CODE /, 30_000)).slice(5)
-  return { code, says, all, cwd, forget: () => { all.length = 0 }, end: () => { host.kill(); office?.kill() } }
+  async function interruptRelay() {
+    if (!office || office.exitCode !== null) throw Error('Local relay unavailable')
+    const stopped = new Promise(resolve => office.once('exit', resolve))
+    office.kill()
+    await stopped
+    await new Promise(resolve => setTimeout(resolve, 6000))
+    office = run('relay', String(port))
+  }
+  return { code, says, all, cwd, interruptRelay, forget: () => { all.length = 0 }, end: () => { host.kill(); office?.kill() } }
 }

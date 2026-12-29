@@ -19,15 +19,18 @@ Mac-ல் Xcode install செய்து ஒரு முறை திறக�
 
 Optional shortcut
 If you already have an Apple Development certificate, an Xcode account and a paired iPhone,
-open Install-on-iPhone.command. It asks for confirmation before Xcode registers the device,
+open Install-on-iPhone.command. Xcode registers the selected device,
 signs the app and installs it. If macOS blocks the script, use the Xcode steps above.
-If you change the bundle ID in Xcode, use Xcode directly for future installs.
+Run Install-on-iPhone.command again to renew the existing app without deleting its data.
+Use --check to inspect prerequisites or --export to request a development IPA after launch.
+Signed archives are saved under ~/Library/Developer/Raptra/. The installer checks the
+bundle ID, code signature, device registration and profile expiration before installing.
 
 This project builds from source. An unsigned IPA cannot be installed by tapping it.
 Personal Team profiles expire after seven days. Re-run in Xcode with the same Apple Account
 and bundle identifier. Signing information stays on the Mac. No password belongs in this folder.
 
-The screen viewer requests snapshots roughly every 1.5 seconds. Dictation uses Apple Speech,
+The screen viewer streams live frames with a snapshot fallback. Dictation uses Apple Speech,
 preferring on-device recognition where supported. Commands require a separate tap on Send.
 Default Raptra relays are supported. Private relays require a compatible secure WebSocket address
 without embedded login credentials. For a stale connection, tap Settings → Reconnect.

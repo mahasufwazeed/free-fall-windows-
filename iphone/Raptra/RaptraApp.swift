@@ -45,6 +45,7 @@ final class Companion: ObservableObject {
     private var film = ScreenFilm()
     private var look: Int64 = 0
     private var watching: Timer?
+    private var lastLiveRequest = Date.distantPast
     private var timeout: Timer?
     private var answered = ""
     var question: Message? {
@@ -183,14 +184,22 @@ final class Companion: ObservableObject {
         watching = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.watching != nil, self.online else { return }
-                self.requestFrames()
-                if self.film.number == 0 { self.link?.ask("screen") }
+                // The desktop expires a stream after 65 seconds without a keepalive.
+                if self.film.number == 0 {
+                    self.link?.ask("screen")
+                }
+                if Date().timeIntervalSince(self.lastLiveRequest) >= (self.film.number == 0 ? 4 : 20) {
+                    self.requestFrames()
+                }
             }
         }
     }
 
     private func requestFrames() {
-        link?.ask("live", ["on": true, "look": look, "edge": 1280, "rate": 200,
+        lastLiveRequest = Date()
+        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        link?.ask("live", ["on": true, "look": look, "edge": lowPower ? 800 : 1280,
+                           "rate": lowPower ? 80 : 200,
                            "soft": true, "whole": film.number == 0])
     }
 
@@ -440,12 +449,20 @@ struct Home: View {
                 if model.listening { Text("Listening… Tap the waveform to finish.").font(.footnote) }
             }.panel().disabled(!model.online)
         }
-        HStack {
-            Button { screen = true } label: { Label("Screen", systemImage: "display") }
-            Button { model.apps = []; model.ask("apps"); apps = true } label: { Label("Apps", systemImage: "square.grid.2x2") }
-            Spacer()
-            Button("Stop", role: .destructive) { model.stopSpeech(); model.ask("stop") }
+        ViewThatFits(in: .horizontal) {
+            HStack { remoteActions }.fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading) { remoteActions }
         }.buttonStyle(.bordered).disabled(!model.online)
+        statusPanel
+    }
+
+    @ViewBuilder private var remoteActions: some View {
+        Button { screen = true } label: { Label("Screen", systemImage: "display") }
+        Button { model.apps = []; model.ask("apps"); apps = true } label: { Label("Apps", systemImage: "square.grid.2x2") }
+        Button("Stop", role: .destructive) { model.stopSpeech(); model.ask("stop") }
+    }
+
+    private var statusPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
             if !model.sent.isEmpty { Text(model.sent).font(.subheadline).foregroundColor(.secondary) }
             Text(model.state["line"] as? String ?? "Waiting for your Mac…").font(.headline)

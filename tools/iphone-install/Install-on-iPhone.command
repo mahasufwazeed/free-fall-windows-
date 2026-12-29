@@ -6,4 +6,4 @@ if ! xcrun --find xcodebuild >/dev/null 2>&1 || ! xcrun --find devicectl >/dev/n
     open 'https://apps.apple.com/app/xcode/id497799835'
     exit 1
 fi
-exec xcrun python3 install.py
+exec xcrun python3 install.py "$@"

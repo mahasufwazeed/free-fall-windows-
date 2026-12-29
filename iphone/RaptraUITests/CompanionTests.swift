@@ -54,6 +54,11 @@ final class CompanionTests: XCTestCase {
             app.buttons["Send command"].tap()
         }
         app.buttons["Done"].tap()
+        if ProcessInfo.processInfo.environment["RAPTRA_DROP_RELAY"] == "1" {
+            let offline = app.staticTexts.matching(NSPredicate(format: "label == 'Connecting…'")).firstMatch
+            XCTAssertTrue(offline.waitForExistence(timeout: 15))
+            XCTAssertTrue(linked.waitForExistence(timeout: 60))
+        }
         app.buttons["Settings"].tap()
         app.buttons["Reconnect"].tap()
         XCTAssertTrue(linked.waitForExistence(timeout: 45))
