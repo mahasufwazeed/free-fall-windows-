@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Raptra.Agent;
 using Raptra.Core;
 using Raptra.Native;
 using Raptra.Tests;
@@ -15,6 +16,12 @@ static class Whole
     static string _data = "", _app = "";
     static Process? _p;
     static readonly Uia Eyes = new();
+
+    /// Reads the window as the app does, and draws nothing.
+    public class NoOverlay : System.Reflection.DispatchProxy
+    {
+        protected override object? Invoke(System.Reflection.MethodInfo? m, object?[]? a) => m?.ReturnType is { IsValueType: true } t && t != typeof(void) ? Activator.CreateInstance(t) : null;
+    }
 
     static bool Until(Func<bool> f, double seconds = 8) => CodePhone.Until(f, seconds);
     static string Log(int n = 8) { try { using var f = new FileStream(Path.Combine(_data, "raptra.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite); return "\n" + string.Join("\n", new StreamReader(f).ReadToEnd().Split('\n').TakeLast(n)); } catch (IOException e) { return e.Message; } }
@@ -33,7 +40,7 @@ static class Whole
 
     static double Start(bool deck, object settings)
     {
-        Directory.CreateDirectory(_data);
+        Directory.CreateDirectory(Path.Combine(_data, "places"));
         File.WriteAllText(Path.Combine(_data, "settings.json"), JsonSerializer.Serialize(settings));
         return Again(deck);
     }
@@ -41,7 +48,7 @@ static class Whole
     {
         var i = new ProcessStartInfo(Path.Combine(_app, "Contents", "MacOS", "Raptra")) { UseShellExecute = false };
         if (!deck) i.ArgumentList.Add("--tray");
-        foreach (var (k, v) in new[] { ("RAPTRA_DATA", _data), ("RAPTRA_VAULT", Vault), ("RAPTRA_POWER", "pretend"), ("RAPTRA_SILENT", "1"), ("RAPTRA_MICROPHONE", Path.Combine(_data, "say.pcm")), ("FREEFALL_OLLAMA_BASE_URL", $"http://localhost:{ModelServer.Port}/v1") }) i.Environment[k] = v;
+        foreach (var (k, v) in new[] { ("RAPTRA_DATA", _data), ("RAPTRA_VAULT", Vault), ("RAPTRA_PLACES", Path.Combine(_data, "places")), ("RAPTRA_POWER", "pretend"), ("RAPTRA_SILENT", "1"), ("RAPTRA_MICROPHONE", Path.Combine(_data, "say.pcm")), ("FREEFALL_OLLAMA_BASE_URL", $"http://localhost:{ModelServer.Port}/v1") }) i.Environment[k] = v;
         var had = Log(9000).Split("brain listening").Length;
         var t = Stopwatch.StartNew();
         _p = Process.Start(i)!;
@@ -117,6 +124,60 @@ static class Whole
             void Say(string t, params (string, JsonNode?)[] more) { var o = new JsonObject { ["t"] = t, ["id"] = Guid.NewGuid().ToString("N") }; foreach (var (k, v) in more) o[k] = v; ph.Say(o); }
             check("the phone sees the Mac, and that it is ready", Until(() => S() is { ValueKind: JsonValueKind.Object } st && st.Text("pc").Length > 0 && st.GetProperty("ready").GetBoolean() && st.Text("mode") == "Shadow", 10), S().ToString());
 
+            // Shown once with real clicks and keys, then done again for the rows of a table; and the numbers.
+            void Shown(string mode)
+            {
+                UiNode Of(string name) => All(Eyes.Window(target.Hwnd)!).First(n => n.Name == name && n.Role is ("button" or "field"));
+                void Hand(string name)
+                {
+                    var r = Of(name).Rect;
+                    double x = r.X + r.W / 2, y = r.Y + r.H / 2;
+                    Lib.Mouse(Lib.Hand.Move, x, y, 0, 0, 0, 0, 0, 0); Thread.Sleep(150);
+                    Lib.Mouse(Lib.Hand.Down, x, y, 0, 1, 0, 0, 0, 0); Thread.Sleep(80);
+                    Lib.Mouse(Lib.Hand.Up, x, y, 0, 1, 0, 0, 0, 0); Thread.Sleep(500);
+                }
+                void Key(ushort code, ulong flags = 0) { Lib.Key(code, 1, flags, 0, 0); Thread.Sleep(25); Lib.Key(code, 0, flags, 0, 0); Thread.Sleep(25); }
+                void Write(string text)
+                {
+                    const ulong command = 0x100008;
+                    Lib.Key(0x37, 1, command, 0, 0); Key(0, command); Lib.Key(0x37, 0, 0, 0, 0); Thread.Sleep(120);
+                    foreach (var c in text) Key(c switch { 'a' => 0, 'n' => 45, 'b' => 11, 'e' => 14, 'r' => 15, 'g' => 5, _ => 49 });
+                    Thread.Sleep(200);
+                }
+                File.WriteAllText(Path.Combine(_data, "places", "Members.csv"), "Who,Paid\nben ode,1\nanna berg,2\nzoe lang,3\n");
+                model.Play("done \"model\"\n"); Front();
+                ph.Do("watch me");
+                check($"{mode}: “watch me”", Until(() => Log(12).Contains("watching the user: started"), 8), Log());
+                Front(); Thread.Sleep(1300);
+                Hand("Name"); Write("anna berg"); Hand("Save");
+                check($"{mode}: what is shown reaches the window", Until(() => Saw("name anna berg") && Saw("click save"), 4), string.Join(" / ", New()));
+                ph.Do("done");
+                check($"{mode}: it has learned it", Until(() => Log(12).Contains("watching the user: ended by you"), 8) && Until(() => Parts().Any(n => n.Name.Contains("Fill “Name” with “anna berg”") && n.Name.Contains("Click “Save”")), 6), Words() + Log());
+                Look($"app-{mode}-lesson");
+                Until(Ended, 4);
+                Front();
+                ph.Do("do that for every row in Members");
+                check($"{mode}: it asks once, with the number of rows", Until(() => Line("question", "ask").Contains("2 rows"), 10) && New().Length == 0, S().ToString() + Log());
+                Say("answer", ("q", Line("question", "id")), ("yes", true));
+                var done = Until(() => Log(6).Contains("shown: done, 2 of 2 rows"), 40);
+                var rows = string.Join(",", New().Where(l => l is "click save" or "name ben ode" or "name zoe lang"));
+                check($"{mode}: and does each of the other rows", done && rows == "name ben ode,click save,name zoe lang,click save" && model.Requests.Count == 0, string.Join(" / ", New()) + Log(14));
+                Until(Ended, 4);
+
+                Front();
+                ph.Do("show numbers");
+                var shows = Until(() => Log(6).Contains("command: Show the numbers: done"), 8);
+                Look($"app-{mode}-numbers");
+                var save = new Executor(new SessionConfig(mode == "Strike" ? Mode.Drive : Mode.Background), new Uia(), System.Reflection.DispatchProxy.Create<IOverlay, NoOverlay>()).Tags().Find(t => t.Name == "Save")?.N ?? 0;
+                Until(Ended, 4);
+                ph.Do($"{save}");
+                check($"{mode}: the number of a button presses it", shows && save > 0 && Until(() => Saw("click save"), 8) && model.Requests.Count == 0, $"{save} " + string.Join(" / ", New()) + Log());
+                Until(Ended, 4);
+                ph.Do("hide numbers");
+                check($"{mode}: and they go", Until(() => Log(6).Contains("command: Hide the numbers: done"), 6), Log());
+                Until(Ended, 4);
+            }
+
             // Where things are, in the pixels of the model's picture
             model.Play("done \"looked\"\n"); Front();
             ph.Do("tell me what you see in this window please");
@@ -176,6 +237,7 @@ static class Whole
                     check($"{mode}: it is busy", Until(() => S().GetProperty("busy").GetBoolean() && Line("task", "title").StartsWith("wait here"), 8), S().ToString());
                     Say("stop");
                     check($"{mode}: stopped from the phone", Until(Ended, 4), S().ToString());
+                    Shown(mode);
                 }
             }
 
