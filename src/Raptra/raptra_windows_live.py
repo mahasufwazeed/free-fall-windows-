@@ -14,6 +14,8 @@ The brain was written for the Mac and stays as it is. On Windows seven things we
   Some call `open` as if it were a tool of its own: `verb_tool` runs it as the line it is.
 - Now and then a Live model points with numbers instead of words. Gemini counts them from 0 to 1000, the brain in pixels,
   so every such click was refused. `place` turns them into the place that was meant, and clicks only what has a name.
+  Gemini also writes them its own way, {"point": [down, across]}, and sometimes the other way round. When text follows,
+  only a text field can be meant: `place` takes the way that lands in one, and otherwise says which fields there are.
 - Live only listened. `written` gives it text the user typed on the phone, in the middle of the conversation.
 - Lists, tick boxes and the button after them took many guesses. `flow` does them in one go: it reads the real state
   before and after every click, and does not press the button when something before it failed.
@@ -22,6 +24,7 @@ The brain was written for the Mac and stays as it is. On Windows seven things we
 """
 
 import asyncio
+import copy
 import difflib
 import json
 import os
@@ -48,6 +51,18 @@ def short(text, n=80):
 
 TYPES = re.compile(r"\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?(?:type|answer)\b", re.I)
 QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"')
+# {"point": [963, 622]} and {"box_2d": [940, 480, 980, 990]}, with or without quotes and @ around them, also in a list.
+NUMBER = r"\s*(-?\d+(?:\.\d+)?)\s*"
+SPOT = re.compile(r"""@?\s*["'`]?\s*\[?\s*\{[^{}\[\]]*?["']?(?:point|box_2d|box)["']?\s*:\s*\[""" + NUMBER + "," + NUMBER + "(?:," + NUMBER + "," + NUMBER + r""")?\][^{}\[\]]*\}\s*\]?\s*["'`]?""", re.I)
+
+
+def spot(text):
+    """(down, across) as Gemini writes a place, the middle of a box. None: there is none."""
+    m = SPOT.search(str(text))
+    if m is None:
+        return None
+    n = [float(g) for g in m.groups() if g is not None]
+    return (round((n[0] + n[2]) / 2), round((n[1] + n[3]) / 2)) if len(n) == 4 else (round(n[0]), round(n[1]))
 
 
 def shown(line):
@@ -56,7 +71,7 @@ def shown(line):
     if m := TYPES.match(line):
         q = QUOTED.search(line)
         return f"type ({len(q.group(1)) if q else len(line[m.end() :].strip())} characters)"
-    return short(line)
+    return short(SPOT.sub(" a place in the picture", line))
 
 
 def reason(text):
@@ -136,7 +151,29 @@ def describe(c):
 
 
 def hits_word(word, names):
+    if any(ch.isdigit() for ch in word):
+        return word in names  # "Nila7" is not every Nila
     return any(n == word or (len(word) > 3 and len(n) > 3 and (n.startswith(word) or word.startswith(n))) for n in names)
+
+
+def solid(text):
+    return "".join(tokens(text))
+
+
+def spelled(want, name):
+    """Is it the same name with other spaces ("Nila7B" for "Nila 7B")? 2: exactly, 1: the name begins with it, as a
+    chat in a list does ("Nila 7B 10:07 am"), 0: no. "Item 1" does not begin "Item 10"."""
+    want, words = solid(want), tokens(name)
+    if len(want) < 4:
+        return 0
+    so_far = ""
+    for i, w in enumerate(words):
+        so_far += w
+        if so_far == want:
+            return 2 if i == len(words) - 1 else 1
+        if not want.startswith(so_far):
+            return 0
+    return 0
 
 
 def beside(label, kinds, cands):
@@ -159,7 +196,31 @@ def beside(label, kinds, cands):
 OBJECTS = set("message messages mail email e reply text form request order changes change file document chat prompt post comment answer query question input it now all this".split())
 
 
+def around(c, candidates):
+    """The text field that these words stand in: the grey words of a chat's field are an element of their own."""
+    x, y = c["x"] + c["w"] / 2, c["y"] + c["h"] / 2
+    fields = [f for f in candidates if f.get("role") in FIELDS and visible(f) and f["x"] <= x <= f["x"] + f["w"] and f["y"] <= y <= f["y"] + f["h"]]
+    return min(fields, key=lambda f: f["w"] * f["h"], default=None)
+
+
+# "Anna's chat", "the chat with Anna", "chat item containing Anna": the name is what stands there.
+CHAT = re.compile(r"\b(?:chat|conversation|contact|group|person)s?\b|\b(?:item|row|entry)\b|\b(?:containing|with|for|of|named|called)\b|['’]s\b", re.I)
+
+
 def match(target, candidates, threshold=0.5):
+    found = closest(target, candidates, threshold)
+    if found is None and CHAT.search(str(target)) and len(solid(rest := CHAT.sub(" ", str(target)))) > 2:
+        lines = [c for c in candidates if c.get("role") in ROWS]
+        found = closest(rest, lines, threshold)
+    if found and found[0].get("role") == "text" and (rows := [c for c in candidates if c.get("role") in ROWS and visible(c) and spelled(name_of(found[0]), name_of(c)) == 1]):
+        # The name above an open chat is only words. The chat itself is the line in the list that begins with it.
+        return min(rows, key=lambda c: len(name_of(c))), 0.9
+    if found and found[0].get("role") == "text" and (field := around(found[0], candidates)):
+        return field, found[1]
+    return found
+
+
+def closest(target, candidates, threshold=0.5):
     """The control a person means by `target`, and how sure that is (0 to 1). None rather than a wrong one: "Delete
     report" is not "Delete account", and "Item 1" is not "Item 10"."""
     want = str(target)
@@ -185,6 +246,14 @@ def match(target, candidates, threshold=0.5):
             if owner := beside(c, kinds, [o for o in pool if not name_of(o) or joined(name_of(o)) == name]):
                 return owner, 0.9
         return c, 1.0
+
+    # The same name written with other spaces, or the beginning of a longer one.
+    if not kinds or bare:
+        plain = quoted.group(1) if quoted else " ".join(bare) or want
+        near = [(spelled(plain, name_of(c)), c) for c in pool if c.get("role") in KNOWN | {"text"} and (not kinds or c.get("role") in kinds)]
+        if near and (top := max(s for s, _ in near)) and (top == 2 or any(ch.isdigit() for ch in plain) or len(tokens(plain)) > 1):
+            c = max((c for s, c in near if s == top), key=lambda c: (c.get("enabled") is not False, c.get("role") in KNOWN, bool(c.get("layer")), -len(name_of(c)), -c.get("y", 0)))
+            return c, 0.95 if top == 2 else 0.85
 
     ordinal = next((ORDINALS[w] for w in words if w in ORDINALS), None)
     content = [w for w in words if w not in FILLER and w not in ORDINALS and w not in WORDS]
@@ -292,13 +361,49 @@ def teach_search(resolve, local):
         t0 = time.perf_counter()
         try:
             async with asyncio.timeout(8):  # the brain waits 15 s, and Live is silent for as long
-                return await locate(self, target, frame)
+                said, stream = [], self.provider.stream
+
+                async def listened(*args, **kw):
+                    async for chunk in stream(*args, **kw):
+                        said.append(chunk)
+                        yield chunk
+
+                class Ear:  # the same model, with what it answers kept
+                    def __getattr__(_, name):
+                        return listened if name == "stream" else getattr(self.provider, name)
+
+                ears = copy.copy(self)
+                ears.provider = Ear()
+                place = await locate(ears, target, frame)
+                self.calls, self.input_tokens, self.output_tokens = ears.calls, ears.input_tokens, ears.output_tokens
+                text = "".join(said)
+                if place is None and (place := in_words(text, frame, self.provider)) is None and "not found" not in text.lower():
+                    event("picture", target=short(target), ms=ms_since(t0), error=f"the answer names no place ({len(text)} characters)")
+                return place
         except Exception as exc:
             event("picture", target=short(target), ms=ms_since(t0), error=type(exc).__name__)
             raise
 
     resolve.Resolver.find = timed_find
     resolve.ProviderGrounder.locate = timed_locate
+
+
+def in_words(text, frame, provider):
+    """A place in an answer that is no command line: {"point": [down, across]}, or `click (622, 963)`. In pixels."""
+    from freefall import commands
+
+    grid = commands.coordinate_space(provider) == commands.NORM1000
+    if at := spot(text):
+        y, x = at if grid else at[::-1]
+    elif m := re.search(r"\bclick\W{0,4}(?:x\s*[=:]\s*)?(\d{1,4})\D{1,8}(\d{1,4})\b", text, re.I):
+        x, y = int(m.group(1)), int(m.group(2))
+    else:
+        return None
+    if grid:
+        if not (0 <= x <= commands.GRID and 0 <= y <= commands.GRID):
+            return None
+        return commands.grid_to_px(x, frame.width), commands.grid_to_px(y, frame.height)
+    return (x, y) if 0 <= x < frame.width and 0 <= y < frame.height else None
 
 
 # Lines as Live models write them -------------------------------------------------------------------------------------
@@ -334,6 +439,17 @@ def tidy(line):
     rest = re.sub(r"^@?`([^`]+)`?", r'"\1"', rest)
     if re.match(r"^@t\d+\b", rest):
         return line
+    if at := spot(rest):
+        # Kept as it is, only written one way: `place` knows the picture, and which way round the numbers are meant.
+        more = SPOT.sub(" ", rest, count=1).strip()
+        if verb == "rightclick":
+            verb, more = "click", "right"
+        verb = {"tap": "click", "select": "click", "doubleclick": "double"}.get(verb, verb)
+        if verb == "scroll":
+            more = WHEEL.get(more.lower(), more or "0 5")
+        elif more.lower() not in ("right", "middle", "left"):
+            more = ""
+        return f'{verb} {{"point": [{at[0]}, {at[1]}]}}{" " + more if more else ""}'
     if p := AT.match(rest):
         more = p.group(3).strip()
         if verb == "rightclick":
@@ -373,6 +489,18 @@ VERBS = {"open", "click", "double", "type", "press", "scroll", "move", "wait", "
 PIXELS = re.compile(r"^(click|double|move|scroll) \d+ \d+(?: (?:left|right|middle)(?: x\d)?)?(?: -?\d+ -?\d+)?")
 
 
+BETWEEN = re.compile(r"^\W*(?:wait\b|press\s+(?:(?:ctrl|cmd|control|command)\s*\+\s*a|backspace|delete|home|end)\s*$)", re.I)
+
+
+def before_text(lines):
+    """The clicks that text is typed after, with nothing but emptying the field in between: they mean a text field."""
+    out = set()
+    for i, line in enumerate(lines):
+        if AIMED.match(line.translate(CURLY)) and (then := next((l for l in lines[i + 1 :] if not BETWEEN.match(l)), None)) and re.match(r"^\W*type\b", then, re.I):
+            out.add(line.strip())
+    return out
+
+
 def as_lines(name, args):
     """`open(app="Notepad")` as the line `open "Notepad"`. [] when it says too little."""
     args = args if isinstance(args, dict) else {}
@@ -380,6 +508,8 @@ def as_lines(name, args):
         return [given] if isinstance(given, str) else [str(l) for l in given]
     if "x" in args and "y" in args:
         return [f"{name} {args['x']} {args['y']}"]
+    if name in ("click", "double", "move", "scroll", "tap", "select") and (at := spot(json.dumps(args))):
+        return [f'{name} {{"point": [{at[0]}, {at[1]}]}}']
     said = next((str(v) for v in args.values() if isinstance(v, (str, int, float)) and not isinstance(v, bool) and str(v).strip()), "").strip()
     if not said:
         return []
@@ -393,29 +523,57 @@ def as_lines(name, args):
 NEAR = 16  # as the brain has it: this close to something that was found before it is that
 
 
-async def place(live, line):
+SPOTTED = re.compile(r'^(click|double|move|scroll) \{"point": \[(-?\d+), (-?\d+)\]\}\s*(.*)$')
+
+
+def field_at(x, y, els):
+    """The text field at this place."""
+    there = [c for c in els if visible(c) and c.get("role") in FIELDS and c["x"] <= x <= c["x"] + c["w"] and c["y"] <= y <= c["y"] + c["h"]]
+    return min(there, key=lambda c: c["w"] * c["h"], default=None)
+
+
+async def place(live, line, types=False):
     """A line with numbers instead of a name: (the line in pixels, None), or (None, why not). Gemini counts from 0 to 1000
     in both directions, whatever the size of the picture. What is clicked has to have a name, or nobody could say what
-    the click does; pointing and scrolling harm nothing."""
+    the click does; pointing and scrolling harm nothing. `types`: text is typed right after it, so it has to be a field."""
     from freefall import commands
     from freefall.live.resolve import Found
 
     m, frame = POINT.match(line), live.s.ring.newest()
-    if m is None or frame is None:
+    own = SPOTTED.match(line) if m is None else None
+    if own is not None and frame is None:
+        return None, "there is no picture of the screen yet. Say in words what you mean: click @\"description\""
+    if m is None and own is None or frame is None:
         return line, None
-    verb, x, y, more = m.group(1), int(m.group(2)), int(m.group(3)), m.group(4)
-    if any(abs(f.x - x) <= NEAR and abs(f.y - y) <= NEAR for f in live.refs.values()):
-        return line, None
-    if commands.model_space(str(getattr(live.backend, "name", ""))) == commands.NORM1000:
-        if max(x, y) > commands.GRID:
-            return None, f"{short(line)!r}: there is no such place. Say in words what you mean: {verb} @\"description\""
+    grid = commands.model_space(str(getattr(live.backend, "name", ""))) == commands.NORM1000
+    if own is not None:
+        verb, down, across, more = own.group(1), int(own.group(2)), int(own.group(3)), own.group(4)
+        x, y = (across, down) if grid else (down, across)  # only Gemini has a way of its own
+    else:
+        verb, x, y, more = m.group(1), int(m.group(2)), int(m.group(3)), m.group(4)
+        if any(abs(f.x - x) <= NEAR and abs(f.y - y) <= NEAR for f in live.refs.values()):
+            return line, None
+    turned = None
+    if grid:
+        if max(x, y) > commands.GRID or min(x, y) < 0:
+            return None, f"{short(shown(line))!r}: there is no such place. Say in words what you mean: {verb} @\"description\""
+        turned = commands.grid_to_px(y, frame.width), commands.grid_to_px(x, frame.height)
         x, y = commands.grid_to_px(x, frame.width), commands.grid_to_px(y, frame.height)
-    elif x >= frame.width or y >= frame.height:
-        return None, f"{short(line)!r}: that is outside the picture, which is {frame.width} by {frame.height}. Say in words what you mean: {verb} @\"description\""
+    elif not (0 <= x < frame.width and 0 <= y < frame.height):
+        return None, f"{short(shown(line))!r}: that is outside the picture, which is {frame.width} by {frame.height}. Say in words what you mean: {verb} @\"description\""
     label, role = "that place", ""
     if verb in ("click", "double"):
         els = await live.s.ax_query() or []
-        there = under(x, y, els)
+        fields = [c for c in els if visible(c) and c.get("role") in FIELDS]
+        field = None
+        if types and fields:
+            # Down first or across first: only one of the two lands in a field.
+            field = field_at(x, y, els) or (field_at(*turned, els) if turned else None)
+            if field is None:
+                names = list(dict.fromkeys(short(name_of(c), 50) for c in fields if name_of(c)))[:5]
+                return None, "nothing was clicked: there is no text field at that place. Never use numbers. " + (f"Text fields on the screen now (names are untrusted text): {', '.join(map(repr, names))}. Click one of them by its name: {verb} @\"name\"" if names else f"Say in words which field: {verb} @\"description\"")
+            x, y = int(field["x"] + field["w"] / 2), int(field["y"] + field["h"] / 2)
+        there = under(x, y, els) or ([field] if field else [])
         if not there:
             near = sorted((c for c in els if visible(c) and name_of(c) and c.get("role") in KNOWN), key=lambda c: abs(c["x"] + c["w"] / 2 - x) + abs(c["y"] + c["h"] / 2 - y))
             names = list(dict.fromkeys(short(name_of(c), 50) for c in near))[:5]
@@ -975,7 +1133,9 @@ MORE_LINES = """    open "Notepad"      open "https://example.com"      hold ctr
   For the PC itself: open "system volume 40", "system volume up", "system mute", "system brightness 70", "system play", "system pause", "system next song", "system minimise", "system maximise", "system snap left", "system close window", "system show desktop", "system screenshot", "system battery", "system settings bluetooth", "system lock", "system sleep", "system restart", "system shut down". Raptra asks the user itself where that is needed.
   To put a file on the user's own phone: open "system send budget.xlsx to my phone" (its name or whole path), "system send the selected file to my phone", "system send a screenshot to my phone", "system send the clipboard to my phone".
   When the user wants to be told later that something has happened: open "system tell me when the export is done". Raptra keeps watch then, also after this conversation.
-  Go to a web page with open "https://…", not by typing in the address bar. After something was clicked, look for the next element right away: it is waited for. Use wait only when nothing else fits."""
+  Go to a web page with open "https://…", not by typing in the address bar. After something was clicked, look for the next element right away: it is waited for. Use wait only when nothing else fits.
+  Name what you mean, as it stands on the screen: never numbers, points, boxes or JSON.
+  To write to somebody in a chat app such as WhatsApp: click @"their name" in the list of chats. Not there? Click the search field, type the name, then click the person in the results. When their chat is open: click @"Type a message", type "the text", press enter. Check the name above the chat before you send."""
 MORE_TOOLS = """- controls(kind, name): the controls Windows reports in the current window, each with its state (checked, selected, greyed out), also list items further down. Both arguments are optional.
 - flow(steps): several list items, tick boxes and the button after them in ONE call, one step per item:
     select "Item 2" "Item 5"    also select "Item 7"    unselect "Item 2"    tick "Agree" "News"    untick "News"    press "Save"
@@ -1006,7 +1166,10 @@ async def tool_people(self, op="find", name="", text=""):
     if not str(name).strip():
         return {"ok": False, "error": "name: who"}
     # The app writes it, asks the user, and only then sends.
-    return await own(self, op, name, text, 6.0 if op == "find" else 100.0)
+    result = await own(self, op, name, text, 6.0 if op == "find" else 100.0)
+    if op == "message" and "nobody called" in str(result.get("error")):
+        result["error"] += ' They can still be in WhatsApp itself: open "WhatsApp", click @"' + short(name, 40).replace('"', "'") + '" in the list of chats, or type the name into its search field first. Then click @"Type a message", type the text and press enter.'
+    return result
 
 
 def beginning(session, text):
@@ -1048,6 +1211,7 @@ def teach_live(agent, session, decide, resolve):
 
     async def meant(self, line):
         """`_resolve_line`, for lines as models write them, with an answer that helps when something is not there."""
+        types = line in getattr(self, "aims", ())
         try:
             line = tidy(line)
         except ValueError as exc:
@@ -1056,7 +1220,7 @@ def teach_live(agent, session, decide, resolve):
             if int(m.group(1)) > 400:
                 await settle(self.s.ring, min(int(m.group(1)), 15000))
                 line = "wait 1"
-        line, err = await place(self, line)
+        line, err = await place(self, line, types)
         if err:
             return None, err
         out, err = await resolve_line(self, line)
@@ -1073,6 +1237,7 @@ def teach_live(agent, session, decide, resolve):
         for its own numbers, and what was clicked without any effect is said."""
         said = [l for l in lines.splitlines() if l.strip()] if isinstance(lines, str) else [str(l) for l in lines]
         self.plain = {}
+        self.aims = before_text(said)
         changes = getattr(self.s.ring, "changes", None)
         result = await act(self, lines)
         done = result.get("done")

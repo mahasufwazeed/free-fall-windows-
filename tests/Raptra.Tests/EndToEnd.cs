@@ -41,7 +41,7 @@ sealed class FixtureApp : IDisposable
         Window = _p.MainWindowHandle;
     }
     public RectD Rect(string name) { var a = _at[name]; return new(a[2], a[3], a[4], a[5]); }
-    string[] All() { try { using var f = new FileStream(_log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite); return new StreamReader(f).ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries); } catch (IOException) { return []; } }
+    public string[] All() { try { using var f = new FileStream(_log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite); return new StreamReader(f).ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries); } catch (IOException) { return []; } }
     /// Forgets everything logged so far.
     public void Mark() => _seen = All().Length;
     public string[] New => [.. All().Skip(_seen)];
@@ -367,7 +367,7 @@ static class EndToEnd
             var k = 1366 / d.Bounds.W;
             string At(string name, double dx = 0.5, double dy = 0.5) { var r = fx.Rect(name); return $"{Math.Round((r.X + r.W * dx - d.Bounds.X) * k)} {Math.Round((r.Y + r.H * dy - d.Bounds.Y) * k)}"; }
             object Settings(string mode, bool drive = false, bool priv = false, bool seen = true) => new { Onboarded = true, OpenKeys = "Ctrl+Alt+Shift+F11", TalkKeys = "Ctrl+Alt+Shift+F12", Mode = mode, DriveAllowed = drive, Provider = "Local", Models = new Dictionary<string, string> { ["Local"] = "scripted" }, ModelSeesRaptra = seen, Accepted = Array.Empty<string>(), PrivateMode = priv, PrivateApp = priv ? "Raptra-fixture" : "", Countdown = 6, ShowCompanion = true };
-            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("hey", Hey), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("phone", Phone), ("files", Handing), ("vigil", Watching), ("watch", Watch), ("call", Calling), ("locks", Locked), ("android", Android), ("real", Real), ("reallong", RealLong) };
+            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("hey", Hey), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("chats", Chatting), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("phone", Phone), ("files", Handing), ("vigil", Watching), ("watch", Watch), ("call", Calling), ("locks", Locked), ("android", Android), ("real", Real), ("reallong", RealLong) };
             foreach (var (name, go) in suites) if (only.Length == 0 ? name is not ("real" or "android") : only.Split(',').Contains(name)) { Console.WriteLine($"{name}  ({clock.Elapsed.TotalSeconds:0} s)"); go(); }
 
             void Background()
@@ -1273,6 +1273,70 @@ static class EndToEnd
                         }
                 }
                 finally { KeyVault.Delete(LiveKey); }
+            }
+
+            // WhatsApp: a page inside a frame. The orders are written as a Live model really wrote them.
+            void Chatting()
+            {
+                if (KeyVault.Vault != Vault) throw new InvalidOperationException("the tests would touch the user's own keys, so nothing was tried");
+                using var gemini = new LiveServer { Accept = true };
+                try
+                {
+                    if (!KeyVault.Save(LiveKey, TestKey)) throw new InvalidOperationException("the test key was not saved");
+                    foreach (var mode in (string[])["Drive", "Background"])
+                        foreach (var kind in (string[])["", " shy", " deaf"])
+                        {
+                            if (Environment.GetEnvironmentVariable("E2E_ONLY") is { Length: > 0 } one && one != mode + kind) continue;
+                            using var on = new FixtureApp(_work, $"Chat {mode}{kind}", 160, 120, "chat");
+                            var at = $"{mode}{kind}";
+                            if (!Talk(gemini, mode, on.Window)) continue;
+                            var pictures = gemini.Pictures;
+                            (JsonElement R, string Text, string Asked) Lines(bool yes, params string[] lines) { var t = Tool(gemini, on, "act", new { lines }, yes: yes); return (t.R, t.Text, t.Asked); }
+                            string Log() => string.Join(" / ", on.New);
+                            var t = Lines(false, "click @\"Nila7B\"");
+                            Check($"{at}: the person, with another space in the name", Good(t.R) && Until(() => on.Saw("chat Nila 7B"), 2), Log() + t.Text);
+                            if (kind == " deaf")
+                            {
+                                // The cursor stands in the search field and always goes back there.
+                                t = Lines(false, "click @\"search field\"");
+                                t = Lines(true, "click @\"Type a message\"", "type \"lost words\"", "press enter");
+                                Check($"{at}: the cursor does not go there: nothing is typed, and it is said", !Good(t.R) && t.Text.Contains("the cursor is not in the field") && !on.Saw("sent") && !on.Saw("stray") && !on.Saw("search"), Log() + t.Text);
+                                HangUp();
+                                continue;
+                            }
+                            t = Lines(true, "click @\"Type a message\"", "type \"Good morning\"", "press enter");
+                            Check($"{at}: the field, the words, and off", Good(t.R) && Until(() => on.Saw("sent to Nila 7B: Good morning"), 2), Log() + t.Text);
+                            Check($"{at}: sending asks, and it is clear where it goes", t.Asked.Contains("Type a message to Nila 7B"), t.Asked);
+                            Check($"{at}: no letter goes astray", !on.Saw("stray"), Log());
+                            if (kind == " shy") Check($"{at}: the page did give the cursor away", on.All().Any(l => l.Contains("gave the cursor away")));
+                            var (x, y) = Spot(on, 640, 616);
+                            foreach (var line in (string[])[$"Click @{{\"point\":[{y}, {x}]}}", $"click {{\"point\": [{x}, {y}]}}"])
+                            {
+                                t = Lines(true, line, "type \"Second\"", "press enter");
+                                Check($"{at}: a place as numbers, {(line.StartsWith("Click") ? "down first" : "the other way round")}", Good(t.R) && Until(() => on.Saw("sent to Nila 7B: Second"), 2), Log() + t.Text);
+                            }
+                            var (mx, my) = Spot(on, 640, 300);
+                            t = Lines(true, $"click {{\"point\": [{my}, {mx}]}}", "type \"nowhere\"", "press enter");
+                            Check($"{at}: no field at that place", !Good(t.R) && t.Text.Contains("Type a message to Nila 7B") && !on.Saw("sent") && !on.Saw("stray"), Log() + t.Text);
+                            t = Lines(true, "click @\"search field\"", "type \"Zara\"", "wait 300", "click @\"Zara Last\"");
+                            Check($"{at}: somebody further down, by searching", Good(t.R) && Until(() => on.Saw("chat Zara Last"), 2), Log() + t.Text);
+                            t = Lines(false, "click @\"the message field\"", "type \"Not yet\"", "press enter");
+                            Check($"{at}: no means that nothing is sent", !Good(t.R) && t.Asked.Length > 0 && !on.Saw("sent"), Log() + t.Text);
+                            t = Lines(true, "click @\"Type a message to Zara Last\"", "press ctrl+a", "press backspace", "type \"வணக்கம்\"", "press enter");
+                            Check($"{at}: the field emptied first, and in Tamil", Good(t.R) && Until(() => on.Saw("sent to Zara Last: வணக்கம்"), 2), Log() + t.Text);
+                            Check($"{at}: no picture was needed", gemini.Pictures == pictures, gemini.Pictures - pictures);
+                            HangUp();
+                        }
+                }
+                finally { KeyVault.Delete(LiveKey); }
+
+                // A place in the window as Gemini counts it: 0 to 1000 over the whole screen.
+                static (int X, int Y) Spot(FixtureApp on, double x, double y)
+                {
+                    var r = on.Rect("window");
+                    var d = Displays.All().First(d => d.Bounds.Contains(r.X + r.W / 2, r.Y + r.H / 2)).Bounds;
+                    return ((int)Math.Round((r.X + x * r.W / 1000 - d.X) * 1000 / d.W), (int)Math.Round((r.Y + y * r.H / 640 - d.Y) * 1000 / d.H));
+                }
             }
 
             static bool Beige(byte[] jpeg, string at)
@@ -2473,6 +2537,16 @@ static class EndToEnd
                         Say("reply", ("q", q), ("text", "do it now"));
                         Thread.Sleep(500);
                         Check("a late answer does nothing", fx.New.Count(x => x.EndsWith("click delete")) == (yes ? 1 : 0) && Tasks().Count == tasks, string.Join(" / ", fx.New));
+                    }
+
+                    // An order given on the phone, for a chat app on the PC. Android and the iPhone page talk the same way.
+                    using (var chat = new FixtureApp(_work, "Chat phone", 160, 120, "chat"))
+                    {
+                        Front(chat.Window);
+                        Thread.Sleep(900);
+                        var t = Tool(gemini, chat, "act", new { lines = new[] { "click @\"Nila7B\"", "click @\"Type a message\"", "type \"From the phone\"", "press enter" } }, yes: true);
+                        Check("an order from the phone reaches a chat on the PC", Good(t.R) && Until(() => chat.Saw("sent to Nila 7B: From the phone"), 2), string.Join(" / ", chat.New) + t.Text);
+                        Check("and the phone is told in words, not numbers", !S().ToString().Contains("point"), S());
                     }
 
                     Interlocked.Exchange(ref beats, 0);

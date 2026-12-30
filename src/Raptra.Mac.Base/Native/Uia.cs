@@ -188,6 +188,8 @@ public sealed partial class Uia
     }
 
     public static bool Focus(UiNode n) => Lib.AxSet(n.Com, "AXFocused", 1) == 0;
+    /// On a Mac a page inside an app is part of the app's own window.
+    public static bool HasPage(nint window) => false;
     public static bool HasFocus(UiNode n) => Get(Lib.AxAgain(n.Com, false)) is { Focused: true };
     public static bool IsPassword(UiNode n) => Patient(() => Get(Lib.AxAgain(n.Com, false)), () => true, "the field");
 

@@ -24,7 +24,7 @@ static class Lists
     public static int Run(string[] a)
     {
         _log = a[4];
-        var t = new Thread(() => { if (a[0] == "wpf") Wpf(a); else Forms(a); });
+        var t = new Thread(() => { if (a[0] == "wpf") Wpf(a); else if (a[0] == "chat") Chats.Show(a, Log, r => Ready(a, r), h => _window = h); else Forms(a); });
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
         t.Join();

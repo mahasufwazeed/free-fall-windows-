@@ -136,8 +136,8 @@ public sealed partial class AppState
             {
                 try
                 {
-                    if (WindowList.Front() is { } w && (Processes.Exe(w.Pid) + WindowList.All().FirstOrDefault(x => x.Hwnd == w.Hwnd).Title).Contains(Messenger, StringComparison.OrdinalIgnoreCase) && uia.Focused() is { IsField: true, Password: false } f
-                        && Bare(f.Value ?? "").Contains(want) == there) return true;
+                    if (WindowList.Front() is { } w && (Processes.Exe(w.Pid) + WindowList.All().FirstOrDefault(x => x.Hwnd == w.Hwnd)?.Title).Contains(Messenger, StringComparison.OrdinalIgnoreCase) && uia.Focused() is { IsField: true, Password: false } f
+                        && (Uia.ValueOf(f) ?? f.Value) is { } holds && Bare(holds).Contains(want) == there) return true; // what cannot be read is neither
                 }
                 catch (Exception e) when (e is UiaException or System.Runtime.InteropServices.COMException or ArgumentException or InvalidOperationException) { }
                 if (Environment.TickCount64 > end) return false;

@@ -71,7 +71,7 @@ static partial class Native
         }
         else Console.WriteLine("     pictures left out: not allowed here");
 
-        if (may[Lib.Right.Accessibility] == 1) { Hand(check, folder, may[Lib.Right.Screen] == 1); Often(check, folder); }
+        if (may[Lib.Right.Accessibility] == 1) { Hand(check, folder, may[Lib.Right.Screen] == 1); Often(check, folder); Chats(check, folder); }
         else Console.WriteLine("     windows and controls left out: not allowed here");
 
         // Sound
@@ -128,6 +128,31 @@ static partial class Native
             }
             Console.WriteLine($"     Command still counted as held in {early} of 40 rounds");
             check("a shortcut and text behind it, 40 times", lost.Count == 0, $"{lost.Count} lost\n{string.Join("\n", lost.Take(3))}");
+        }
+        finally { p.Kill(); }
+    }
+
+    /// A list of 1500 people above the field for the message: the field must be found all the same, and in time.
+    static void Chats(Action<string, bool, object?> check, string folder)
+    {
+        var log = Path.Combine(folder, "chats.log");
+        File.WriteAllText(log, "");
+        using var p = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Raptra-fixture"), [Path.GetFullPath(log), "chats"]) { UseShellExecute = false })!;
+        try
+        {
+            var win = Until(() => WindowList.All().FirstOrDefault(w => w.Pid == (uint)p.Id && w.OnScreen && w.Title == "Raptra chats"), 20000);
+            check("the window with the long list", win is not null, null);
+            if (win is null) return;
+            var uia = new Uia();
+            uia.Window(win.Hwnd);
+            var watch = Stopwatch.StartNew();
+            var all = uia.Window(win.Hwnd) is { } root ? All(root).ToList() : [];
+            Console.WriteLine($"     a long list: {all.Count} controls in {watch.ElapsedMilliseconds} ms");
+            check("the field after a very long list is found", all.Any(n => n.IsField && n.Name.StartsWith("Type a message")), all.Count);
+            check("and who is at the top of the list", all.Any(n => n.Name.StartsWith("Person 1")) && all.Any(n => n.Name.StartsWith("Person 3")), null);
+            check("in time", watch.ElapsedMilliseconds < 3500, watch.ElapsedMilliseconds);
+            var field = all.FirstOrDefault(n => n.IsField);
+            check("the cursor can be put there, and it shows", field is not null && Uia.Focus(field) && True(() => Uia.HasFocus(field)), uia.Focused()?.Role);
         }
         finally { p.Kill(); }
     }

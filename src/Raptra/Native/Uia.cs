@@ -11,7 +11,7 @@ public sealed partial class Uia
 {
     const int MaxNodes = 3000, MaxDepth = 40, MaxValue = 200, MaxValueReads = 60;
     readonly IUIAutomation _uia;
-    readonly IUIAutomationCacheRequest _tree, _one;
+    readonly IUIAutomationCacheRequest _tree, _kids, _one;
     readonly IUIAutomationTreeWalker _walker;
 
     public Uia()
@@ -28,6 +28,7 @@ public sealed partial class Uia
         Check(_uia.get_ControlViewCondition(out var control), "control view");
         Check(_uia.get_ControlViewWalker(out _walker), "walker");
         _tree = Request(7, control); // element, children, descendants
+        _kids = Request(3, control); // element and children
         _one = Request(1, control);
     }
 
@@ -163,40 +164,137 @@ public sealed partial class Uia
         var n = One(e);
         count++;
         if (n.Password) return n; // never anything under it
-        if (n.Role is "field" or "combobox" && n.Can.HasFlag(Can.Value) && !n.Offscreen && values < MaxValueReads)
-        {
-            values++;
-            if (Pattern<IUIAutomationValuePattern>(e, 10002) is { } v && v.get_CurrentValue(out var s) >= 0 && s is not null)
-                n.Value = s.Length > MaxValue ? s[..MaxValue] : s;
-        }
+        Fill(n, ref values);
         if (depth >= MaxDepth || e.GetCachedChildren(out var kids) < 0 || kids is null || kids.get_Length(out var len) < 0) return n;
         for (var i = 0; i < len && count < MaxNodes; i++)
             if (kids.GetElement(i, out var c) >= 0 && c is not null) n.Children.Add(Read(c, ref count, ref values, depth + 1));
         return n;
     }
 
-    public UiNode? Window(nint hwnd)
+    /// What stands in a field.
+    static void Fill(UiNode n, ref int values)
     {
-        int n = 0, v = 0;
-        if (_uia.ElementFromHandleBuildCache(hwnd, _tree, out var e) >= 0 && e is not null) return Read(e, ref n, ref v, 0);
-        // Some apps cannot give everything at once. Then part by part, leaving out only the part that fails.
-        return _uia.ElementFromHandleBuildCache(hwnd, _one, out e) >= 0 && e is not null ? Parts(e, ref n, ref v, 0, Environment.TickCount64 + 1500) : null;
+        if (n.Password || n.Role is not ("field" or "combobox") || !n.Can.HasFlag(Can.Value) || n.Offscreen || values >= MaxValueReads) return;
+        values++;
+        if (Pattern<IUIAutomationValuePattern>(n.Com, 10002) is { } v && v.get_CurrentValue(out var s) >= 0 && s is not null)
+            n.Value = s.Length > MaxValue ? s[..MaxValue] : s;
     }
 
-    UiNode Parts(IUIAutomationElement e, ref int count, ref int values, int depth, long end)
+    // Windows that do not give everything at once. The brain waits 4 seconds for a list, so nothing here may take longer.
+    const int Patience = 2600, StepTime = 900;
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<nint, uint> Refuses = new();
+    internal static void Refused(nint hwnd) { if (Refuses.Count > 200) Refuses.Clear(); Refuses[hwnd] = Win32.PidOf(hwnd); }
+    static bool Refusing(nint hwnd) => Refuses.TryGetValue(hwnd, out var pid) && pid == Win32.PidOf(hwnd); // a number of a window is used again
+
+    static bool IsPage(string cls) => cls.StartsWith("Chrome_WidgetWin_", StringComparison.Ordinal);
+    /// Web pages with a window of their own inside this one: WhatsApp, the new Outlook, Teams. A browser is none of them.
+    internal static List<nint> Pages(nint hwnd)
     {
-        var o = One(e);
-        count++;
-        if (o.Password || depth >= 12) return o;
-        for (var hr = _walker.GetFirstChildElementBuildCache(e, _one, out var c); hr >= 0 && c is not null && count < MaxNodes && Environment.TickCount64 < end; hr = _walker.GetNextSiblingElementBuildCache(c, _one, out c))
-            o.Children.Add(c.BuildUpdatedCache(_tree, out var whole) >= 0 && whole is not null ? Read(whole, ref count, ref values, depth + 1) : Parts(c, ref count, ref values, depth + 1, end));
+        var o = new List<nint>();
+        if (IsPage(Win32.ClassName(hwnd))) return o;
+        Win32.EnumChildWindows(hwnd, (c, _) =>
+        {
+            if (Win32.IsWindowVisible(c) && IsPage(Win32.ClassName(c)) && !o.Any(p => Win32.IsChild(p, c))) o.Add(c);
+            return true;
+        }, 0);
         return o;
     }
+    public static bool HasPage(nint hwnd) => Pages(hwnd).Count > 0;
+    /// Asked for everything at once, this kind of frame around a web page (WinUI) tries for 5 to 20 seconds and then gives
+    /// nothing. The page itself answers in a tenth of a second.
+    static bool Shy(nint hwnd) => Win32.ClassName(hwnd).StartsWith("WinUIDesktop", StringComparison.Ordinal);
 
-    public UiNode? Focused() => _uia.GetFocusedElementBuildCache(_one, out var e) >= 0 && e is not null ? One(e) : null;
-    public UiNode? At(double x, double y) =>
-        _uia.ElementFromPointBuildCache(new POINT { X = (int)Math.Floor(x), Y = (int)Math.Floor(y) }, _one, out var e) >= 0 && e is not null ? One(e) : null;
-    public UiNode? Parent(UiNode n) => _walker.GetParentElementBuildCache(n.Com, _one, out var p) >= 0 && p is not null ? One(p) : null;
+    public UiNode? Window(nint hwnd)
+    {
+        var pages = Pages(hwnd);
+        if (!Refusing(hwnd) && !(pages.Count > 0 && Shy(hwnd)))
+        {
+            var whole = Task.Run(() =>
+            {
+                int n = 0, v = 0;
+                var from = Environment.TickCount64;
+                var o = _uia.ElementFromHandleBuildCache(hwnd, _tree, out var e) >= 0 && e is not null ? Read(e, ref n, ref v, 0) : null;
+                if (o is null && Win32.IsWindow(hwnd) || Environment.TickCount64 - from > 2 * Patience)
+                    Refused(hwnd);
+                return o;
+            });
+            try { if (whole.Wait(Patience) && whole.Result is { } all) return Hosted(all, hwnd, pages.Count > 0); }
+            catch (AggregateException e) when (e.InnerException is COMException or InvalidCastException or UiaException) { throw e.InnerException; }
+        }
+        return Steps(hwnd, pages);
+    }
+
+    /// The pages in it first, each at once. Then the frame around them, level by level: that way nothing refuses, and what
+    /// lies near the top is there even when the time runs out.
+    UiNode? Steps(nint hwnd, List<nint> pages)
+    {
+        if (_uia.ElementFromHandleBuildCache(hwnd, _one, out var e) < 0 || e is null) return null;
+        int count = 1, values = 0;
+        var root = One(e);
+        if (root.Password) return root;
+        foreach (var p in pages)
+        {
+            if (_uia.ElementFromHandleBuildCache(p, _tree, out var page) >= 0 && page is not null) root.Children.Add(Read(page, ref count, ref values, 0));
+            else if (_uia.ElementFromHandleBuildCache(p, _one, out page) >= 0 && page is not null) { var o = One(page); root.Children.Add(o); Levels(o, ref count, ref values, false); }
+        }
+        var frame = new UiNode { Com = e };
+        Levels(frame, ref count, ref values, pages.Count > 0);
+        root.Children.AddRange(frame.Children);
+        return Hosted(root, hwnd, pages.Count > 0);
+    }
+
+    void Levels(UiNode top, ref int count, ref int values, bool skipPages)
+    {
+        var end = Environment.TickCount64 + (skipPages ? StepTime : 2 * StepTime);
+        var next = new Queue<(UiNode Node, int Depth)>([(top, 0)]);
+        while (next.TryDequeue(out var at) && count < MaxNodes && Environment.TickCount64 < end)
+        {
+            if (at.Node.Com.BuildUpdatedCache(_kids, out var e) < 0 || e is null || e.GetCachedChildren(out var kids) < 0 || kids is null || kids.get_Length(out var len) < 0) continue;
+            for (var i = 0; i < len && count < MaxNodes; i++)
+            {
+                if (kids.GetElement(i, out var c) < 0 || c is null) continue;
+                var n = One(c);
+                if (skipPages && (IsPage(n.Class) || n.Class.EndsWith("WebView2", StringComparison.Ordinal))) continue; // read already
+                count++;
+                Fill(n, ref values);
+                at.Node.Children.Add(n);
+                if (!n.Password && at.Depth < MaxDepth) next.Enqueue((n, at.Depth + 1));
+            }
+        }
+    }
+
+    // A page inside an app runs in a helper process. To everybody it is the app: what has the keyboard there is a field of WhatsApp.
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, (long Until, bool Is)> Helpers = new();
+    static bool Helper(uint pid)
+    {
+        var now = Environment.TickCount64;
+        if (Helpers.TryGetValue(pid, out var known) && now < known.Until) return known.Is;
+        if (Helpers.Count > 200) Helpers.Clear();
+        var is_ = Processes.Exe(pid).Equals("msedgewebview2", StringComparison.OrdinalIgnoreCase);
+        Helpers[pid] = (now + 60_000, is_);
+        return is_;
+    }
+    static UiNode Hosted(UiNode n, nint window, bool deep)
+    {
+        var host = WindowList.OwnerOf(window).Pid;
+        void Walk(UiNode x) { if (x.Pid != host && Helper(x.Pid)) x.Pid = host; if (deep) foreach (var c in x.Children) Walk(c); }
+        if (host != 0) Walk(n);
+        return n;
+    }
+
+    public UiNode? Focused() => _uia.GetFocusedElementBuildCache(_one, out var e) >= 0 && e is not null ? Hosted(One(e), Win32.GetForegroundWindow(), false) : null;
+    public UiNode? At(double x, double y)
+    {
+        var p = new POINT { X = (int)Math.Floor(x), Y = (int)Math.Floor(y) };
+        return _uia.ElementFromPointBuildCache(p, _one, out var e) >= 0 && e is not null ? Hosted(One(e), Win32.GetAncestor(Win32.WindowFromPoint(p), 2), false) : null;
+    }
+    public UiNode? Parent(UiNode n)
+    {
+        if (_walker.GetParentElementBuildCache(n.Com, _one, out var p) < 0 || p is null) return null;
+        var o = One(p);
+        if (o.Pid != n.Pid && Helper(o.Pid)) o.Pid = n.Pid;
+        return o;
+    }
 
     string? Around(UiNode d)
     {
@@ -210,6 +308,22 @@ public sealed partial class Uia
     public List<RectD>? PasswordRects(nint hwnd)
     {
         if (_secret is null && _uia.CreatePropertyCondition(30019, true, out _secret) < 0) return null;
+        var pages = Pages(hwnd);
+        if (pages.Count == 0 || !(Shy(hwnd) || Refusing(hwnd))) return Secrets(hwnd);
+        // Such a frame cannot be asked for all of them at once either.
+        var all = new List<RectD>();
+        foreach (var p in pages) { if (Secrets(p) is not { } some) return null; all.AddRange(some); }
+        if (_uia.ElementFromHandleBuildCache(hwnd, _one, out var top) < 0 || top is null) return null;
+        int count = 0, values = MaxValueReads;
+        var frame = new UiNode { Com = top };
+        Levels(frame, ref count, ref values, true);
+        void Walk(UiNode n) { if (n.Password && n.Rect is { W: > 0, H: > 0 }) all.Add(n.Rect); foreach (var c in n.Children) Walk(c); }
+        Walk(frame);
+        return all;
+    }
+
+    List<RectD>? Secrets(nint hwnd)
+    {
         if (_uia.ElementFromHandle(hwnd, out var e) < 0 || e is null) return null;
         if (e.FindAllBuildCache(7, _secret!, _one, out var found) < 0) return null;
         var o = new List<RectD>();

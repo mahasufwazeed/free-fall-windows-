@@ -63,7 +63,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
     public void AddTable(string id, List<ElementRow> rows, Mapping m) { lock (_gate) { _tables.AddLast((id, rows, m)); while (_tables.Count > 60) _tables.RemoveFirst(); } }
     ElementRow? Row(string? table, int n) { lock (_gate) return _tables.Where(t => t.Id == table).SelectMany(t => t.Rows).FirstOrDefault(r => r.N == n); }
 
-    public void NewTask() { _lost = null; _acted = null; _field = null; _clicked = null; _ctrl = false; }
+    public void NewTask() { _lost = null; _aim = null; _acted = null; _field = null; _clicked = null; _ctrl = false; }
 
     /// The brain's question with the name of what a click would land on, and the companion sent there to show it.
     public string Named(string summary)
@@ -320,7 +320,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
     }
     /// Browsers, and apps built like one, describe a page only once somebody asks, and need a moment for it the first time.
     readonly System.Collections.Concurrent.ConcurrentDictionary<nint, bool> _awake = new();
-    public bool Asleep => Worked() is var h && h != 0 && !_awake.ContainsKey(h) && WindowList.All().Any(w => w.Hwnd == h && (w.Class.StartsWith("Chrome_WidgetWin") || w.Class.StartsWith("Mozilla")));
+    public bool Asleep => Worked() is var h && h != 0 && !_awake.ContainsKey(h) && WindowList.All().Any(w => w.Hwnd == h && (w.Class.StartsWith("Chrome_WidgetWin") || w.Class.StartsWith("Mozilla") || Uia.HasPage(h)));
     List<UiNode> Awake(Func<List<UiNode>, bool> enough)
     {
         var (asleep, h) = (Asleep, Worked());
@@ -482,6 +482,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
     JsonObject Drive(WireCommand c, Line l, List<InputEvent> events)
     {
         MakeWay(events);
+        BackInField(l);
         GuardSecure(c, l, uia.FocusIsSecure);
         if (c.Confirmed && l.Verb is (Verb.Click or Verb.Double)) SameAsAsked(events[0].X, events[0].Y);
         if (Presses(l)) GuardPress(c, () => uia.At(events[0].X, events[0].Y));
@@ -492,8 +493,89 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         var hit = l is { Verb: Verb.Click, Button: MouseButton.Left, Count: 1 } ? Soon(() => uia.At(events[0].X, events[0].Y)) : null;
         var on = hit is null ? null : Soon(() => uia.Stateful(hit));
         var was = Before(l, keys);
+        var field = hit is null ? null : Soon(() => FieldAround(hit));
+        var before = field is null ? null : Soon(uia.Focused, 250);
         Poster.Drive(events, (x, y) => Allowed(Win32.WindowFromPoint(new POINT { X = (int)Math.Floor(x), Y = (int)Math.Floor(y) })), Allowed);
+        if (l.Verb is not (Verb.Move or Verb.Scroll or Verb.Type) && !Edits(l)) _aim = null;
+        if (field is not null) return Aimed(Changed(Via("hid-events"), on), field, before);
         return Arrived(Went(Changed(Via("hid-events"), on), l, keys ?? hit), l, keys, was);
+    }
+
+    // The cursor: a click on a field is only half of it. In some apps it lands before the page takes notice, and the text
+    // after it goes nowhere. So it is looked whether the field has the keyboard, and it is given to it when it has not.
+
+    /// The field the last click was meant for, its window, whether the cursor was in it, and when it was last used. After a
+    /// while the user may be somewhere else by hand, and the keys belong there.
+    sealed record Aim(UiNode Field, nint Window, bool Was, long At);
+    Aim? _aim;
+
+    /// The text field at a place: what was hit, or what that lies in (the grey words of a chat's field are an element of their own).
+    UiNode? FieldAround(UiNode? n)
+    {
+        for (var up = 0; n is not null && up < 4; up++, n = uia.Parent(n))
+            if (n.Password || n.Role is "window" or "document") return null;
+            else if (n.IsField) return n;
+        return null;
+    }
+
+    /// Keys that change the text and leave the cursor where it is.
+    static readonly HashSet<string> Editing = ["backspace", "delete", "home", "end", "left", "right", "up", "down", "ctrl+a", "cmd+a", "ctrl+v", "cmd+v", "ctrl+z", "cmd+z", "shift+enter", "shift+return"];
+    static bool Edits(Line l) => l.Verb == Verb.Press && Editing.Contains(string.Join('+', l.Keys).Replace("control", "ctrl").Replace("command", "cmd"));
+    static bool Enters(Line l) => l.Verb == Verb.Press && l.Keys is ["enter" or "return"];
+
+    /// What has the keyboard, as far as it can be told apart from others.
+    static (string, string, RectD)? Mark(UiNode? n) => n is null ? null : (n.Role, n.Name, n.Rect);
+    static bool TakesText(UiNode n) => n.Password || n is { IsField: true } and not { Role: "document" };
+
+    /// Waits until this field has the keyboard. False: something else has it, and `at` is what. Null: nobody can tell.
+    bool? CursorIn(UiNode field, int tries, out UiNode? at)
+    {
+        at = null;
+        for (var i = 0; i < tries; i++)
+        {
+            if (i > 0) Thread.Sleep(40);
+            if (Soon(() => Uia.HasFocus(field) ? field : null, 250) is not null) return true;
+            at = Soon(uia.Focused, 250) ?? at;
+            if (at is not null && Mark(at) == Mark(field)) return true;
+        }
+        return at is null ? null : false;
+    }
+
+    /// `before`: what had the keyboard before the click.
+    JsonObject Aimed(JsonObject o, UiNode field, UiNode? before)
+    {
+        var window = Win32.GetForegroundWindow();
+        var there = CursorIn(field, 6, out var at);
+        // A search box that opens a bigger one: the click did give the cursor to a field, only to a new one. When the
+        // cursor stayed in the field where it was before, the click did not work.
+        if (there == false && TakesText(at!) && Mark(at) != Mark(before)) (field, there) = (at!, true);
+        else if (there == false && Soon(() => Uia.Focus(field) ? field : null, 600) is not null) there = CursorIn(field, 6, out _);
+        _aim = field.Password ? null : new(field, window, there == true, Environment.TickCount64);
+        if (there != true) Log.Write($"cursor: {(there is null ? "nobody can tell whether it is" : "it is not")} in the field that was clicked");
+        if (!field.Password) o["keys"] = there switch { true => $"{Say(field)} has the cursor now, ready to type", null => $"{Say(field)} was clicked", _ => $"{Say(field)} was clicked, but the cursor is not in it" };
+        return o;
+    }
+
+    /// Before text or Enter goes out: is the cursor still in the field it is for? When it cannot be put there, nothing is
+    /// typed and the model hears it. The same line once more goes through, for pages that listen to keys anywhere.
+    void BackInField(Line l)
+    {
+        if (l.Verb != Verb.Type && !Enters(l) && !Edits(l)) return;
+        if (_aim is not { } a || a.Window != Win32.GetForegroundWindow() || Environment.TickCount64 - a.At > 30_000) { _aim = null; return; }
+        var there = CursorIn(a.Field, 3, out var at);
+        if (there == false)
+        {
+            // Typing opened something with a button in it: then Enter is for that.
+            if (Enters(l) && TakesNoText.Contains(at!.Role)) { _aim = null; return; }
+            // It was in the field, and the page moved it on to the next one, as with the digits of a code.
+            if (a.Was && TakesText(at!)) { _aim = at!.Password ? null : a with { Field = at }; return; }
+            if (Soon(() => Uia.Focus(a.Field) ? a.Field : null, 600) is null) { if (a.Was) { _aim = null; return; } } // the field is gone: the page knows better
+            else there = CursorIn(a.Field, 6, out _);
+        }
+        if (there != false) { _aim = a with { Was = a.Was || there == true, At = Environment.TickCount64 }; return; }
+        _aim = null;
+        Log.Write("cursor: it could not be put into the field, so nothing was typed");
+        throw new LineException($"{NoField}: the cursor is not in {Say(a.Field)}, so nothing was {(l.Verb == Verb.Type ? "typed" : "pressed")}. Click the field again and then {(l.Verb == Verb.Type ? "type the text" : "press the key")}");
     }
 
     /// macOS now and then swallows what is typed right behind a shortcut. So the field is read before and after, and a model
@@ -586,6 +668,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
 
         var (pid, top) = KeyTarget();
         var front = InFront(pid);
+        if (front) BackInField(l);
         GuardSecure(c, l, () =>
         {
             var (secret, why) = front ? (uia.FocusIsSecure(), "the field with the keyboard") : SecureIn(top);
@@ -657,7 +740,12 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
             if (item is null || Uia.SwitchSelected(item) is null) throw new LineException(Bad + $"that is not a list item that can be picked with {Pick} in Shadow; that needs Strike, the mode with the real mouse");
             return Changed(Via("ax-press"), item);
         }
-        if (l is { Verb: Verb.Click, Button: MouseButton.Left, Count: 1 } && Click(x, y, pid) is { } via) return Went(via, l, _field);
+        var before = InFront(pid) ? Soon(uia.Focused, 250) : null;
+        if (l is { Verb: Verb.Click, Button: MouseButton.Left, Count: 1 } && Click(x, y, pid) is { } via)
+        {
+            _aim = null;
+            return _field is { Password: false } f and not { Role: "document" } && InFront(pid) ? Aimed(via, f, before) : Went(via, l, _field);
+        }
         if (l.Verb is Verb.Click or Verb.Double) { _clicked = uia.At(x, y); _field = _clicked is { IsField: true } or { Password: true } ? _clicked : null; }
         InputPoster.BackgroundPointer(events, w => WindowList.OwnerOf(Win32.GetAncestor(w, 2)).Pid == pid);
         return Via("pid-events");

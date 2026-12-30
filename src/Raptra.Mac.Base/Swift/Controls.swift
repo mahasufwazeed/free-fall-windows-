@@ -42,15 +42,39 @@ func windowElement(_ pid: Int32, _ window: UInt32) -> AXUIElement? {
 let asked = [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute, kAXIdentifierAttribute, kAXValueAttribute, kAXEnabledAttribute, kAXFocusedAttribute,
              kAXPositionAttribute, kAXSizeAttribute, kAXSelectedAttribute, kAXPlaceholderValueAttribute, kAXModalAttribute, kAXExpandedAttribute, kAXDisclosingAttribute, kAXTitleUIElementAttribute, kAXChildrenAttribute] as [String]
 
+/// One element, with the elements in it.
+final class Leaf {
+    var o: [String: Any], kids: [Leaf] = []
+    init(_ o: [String: Any]) { self.o = o }
+    var made: [String: Any] { var m = o; if !kids.isEmpty { m["c"] = kids.map { $0.made } }; return m }
+}
+
 final class Reader {
     var all: [AXUIElement] = []
+    /// What lies outside the window, further down in a long list. It is read last: a list of a thousand chats must not use
+    /// up the time before the field for the message is reached.
+    var later: [(Leaf, [AXUIElement], Int)] = [], shown = CGRect.null
     let end: Date, whole: Bool, most = 3000
     let batch: Int64
     let pid: Int32
     init(_ pid: Int32, whole: Bool, seconds: Double) { self.pid = pid; self.whole = whole; end = Date().addingTimeInterval(seconds); batch = Shelf.put([]) }
     func done() { Shelf.gate.lock(); Shelf.batches[batch] = all; Shelf.gate.unlock() }
 
-    func read(_ e: AXUIElement, _ depth: Int = 0) -> [String: Any]? {
+    func read(_ e: AXUIElement) -> [String: Any]? {
+        guard let top = leaf(e, 0) else { return nil }
+        var i = 0
+        while i < later.count, all.count < most, Date() < end { let (l, kids, depth) = later[i]; fill(l, kids, depth); i += 1 }
+        return top.made
+    }
+
+    func fill(_ into: Leaf, _ kids: [AXUIElement], _ depth: Int) {
+        for c in kids {
+            if all.count >= most || Date() > end { break }
+            if let k = leaf(c, depth + 1), k.o["r"] as? String != "AXColumn", k.o["r"] as? String != "AXScrollBar" { into.kids.append(k) }
+        }
+    }
+
+    func leaf(_ e: AXUIElement, _ depth: Int) -> Leaf? {
         var raw: CFArray?
         guard AXUIElementCopyMultipleAttributeValues(e, asked as CFArray, AXCopyMultipleAttributeOptions(), &raw) == .success, let v = raw as? [AnyObject], v.count == asked.count else { return nil }
         func str(_ i: Int) -> String? { (v[i] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(600)) } }
@@ -63,11 +87,13 @@ final class Reader {
         var at = CGPoint.zero, size = CGSize.zero
         if CFGetTypeID(v[9]) == AXValueGetTypeID() { AXValueGetValue(v[9] as! AXValue, .cgPoint, &at) }
         if CFGetTypeID(v[10]) == AXValueGetTypeID() { AXValueGetValue(v[10] as! AXValue, .cgSize, &size) }
-        o["b"] = list(CGRect(origin: at, size: size))
+        let place = CGRect(origin: at, size: size)
+        if depth == 0 { shown = place }
+        o["b"] = list(place)
         if let on = v[7] as? Bool, !on { o["e"] = false }
         if let on = v[8] as? Bool, on { o["f"] = true }
         // Of a password field nothing goes over but its place.
-        if sub == "AXSecureTextField" { return o }
+        if sub == "AXSecureTextField" { return Leaf(o) }
         if let s = str(2) { o["t"] = s } else if let label = element(v[16]), let s = (value(label, kAXValueAttribute) as? String) ?? (value(label, kAXTitleAttribute) as? String), !s.isEmpty { o["t"] = String(s.prefix(200)) }
         if let s = str(3) { o["d"] = s }
         if let s = str(4) { o["h"] = s }
@@ -84,15 +110,13 @@ final class Reader {
             // An app whose elements cannot say it. A button is there to be pressed, and the press itself tells when it is not.
             else if ["AXButton", "AXMenuButton", "AXPopUpButton", "AXLink", "AXMenuItem", "AXCheckBox", "AXRadioButton"].contains(role) { o["a"] = ["AXPress"] }
         }
+        let l = Leaf(o)
         if whole, depth < 60 {
-            var kids: [[String: Any]] = []
-            for c in elements(v[17]) {
-                if all.count >= most || Date() > end { break }
-                if let k = read(c, depth + 1), k["r"] as? String != "AXColumn", k["r"] as? String != "AXScrollBar" { kids.append(k) }
-            }
-            if !kids.isEmpty { o["c"] = kids }
+            let kids = elements(v[17])
+            // Without a size it says nothing about where it is: then it is read at once.
+            if !kids.isEmpty, size.width > 0, size.height > 0, shown.width > 0, shown.height > 0, !place.intersects(shown) { later.append((l, kids, depth)) } else { fill(l, kids, depth) }
         }
-        return o
+        return l
     }
 }
 

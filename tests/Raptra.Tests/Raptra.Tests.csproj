@@ -11,5 +11,6 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup><Using Remove="System.Windows.Forms" /><Using Remove="System.Drawing" /></ItemGroup>
+  <ItemGroup><PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" /></ItemGroup>
   <ItemGroup><ProjectReference Include="..\..\src\Raptra\Raptra.csproj" /></ItemGroup>
 </Project>

@@ -8,7 +8,32 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
 
     func say(_ s: String) { log.seekToEndOfFile(); log.write((s + "\n").data(using: .utf8)!) }
 
+    /// A chat app: a very long list first, and the field for the message after it.
+    func chats() {
+        window = NSWindow(contentRect: NSRect(x: 60, y: 90, width: 460, height: 420), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        window.title = "Raptra chats"
+        final class Upright: NSView { override var isFlipped: Bool { true } }
+        let count = 1500, all = Upright(frame: NSRect(x: 0, y: 0, width: 420, height: count * 44))
+        for i in 0..<count {
+            let line = NSView(frame: NSRect(x: 0, y: i * 44, width: 420, height: 44))
+            line.setAccessibilityElement(true); line.setAccessibilityRole(.group); line.setAccessibilityLabel("Person \(i + 1), Monday")
+            for (n, s) in ["Person \(i + 1)", "Monday", "Hello \(i + 1)"].enumerated() { let t = NSTextField(labelWithString: s); t.frame = NSRect(x: 8 + n * 130, y: 12, width: 120, height: 20); line.addSubview(t) }
+            all.addSubview(line)
+        }
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 60, width: 460, height: 360))
+        scroll.hasVerticalScroller = true
+        scroll.documentView = all
+        name.frame = NSRect(x: 20, y: 18, width: 400, height: 24)
+        name.delegate = self
+        name.setAccessibilityLabel("Type a message to Person 1")
+        window.contentView!.addSubview(scroll); window.contentView!.addSubview(name)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        say("ready")
+    }
+
     func applicationDidFinishLaunching(_: Notification) {
+        if CommandLine.arguments.last == "chats" { chats(); return }
         window = NSWindow(contentRect: NSRect(x: 60, y: 90, width: 460, height: 240), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "Raptra fixture"
         let view = window.contentView!

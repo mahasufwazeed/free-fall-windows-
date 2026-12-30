@@ -532,6 +532,77 @@ async def points():
     got = [await verdict(w) for w in ("red bin icon Delete account", "Pay now button", "blue star icon")]
     check("only seen in the picture: deleting and paying ask, a star does not", got == ["confirm", "confirm", "allow"], got)
 
+    # A chat app, as WhatsApp describes itself. Everybody in it is invented.
+    chats = [("Nila 7B", "10:07 am", "Ok"), ("Nila 9C", "9:55 am", "Nila 7B is not here"), ("Arun Tailor", "9:18 am", "Tomorrow"), ("Book club", "Yesterday", "Arun: page 40")]
+    old = list(window)
+
+    def chat_app(opened="Nila 7B"):
+        window[:] = [el("field", "Search or start a new chat", 90, 105, 280, 20), el("button", "New chat", 340, 46, 26, 38), el("group", "", 0, 0, 1000, 800), el("text", opened, 420, 50, 90, 18), el("text", "Not exactly", 430, 520, 80, 16),
+                     el("field", f"Type a message to {opened}", 446, 752, 510, 22, label="Type a message"), el("text", "Type a message", 446, 754, 90, 18), el("button", "Voice message", 962, 746, 28, 38), el("button", "Attach", 390, 746, 28, 38)]
+        for i, (who, when, last) in enumerate(chats):
+            y = 176 + 70 * i
+            window.extend([el("cell", f"{who} {when} {last}", 42, y, 330, 68), el("cell", f"{who} {when}", 100, y + 10, 258, 24), el("text", last, 100, y + 38, 120, 18)])
+
+    async def lines(*said, backend="gemini-live:gemini-live-1"):
+        a, s, eyes = make(backend)
+        return await call(a, "act", lines=list(said)), s.sent, eyes
+
+    chat_app()
+    message, search, first = "click 701 763", "click 230 115", "click 229 198"
+    for said, want in {'click @"Type a message"': message, 'Click @ "Type a message"': message, 'click @"message input"': message, 'click @"the message field"': message, 'click @"search field"': search, 'click @"search bar"': search,
+                       'click @"Nila 7B"': first, 'click @"Nila7B"': first, 'click @"nila 7b"': first, 'click @"Nila 7B\'s chat"': first, 'click @"chat with Nila 7B"': first, 'click @"chat item containing Nila 7B"': first,
+                       'click @"Nila 9C"': "click 229 268", 'click @"Arun Tailor"': "click 229 338", 'click @"Arun"': "click 229 338", 'click @"New chat"': "click 353 65"}.items():
+        r, sent, eyes = await lines(said)
+        check(f"in a chat app: {said}", r["ok"] and sent == [want] and not eyes.asked, (r, sent, eyes.asked))
+    for nobody in ("Nila 7A", "Nila7", "Nila 12B", "Kavin 7B"):
+        r, sent, _ = await lines(f'click @"{nobody}"', 'type "hello"')
+        check(f"{nobody} is nobody here: nothing is clicked or typed", not r["ok"] and not sent, (r, sent))
+
+    # Places as Gemini writes them: down first. Text follows, so only a field is meant, whichever way round it came.
+    for said in ('click {"point": [953, 622]}', 'Click @{"point":[953, 622]}', 'click @"{"point": [953, 622]}"', 'click [{"point": [953, 622], "label": "message"}]', 'click {"point":[600,960]}', 'click @{"point":[500, 955]}', 'click {"box_2d": [935, 440, 970, 960]}', 'click @[600, 955]'):
+        r, sent, _ = await lines(said, 'type "Good morning"')
+        check(f"a place, then text: {said}", r["ok"] and sent == [message, 'type "Good morning"'], (r, sent))
+    r, sent, _ = await lines('click {"point": [953, 622]}', "press ctrl+a", "press backspace", 'type "Good morning"', "press enter")
+    check("the field may be emptied in between", r["ok"] and sent[0] == message and len(sent) == 5, (r, sent))
+    r, sent, _ = await lines('click {"point": [513, 500]}', 'type "Good morning"', "press enter")
+    check("no field at that place: nothing is typed, and the fields are named", not r["ok"] and not sent and "Type a message to Nila 7B" in r["error"] and "Search or start" in r["error"] and "point" not in r["error"], (r, sent))
+    r, sent, _ = await lines('move {"point": [513, 500]}')
+    check("pointing there is harmless", r["ok"] and sent == ["move 500 410"], (r, sent))
+    r, sent, _ = await lines('click {"point": [265, 230]}')
+    check("without text after it, down is always first", r["ok"] and sent == ["click 230 212"], (r, sent))
+    r, sent, _ = await lines('click {"point": [1300, 230]}')
+    check("a point outside: no such place", not r["ok"] and "no such place" in r["error"] and "point" not in r["error"], r)
+    r, sent, _ = await lines('click {"point": [701, 763]}', 'type "hi"', backend="openai-realtime:gpt-realtime-2")
+    check("others count pixels, across first", r["ok"] and sent[0] == message, (r, sent))
+    a, s, _ = make()
+    r = await call(a, "click", point=[265, 230])
+    check("click called as a tool with a point", r["ok"] and s.sent == ["click 230 212"], (r, s.sent))
+    window.append(el("field", "", 446, 600, 510, 22))
+    r, sent, _ = await lines('click {"point": [764, 700]}', 'type "hi"')
+    check("a field without a name can be meant by its place", r["ok"] and sent[0] == "click 701 611", (r, sent))
+    check("the log shows no numbers", live.shown('Click @{"point":[963, 622]}') == "Click a place in the picture" and live.shown('type "{"point":[1,2]}"').startswith("type ("), live.shown('Click @{"point":[963, 622]}'))
+    window[:] = old
+
+    # The model that looks at the picture does not always answer with a command line.
+    class Model:
+        coordinate_space, timing = "norm1000", None
+
+        async def stream(self, msgs, images=(), max_tokens=0):
+            for part in self.says:
+                yield part
+
+    async def looks(*says, space="norm1000"):
+        g = object.__new__(resolve.ProviderGrounder)
+        g.provider, g.name, g.spec, g.calls, g.input_tokens, g.output_tokens = Model(), "m", "m", 0, 0, 0
+        g.provider.says, g.provider.coordinate_space = says, space
+        return await g.locate("the field", Frame(b"", 1000, 800, 0.0)), g.calls
+
+    for says, want in ((("click 500 ", "500"), (500, 400)), (('```json\n[{"point": [955, ', '622], "label": "field"}]\n```'), (622, 764)), (('{"box_2d": [900, 400, 1000, 600]}',), (500, 760)), (("click (622, 955)",), (622, 764)), (('say "not found"',), None), (("",), None), (("I cannot see it",), None)):
+        got = await looks(*says)
+        check(f"the picture's answer {says}", got[0] is not None and want is not None and max(abs(got[0][0] - want[0]), abs(got[0][1] - want[1])) <= 1 or got[0] is None and want is None, got)
+        check("counted once", got[1] == 1, got)
+    check("in pixels for other models", (await looks('{"point": [622, 764]}', space="pixels"))[0] == (622, 764))
+
     a, s, _ = make()
     for tool, args, line in (("open", {"app": "Notepad"}, 'open "Notepad"'), ("open", {"target": "https://example.com"}, 'open "https://example.com"'), ("press", {"key": "enter"}, "press enter"), ("click", {"target": "Menu"}, "click 920 30"),
                              ("click", {"x": 300, "y": 900}, "click 300 720"), ("type", {"text": 'say "hi"'}, 'type "say \\"hi\\""'), ("system", {"command": "volume 40"}, 'open "system volume 40"'), ("default_api.act", {"lines": ["press enter"]}, "press enter")):
