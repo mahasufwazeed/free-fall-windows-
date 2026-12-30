@@ -121,6 +121,23 @@ static class Looks
                 Shoot(fly, name);
             }
             typeof(AppState).GetProperty(nameof(AppState.Pack))!.SetValue(app, null);
+            // Shown once: while Raptra watches, what it has learned, and a table that could not be finished.
+            var shown = new Lesson();
+            shown.Lines.AddRange(["open “Members”", "click “New member”", "fill “Full name” with “Anna Berg”", "fill the field next to “City” with “Bonn”", "click “Save”"]);
+            shown.Left.Add("A password. You type it yourself");
+            var pupil = typeof(AppState).GetField("_pupil", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            var fit = Lesson.Match(shown.Lines, new Table(["Name", "City"], [["Anna Berg", "Bonn"], ["Ben Ode", "Kiel"], ["Zoe Lang", "Ulm"]]))!;
+            foreach (var name in (string[])["panel-lesson-watching", "panel-lesson", "panel-lesson-rows", "panel-habit"])
+            {
+                pupil.SetValue(app, name.EndsWith("watching") ? new Pupil(null!, _ => false, false) : null);
+                typeof(AppState).GetProperty(nameof(AppState.Lesson))!.SetValue(app, name is "panel-lesson" or "panel-lesson-rows" ? shown : null);
+                typeof(AppState).GetProperty(nameof(AppState.RowsWork))!.SetValue(app, name.EndsWith("rows") ? new AppState.RowWork("What you showed me", "Contacts", fit, [["Anna Berg", "Bonn"], ["Ben Ode", "Kiel"], ["Zoe Lang", "Ulm"]], [1, 2]) { Order = new(Do.Again), Trouble = "it is not there (Click “New member”)" } : null);
+                typeof(AppState).GetProperty(nameof(AppState.Habit))!.SetValue(app, name.EndsWith("habit") ? new Habits.Habit(["Open Outlook", "Open Teams"], null, "08:55", [.. Workflow.Everyday.Take(5)], 4, []) : null);
+                fly.Close();
+                fly = new Deck(app);
+                Shoot(fly, name);
+            }
+            typeof(AppState).GetProperty(nameof(AppState.Habit))!.SetValue(app, null);
             fly.Close();
             fly = new Deck(app);
             typeof(AppState).GetProperty(nameof(AppState.Task))!.SetValue(app, new TaskRecord { Id = "9", Title = "Find the price of the lamp, write it into the note and save it" });

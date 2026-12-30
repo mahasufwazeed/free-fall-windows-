@@ -182,6 +182,14 @@
             </StackPanel>
           </ui:Cut>
 
+          <ui:Cut x:Name="HabitCard" Style="{StaticResource Card}" Margin="0,0,0,10" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="Shall Raptra do this by itself?" Style="{StaticResource Strong}"/>
+              <TextBlock x:Name="HabitText" Style="{StaticResource Note}" Margin="0,4,0,10" TextWrapping="Wrap"/>
+              <StackPanel Orientation="Horizontal"><Button Style="{StaticResource Primary}" Content="Yes, do it" Click="OnHabitYes"/><Button Style="{StaticResource Ghost}" Content="No, never" Margin="8,0,0,0" Click="OnHabitNo"/></StackPanel>
+            </StackPanel>
+          </ui:Cut>
+
           <ui:Cut x:Name="MemoryCard" Style="{StaticResource Card}" Margin="0,0,0,10" Visibility="Collapsed">
             <StackPanel>
               <TextBlock Text="Shall Raptra remember?" Style="{StaticResource Strong}"/>

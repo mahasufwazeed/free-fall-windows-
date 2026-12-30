@@ -661,7 +661,7 @@ public sealed partial class AppState : Observable, ISessionHost
         _before.Clear();
         EndPlan(t, landed);
         Learn(t, landed, problem);
-        History.Add(t);
+        History.Add(t); MayBeHabit();
         Confirming = null;
         Elapsed = Clock(t.Seconds);
         Changed(nameof(Recent), nameof(Task));
@@ -782,7 +782,7 @@ public sealed partial class AppState : Observable, ISessionHost
             if (talk.Title() is { } about) t.Title = $"Live{(t.Title.EndsWith("phone") ? " on the phone" : "")}: {about}";
         }
         if (t.Steps.Count > 0) t.Answer = $"{(t.Steps.Count == 1 ? "1 step" : $"{t.Steps.Count} steps")}, {(failed == 0 ? "all worked" : $"{failed} did not work")}";
-        History.Add(t);
+        History.Add(t); MayBeHabit();
         Changed(nameof(Recent));
     }
 
@@ -829,6 +829,7 @@ public sealed partial class AppState : Observable, ISessionHost
         LookAtPack();
         LookAtNumbers();
         LookAtLesson();
+        LookForHabits();
         LookAfterTalk();
         LookAfterCall();
         LookAfterLiveAnswer();

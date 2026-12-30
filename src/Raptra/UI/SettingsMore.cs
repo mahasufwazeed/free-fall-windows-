@@ -28,6 +28,7 @@ public sealed partial class SettingsWindow
     {
         var m = Section("Memory");
         Toggle(m, "Remember", "What you ask for, how it went, what you talk about in Live and what you tell Raptra. It is kept on this PC. Only what fits a request goes along with it to your model, the Live model too.", S.MemoryOn, x => { S.MemoryOn = x; _app.Save(); _app.MemorySwitched(); Fill(); });
+        Toggle(m, "Notice habits", "When you ask for the same thing at the same time on several days, Raptra offers to do it by itself. It looks only at your history on this PC, and nothing happens without your yes.", S.NoticeHabits, x => { S.NoticeHabits = x; _app.Save(); _app.HabitsSwitched(); });
         var n = _app.Memory.Count;
         if (!S.MemoryOn && n == 0) return;
         var (damaged, restored) = _app.Memory.Repaired;

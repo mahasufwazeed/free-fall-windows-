@@ -66,7 +66,7 @@ public sealed partial class AppState
     /// `Wrong`: why it did not work. `Said`: what was done.
     async System.Threading.Tasks.Task<(string? Wrong, string Said)> RunDirect(List<Quick> all, bool spoken, bool beside, string? asked = null)
     {
-        var t = new TaskRecord { Id = $"{DirectId}{++_direct}", Title = string.Join(_tongue == "ta" ? ", பிறகு " : ", then ", all.Select(q => T(q.Said))), ModeName = Mode.Title(), Asked = asked };
+        var t = new TaskRecord { Id = $"{DirectId}{++_direct}", Title = string.Join(_tongue == "ta" ? ", பிறகு " : ", then ", all.Select(q => T(q.Said))), ModeName = Mode.Title(), Asked = asked, Does = [.. all.Select(q => q.Said)] };
         if (!beside)
         {
             // One task at a time, as with any other request.
@@ -112,7 +112,7 @@ public sealed partial class AppState
         if (beside)
         {
             (t.Ended, t.Landed, t.Problem) = (DateTime.UtcNow, wrong is null, wrong is null ? null : T(wrong));
-            History.Add(t);
+            History.Add(t); MayBeHabit();
             Changed(nameof(Recent));
             Caption = T(wrong ?? said);
             if (_called && all is [{ Tells: true }] && wrong is null) Respond(T(said), true); else if (_called && IsBusy) Respond(T(wrong ?? said), wrong is not null);

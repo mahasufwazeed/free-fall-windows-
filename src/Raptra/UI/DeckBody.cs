@@ -73,6 +73,7 @@ public partial class Deck
     void Changed(object? s, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(AppState.Pack)) SyncPack();
+        if (e.PropertyName == nameof(AppState.Habit)) SyncHabit();
         if (e.PropertyName is nameof(AppState.Lesson) or nameof(AppState.RowsWork)) SyncLesson();
         if (e.PropertyName is nameof(AppState.StatusText) or nameof(AppState.Mode) or nameof(AppState.Recent) or nameof(AppState.LiveOn) or nameof(AppState.LiveStarting) or nameof(AppState.NeedsConsent) or nameof(AppState.HearsName) or nameof(AppState.Task) or nameof(AppState.IsBusy) or nameof(AppState.Question) or nameof(AppState.Left) or nameof(AppState.Memory) or nameof(AppState.Workflows)) Sync();
     }
@@ -106,6 +107,7 @@ public partial class Deck
         }
         SyncPack();
         SyncLesson();
+        SyncHabit();
         MemoryCard.Visibility = _app.OffersMemory && !_app.IsBusy && !_app.NeedsConsent ? Visibility.Visible : Visibility.Collapsed;
         FlowPanel.Visibility = _app.Workflows.All.Count > 0 && !_app.IsBusy ? Visibility.Visible : Visibility.Collapsed;
         FlowList.Children.Clear();
@@ -145,13 +147,22 @@ public partial class Deck
         LessonLines.Text = watching ? _app.LessonSteps == 0 ? "Do it once, in any app. What you type into a password field stays with you." : $"{_app.LessonSteps} {(_app.LessonSteps == 1 ? "step" : "steps")} so far."
             : work is not null ? work.Said + "." : lesson is null ? "" : string.Join("\n", lesson.Lines.Select((l, i) => $"{i + 1}.  {char.ToUpperInvariant(l[0])}{l[1..]}"));
         var left = watching || work is not null || lesson is null ? [] : lesson.Left;
-        LessonLeft.Text = left.Count > 0 ? "Left out: " + string.Join(". ", left) + "." : !watching && work is null ? "Say “do that for every row in …” with the name of a table, or “call it …” to keep it." : "";
+        LessonLeft.Text = watching || work is not null ? "" : (left.Count > 0 ? "Left out: " + string.Join(". ", left) + ".\n" : "") + "Say “do that for every row in …” with the name of a table, or “call it …” to keep it.";
         LessonLeft.Visibility = LessonLeft.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         LessonYes.Content = watching ? "Done" : stuck ? $"Go on with row {work!.Line}" : "Do it again";
         LessonYes.Visibility = work is { Going: true } ? Visibility.Collapsed : Visibility.Visible;
         LessonSkip.Visibility = stuck ? Visibility.Visible : Visibility.Collapsed;
         LessonNo.Content = watching ? "Stop" : work is { Going: true } ? "Stop" : work is not null ? "Close" : "Forget it";
     }
+    void SyncHabit()
+    {
+        HabitCard.Visibility = _app.Habit is null ? Visibility.Collapsed : Visibility.Visible;
+        if (_app.Habit is not { } h) return;
+        HabitText.Text = $"You asked for this on {h.Seen} days, always at about the same time: {h.What}. From now on: {char.ToLowerInvariant(h.When[0])}{h.When[1..]}, while Raptra is on. You can change it in Settings > Workflows.";
+    }
+    void OnHabitYes(object s, RoutedEventArgs e) => _app.TakeHabit();
+    void OnHabitNo(object s, RoutedEventArgs e) => _app.LeaveHabit();
+
     void OnLessonYes(object s, RoutedEventArgs e) { if (_app.Learning) _app.LessonDone(); else if (_app.RowsWork is { Going: false, Trouble: not null }) _app.GoOnWithRows(false); else _app.LessonAgain(); }
     void OnLessonSkip(object s, RoutedEventArgs e) => _app.GoOnWithRows(true);
     void OnLessonNo(object s, RoutedEventArgs e) { if (_app.RowsWork is { Going: true }) _app.StopAll("a click"); else if (_app.RowsWork is not null) _app.PutRowsAway(); else _app.ForgetLesson(); }
