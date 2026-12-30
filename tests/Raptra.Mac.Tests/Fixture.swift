@@ -13,7 +13,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         window = NSWindow(contentRect: NSRect(x: 60, y: 90, width: 460, height: 420), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "Raptra chats"
         final class Upright: NSView { override var isFlipped: Bool { true } }
-        let count = 1500, all = Upright(frame: NSRect(x: 0, y: 0, width: 420, height: count * 44))
+        let count = 4000, all = Upright(frame: NSRect(x: 0, y: 0, width: 420, height: count * 44))
         for i in 0..<count {
             let line = NSView(frame: NSRect(x: 0, y: i * 44, width: 420, height: 44))
             line.setAccessibilityElement(true); line.setAccessibilityRole(.group); line.setAccessibilityLabel("Person \(i + 1), Monday")
@@ -23,6 +23,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 60, width: 460, height: 360))
         scroll.hasVerticalScroller = true
         scroll.documentView = all
+        if CommandLine.arguments.last == "middle" { all.scroll(NSPoint(x: 0, y: 2000 * 44)) }
         name.frame = NSRect(x: 20, y: 18, width: 400, height: 24)
         name.delegate = self
         name.setAccessibilityLabel("Type a message to Person 1")
@@ -33,7 +34,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     }
 
     func applicationDidFinishLaunching(_: Notification) {
-        if CommandLine.arguments.last == "chats" { chats(); return }
+        if ["chats", "middle"].contains(CommandLine.arguments.last) { chats(); return }
         window = NSWindow(contentRect: NSRect(x: 60, y: 90, width: 460, height: 240), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "Raptra fixture"
         let view = window.contentView!

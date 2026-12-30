@@ -71,7 +71,7 @@ static partial class Native
         }
         else Console.WriteLine("     pictures left out: not allowed here");
 
-        if (may[Lib.Right.Accessibility] == 1) { Hand(check, folder, may[Lib.Right.Screen] == 1); Often(check, folder); Chats(check, folder); }
+        if (may[Lib.Right.Accessibility] == 1) { Hand(check, folder, may[Lib.Right.Screen] == 1); Often(check, folder); Chats(check, folder, "chats", 1); Chats(check, folder, "middle", 2001); }
         else Console.WriteLine("     windows and controls left out: not allowed here");
 
         // Sound
@@ -132,27 +132,30 @@ static partial class Native
         finally { p.Kill(); }
     }
 
-    /// A list of 1500 people above the field for the message: the field must be found all the same, and in time.
-    static void Chats(Action<string, bool, object?> check, string folder)
+    /// A list of 4000 people above the field for the message: the field must be found all the same, and in time, and so must
+    /// the people who can be seen, also in the middle of the list.
+    static void Chats(Action<string, bool, object?> check, string folder, string how, int first)
     {
         var log = Path.Combine(folder, "chats.log");
         File.WriteAllText(log, "");
-        using var p = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Raptra-fixture"), [Path.GetFullPath(log), "chats"]) { UseShellExecute = false })!;
+        using var p = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Raptra-fixture"), [Path.GetFullPath(log), how]) { UseShellExecute = false })!;
         try
         {
-            var win = Until(() => WindowList.All().FirstOrDefault(w => w.Pid == (uint)p.Id && w.OnScreen && w.Title == "Raptra chats"), 20000);
-            check("the window with the long list", win is not null, null);
+            var win = Until(() => WindowList.All().FirstOrDefault(w => w.Pid == (uint)p.Id && w.OnScreen && w.Title == "Raptra chats"), 40000);
+            check($"{how}: the window with the long list", win is not null, null);
             if (win is null) return;
             var uia = new Uia();
             uia.Window(win.Hwnd);
             var watch = Stopwatch.StartNew();
             var all = uia.Window(win.Hwnd) is { } root ? All(root).ToList() : [];
             Console.WriteLine($"     a long list: {all.Count} controls in {watch.ElapsedMilliseconds} ms");
-            check("the field after a very long list is found", all.Any(n => n.IsField && n.Name.StartsWith("Type a message")), all.Count);
-            check("and who is at the top of the list", all.Any(n => n.Name.StartsWith("Person 1")) && all.Any(n => n.Name.StartsWith("Person 3")), null);
-            check("in time", watch.ElapsedMilliseconds < 3500, watch.ElapsedMilliseconds);
+            check($"{how}: the field after a very long list is found", all.Any(n => n.IsField && n.Name.StartsWith("Type a message")), all.Count);
+            var people = all.Where(n => n.Role == "group" && n.Name.StartsWith("Person ")).Select(n => int.Parse(n.Name.Split(' ', ',')[1])).ToList();
+            check($"{how}: and who can be seen in the list", Enumerable.Range(first + 1, 6).All(people.Contains), string.Join(" ", people.Take(12)));
+            check($"{how}: in the order of the list", people.SequenceEqual(people.Order()), string.Join(" ", people.Take(40)));
+            check($"{how}: in time", watch.ElapsedMilliseconds < 3500, watch.ElapsedMilliseconds);
             var field = all.FirstOrDefault(n => n.IsField);
-            check("the cursor can be put there, and it shows", field is not null && Uia.Focus(field) && True(() => Uia.HasFocus(field)), uia.Focused()?.Role);
+            check($"{how}: the cursor can be put there, and it shows", field is not null && Uia.Focus(field) && True(() => Uia.HasFocus(field)), uia.Focused()?.Role);
         }
         finally { p.Kill(); }
     }
