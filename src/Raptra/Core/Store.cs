@@ -48,6 +48,10 @@ public sealed class Settings
 {
     public int Version { get; set; } = 1;
     public bool Onboarded { get; set; }
+    /// Mac: the build of Raptra that macOS was asked for last.
+    public string AllowedBuild { get; set; } = "";
+    /// Mac: the user went on without allowing all of it. They are not stopped by the same page at every start.
+    public bool FewerRights { get; set; }
     public Mode Mode { get; set; } = Mode.Background;
     public double Speed { get; set; } = 0.5;
     public bool ShowCompanion { get; set; } = true;

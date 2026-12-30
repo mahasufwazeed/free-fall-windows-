@@ -51,7 +51,7 @@ bool Refuses(string line) { try { LineParser.Parse(line); return false; } catch 
 
 // `part logic|phone|files|watch|sound|clock|update|live|slow`: these do not depend on each other and can run at the same time
 var part = args is ["part", var one] ? one : null;
-if (part is "phone" or "files" or "watch" or "live" or "slow" or "sound" or "clock" or "update") return End();
+if (part is "phone" or "files" or "watch" or "live" or "slow" or "sound" or "clock" or "update" or "helpers") return End();
 if (part is not null) args = [];
 
 // Command lines
@@ -312,6 +312,7 @@ int End()
     if (part is null or "update") Raptra.Tests.Updating.Run(Check);
     if (part is null or "live") Raptra.Tests.Live.Run(Check);
     if (part is null or "slow") Raptra.Tests.SlowLine.Run(Check);
+    if (part is null or "helpers") Raptra.Tests.Access.Run(Check);
     try { Directory.Delete(Paths.Data, true); } catch (IOException) { }
     Console.WriteLine($"{part ?? "all"}: {passed} passed, {failed} failed");
     return failed == 0 ? 0 : 1;

@@ -1,3 +1,4 @@
+using System.IO;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Raptra.Agent;
@@ -49,7 +50,10 @@ public partial class App : Avalonia.Application
         System.Threading.Tasks.Task.Run(Updates.Tidy);
         life.ShutdownRequested += (_, _) => Leave("macOS shuts down, or Quit");
         life.Exit += (_, _) => Leave("quit");
+        Renew(_app.S);
+        // Without its hands and eyes it can do nothing, so that comes first, also after an update.
         if (!_app.S.Onboarded) Onboard();
+        else if (!_app.S.FewerRights && (Lib.Allowed(Lib.Right.Accessibility, 0) != 1 || Lib.Allowed(Lib.Right.Screen, 0) != 1)) Onboard(only: true);
         else if (life.Args?.Contains("--tray") != true) _deck.Reveal();
     }
 
@@ -64,11 +68,27 @@ public partial class App : Avalonia.Application
         Log.Write("quit");
     }
 
-    void Onboard()
+    /// macOS allows things to one build of a program that is not registered with Apple. After an update its settings still show
+    /// the switch as on, yet it counts for nothing, and switching it off and on is the only way out. So what does not count any more is
+    /// taken off the list once for each build, and macOS asks as if for the first time. It never opens anything.
+    static void Renew(Settings s)
+    {
+        if (Environment.ProcessPath is not { } me || !me.EndsWith(".app/Contents/MacOS/Raptra")) return;
+        var build = $"{Log.AppVersion} {File.GetLastWriteTimeUtc(me):yyyyMMddHHmmss}";
+        if (s.AllowedBuild == build) return;
+        if (s.Onboarded || s.AllowedBuild.Length > 0)
+            foreach (var (right, name) in new[] { (Lib.Right.Accessibility, "Accessibility"), (Lib.Right.Screen, "ScreenCapture"), (Lib.Right.Microphone, "Microphone"), (Lib.Right.Speech, "SpeechRecognition") })
+                if (Lib.Allowed(right, 0) == 0) Log.Write($"macOS will ask for {name} again: {SystemControl.Forget(name)}");
+        (s.AllowedBuild, s.FewerRights) = (build, false);
+        s.Save();
+    }
+
+    void Onboard() => Onboard(false);
+    void Onboard(bool only)
     {
         if (_onboarding is null)
         {
-            _onboarding = new OnboardingWindow(_app!, () => { _onboarding = null; _deck!.Reveal(); });
+            _onboarding = new OnboardingWindow(_app!, () => { _onboarding = null; _deck!.Reveal(); }, only);
             _onboarding.Closed += (_, _) => _onboarding = null;
         }
         _onboarding.Show();
