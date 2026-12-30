@@ -145,6 +145,13 @@ public static unsafe class FileDesk
         finally { Free(info); }
     }
 
+    [DllImport("kernel32.dll")] static extern nint GetCurrentProcess();
+    [DllImport("kernel32.dll")] static extern int TerminateProcess(nint process, uint code);
+    static volatile bool _drew;
+    /// Windows draws a PDF with the driver of the graphics card, and that of AMD (atidxx64.dll) falls over when a program ends after it.
+    /// To be called last of all, when everything is saved: the program is over then, and no driver is asked any more.
+    public static void EndIfDrawn(int code) { if (_drew) TerminateProcess(GetCurrentProcess(), (uint)code); }
+
     /// The first pages as JPEG files `to`-1.jpg and so on, `edge` high or wide. Pages: how many it has. Nothing: it cannot be read, or has a password.
     public static (List<string> Files, int Pages) Pages(string pdf, string to, int most, int edge, int seconds = 40)
     {
@@ -155,6 +162,7 @@ public static unsafe class FileDesk
         try
         {
             RoInitialize(1);
+            _drew = true;
             factory = Named("Windows.Data.Pdf.PdfDocument", h => { Must(RoGetActivationFactory(h, in Statics, out var f)); return f; });
             Must(CreateRandomAccessStreamOnFile(pdf, 0, in Stream, out stream));
             Must(((delegate* unmanaged[Stdcall]<nint, nint, nint*, int>)At(factory, 8))(factory, stream, &loading));

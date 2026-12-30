@@ -315,6 +315,10 @@ int End()
     if (part is null or "helpers") { Raptra.Tests.Access.Run(Check); Raptra.Tests.Packs.Run(Check); Raptra.Tests.Numbers.Run(Check); Raptra.Tests.Lessons.Run(Check); Raptra.Tests.Watched.Run(Check); Raptra.Tests.Habitual.Run(Check); }
     try { Directory.Delete(Paths.Data, true); } catch (IOException) { }
     Console.WriteLine($"{part ?? "all"}: {passed} passed, {failed} failed");
+#if !MAC
+    Console.Out.Flush();
+    Raptra.Native.FileDesk.EndIfDrawn(failed == 0 ? 0 : 1);
+#endif
     return failed == 0 ? 0 : 1;
 }
 return End();

@@ -121,5 +121,7 @@ public partial class App : Application
         _app?.Shutdown();
         if (_app is not null) Log.Write("quit");
         base.OnExit(e);
+        Gamma.Restore();
+        FileDesk.EndIfDrawn(e.ApplicationExitCode);
     }
 }
