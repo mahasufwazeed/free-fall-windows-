@@ -371,7 +371,7 @@ static class EndToEnd
             var k = 1366 / d.Bounds.W;
             string At(string name, double dx = 0.5, double dy = 0.5) { var r = fx.Rect(name); return $"{Math.Round((r.X + r.W * dx - d.Bounds.X) * k)} {Math.Round((r.Y + r.H * dy - d.Bounds.Y) * k)}"; }
             object Settings(string mode, bool drive = false, bool priv = false, bool seen = true) => new { Onboarded = true, OpenKeys = "Ctrl+Alt+Shift+F11", TalkKeys = "Ctrl+Alt+Shift+F12", Mode = mode, DriveAllowed = drive, Provider = "Local", Models = new Dictionary<string, string> { ["Local"] = "scripted" }, ModelSeesRaptra = seen, Accepted = Array.Empty<string>(), PrivateMode = priv, PrivateApp = priv ? "Raptra-fixture" : "", Countdown = 6, ShowCompanion = true };
-            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("numbers", Counting), ("hey", Hey), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("chats", Chatting), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("phone", Phone), ("files", Handing), ("vigil", Watching), ("pack", Packing), ("watch", Watch), ("call", Calling), ("locks", Locked), ("android", Android), ("real", Real), ("reallong", RealLong) };
+            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("numbers", Counting), ("lessons", Showing), ("hey", Hey), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("chats", Chatting), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("phone", Phone), ("files", Handing), ("vigil", Watching), ("pack", Packing), ("watch", Watch), ("call", Calling), ("locks", Locked), ("android", Android), ("real", Real), ("reallong", RealLong) };
             foreach (var (name, go) in suites) if (only.Length == 0 ? name is not ("real" or "android") : only.Split(',').Contains(name)) { Console.WriteLine($"{name}  ({clock.Elapsed.TotalSeconds:0} s)"); go(); }
 
             void Background()
@@ -2276,6 +2276,87 @@ static class EndToEnd
                     (_realInput, _mine) = (false, GetTickCount());
                 }
                 SetWindowPos(fx.Window, 0, 120, 120, 0, 0, 0x15);
+            }
+            // Shown once by hand, then done again, and for each row of a table.
+            void Showing()
+            {
+                int Asked() { lock (_model.Requests) return _model.Requests.Count; }
+                TaskRecord? Typed(string text, double seconds = 6) => Do(fx.Window, "answer \"the model was asked\"\ndone \"model\"\n", seconds, text);
+                void Ordered(string text) => Ask(fx.Window, "answer \"the model was asked\"\ndone \"model\"\n", text);
+                void Hand(string what)
+                {
+                    var r = fx.Rect(what);
+                    SetCursorPos((int)(r.X + r.W / 2), (int)(r.Y + r.H / 2));
+                    Thread.Sleep(120);
+                    Send(new INPUT { type = 0, u = new() { mi = new() { dwFlags = 2 } } }); Thread.Sleep(70); Send(new INPUT { type = 0, u = new() { mi = new() { dwFlags = 4 } } });
+                    Thread.Sleep(450);
+                }
+                void Keys(string text) { foreach (var c in text) { if (char.IsUpper(c)) Press(0x10, c); else Press(c == ' ' ? (ushort)0x20 : char.ToUpperInvariant(c)); Thread.Sleep(35); } }
+                List<string> Rows() => [.. fx.New.Select(l => l.Split('\t')[^1]).Where(l => l.StartsWith("click") || l is "name Ben Ode" or "name Zoe Lang" or "name Cem Kaya" or "name Anna Berg" || l is "city Kiel" or "city Ulm" or "city Bern" or "city Bonn")];
+                if (Directory.Exists(Places)) Directory.Delete(Places, true);
+                Directory.CreateDirectory(Places);
+                Sheets.Write(Path.Combine(Places, "Members.xlsx"), "Members", ["Who", "Where", "Paid"], [["Ben Ode", "Kiel", "1"], ["Anna Berg", "Bonn", "2"], ["Zoe Lang", "Ulm", "3"], ["Cem Kaya", "Bern", "4"]]);
+                Sheets.Write(Path.Combine(Places, "Others.xlsx"), "Others", ["Who"], [["Somebody Else"]]);
+                foreach (var mode in (string[])["Background", "Drive"])
+                {
+                    _realInput = mode == "Drive";
+                    Win32.GetCursorPos(out var home);
+                    SetWindowPos(fx.Window, 0, 120, 120, 0, 0, 0x15);
+                    StartApp(Settings(mode, drive: _realInput));
+                    Until(() => LogTail(50).Contains("brain listening"), 5);
+                    var t = Typed("watch me");
+                    Check($"{mode}: “watch me” begins, without the model", t is { Landed: true } && Asked() == 0 && LogTail(8).Contains("watching the user: started"), $"{Say(t)} {LogTail(6)}");
+                    Front(fx.Window);
+                    Thread.Sleep(900);
+                    Hand("name"); Press(0x11, 0x41); Keys("Anna Berg");
+                    Hand("city"); Press(0x11, 0x41); Keys("Bonn");
+                    Hand("password"); Keys("hunter");
+                    Hand("save");
+                    t = Typed("done");
+                    var card = Texts("Raptra");
+                    var lines = card.Find(x => x.Contains("“Anna Berg”")) ?? "";
+                    Check($"{mode}: it has seen what was done, and not how", t is { Landed: true } && lines.Contains("Fill “Name” with “Anna Berg”") && lines.Contains("Fill “City” with “Bonn”") && lines.Contains("Click “Save”") && Asked() == 0, $"{Say(t)} {string.Join(" / ", card)} {LogTail(4)}");
+                    Check($"{mode}: the password was left out, and it says so", card.Exists(x => x.Contains("Left out") && x.Contains("password")) && !card.Exists(x => x.Contains("hunter")), string.Join(" / ", card));
+
+                    fx.Mark();
+                    Hand("name"); Press(0x11, 0x41); Keys("x");
+                    fx.Mark();
+                    t = Typed("do it again", 25);
+                    Check($"{mode}: “do it again” does it again", t is { Landed: true } && fx.Saw("name Anna Berg") && fx.Saw("click save") && Asked() == 0, $"{string.Join(" / ", fx.New)} {Say(t)} {LogTail(8)}");
+
+                    fx.Mark(); var n = Tasks().Count;
+                    Ordered("do that for every row in Members");
+                    var asks = Until(() => Part("Raptra asks", "Do it now") is not null, 8);
+                    var question = string.Join(" | ", Texts("Raptra asks"));
+                    Check($"{mode}: for a table it asks once, with the number of rows and the steps", asks && question.Contains("3 rows") && question.Contains("Members") && question.Contains("‹Who›") && question.Contains("‹Where›") && fx.New.Length == 0, $"{question} {LogTail(6)}");
+                    if (asks) { Thread.Sleep(700); Push("Raptra asks", "Do it now"); }
+                    var done = Until(() => Tasks().Count > n, 60);
+                    Check($"{mode}: each of the other rows, one after the other", done && string.Join(",", Rows()) == "name Ben Ode,city Kiel,click save,name Zoe Lang,city Ulm,click save,name Cem Kaya,city Bern,click save" && Asked() == 0, $"{string.Join(",", Rows())} {Say(Tasks().FirstOrDefault())} {LogTail(12)}");
+                    Check($"{mode}: it is in the history, without what the table says", Tasks().FirstOrDefault() is { Landed: true } h && h.Title.Contains("3 rows") && !JsonSerializer.Serialize(h).Contains("Kaya"), Say(Tasks().FirstOrDefault()));
+
+                    // Called back in the middle, and on from there
+                    fx.Mark(); n = Tasks().Count;
+                    Ordered("do that for every row in Members, do it now");
+                    var one = Until(() => fx.Saw("click save"), 25);
+                    Press(0x1B); Thread.Sleep(60); Press(0x1B);
+                    Check($"{mode}: Esc Esc stops between the rows", one && Until(() => Tasks().Count > n, 6) && fx.New.Count(l => l.EndsWith("click save")) < 3, $"{string.Join(",", Rows())} {LogTail(6)}");
+                    fx.Mark(); n = Tasks().Count;
+                    Ordered("go on");
+                    Check($"{mode}: “go on” does the rest", Until(() => Tasks().Count > n, 60) && Tasks()[0].Landed && Rows() is { Count: > 0 } rest && rest[^3..].SequenceEqual(["name Cem Kaya", "city Bern", "click save"]) && !rest.Contains("name Ben Ode") && Asked() == 0, $"{string.Join(",", Rows())} {Say(Tasks().FirstOrDefault())} {LogTail(6)}");
+
+                    fx.Mark();
+                    Ordered("do that for every row in Others");
+                    Check($"{mode}: a table that has nothing to do with it is not guessed at", Until(() => Texts("Raptra").Exists(x => x.Contains("Nothing of what you showed me")), 6) && fx.New.Length == 0, string.Join(" / ", Texts("Raptra")) + LogTail(4));
+
+                    t = Typed("call it New member");
+                    fx.Mark(); n = Tasks().Count;
+                    Ordered("run new member");
+                    Check($"{mode}: with a name it can be run like any workflow", t is { Landed: true } && Until(() => Tasks().Count > n, 25) && fx.Saw("click save") && Asked() == 0, $"{Say(t)} {string.Join(" / ", fx.New)} {LogTail(8)}");
+                    var log = LogTail(4000);
+                    Check($"{mode}: the log says nothing of what was written", !log.Contains("Anna") && !log.Contains("Kiel") && !log.Contains("hunter") && !log.Contains("Kaya"), string.Join(" / ", log.Split('\n').Where(l => l.Contains("Anna") || l.Contains("Kiel") || l.Contains("hunter") || l.Contains("Kaya"))));
+                    SetCursorPos(home.X, home.Y);
+                    (_realInput, _mine) = (false, GetTickCount());
+                }
             }
             // Many files at once, ordered on a phone, with a model that belongs to a company: the question, the helpers, the table.
             void Packing()

@@ -268,7 +268,7 @@ public sealed partial class AppState
     /// A PC that sleeps hears nothing. Runs on the UI thread: Windows ties the wish to the thread that has it.
     void KeepAwake()
     {
-        var on = S.PhoneOn && S.Phones.Count > 0 && (S.PhoneAwake || _call is not null || _locks.Any) || Vigils.All.Count > 0 || PackOut;
+        var on = S.PhoneOn && S.Phones.Count > 0 && (S.PhoneAwake || _call is not null || _locks.Any) || Vigils.All.Count > 0 || PackOut || RowsWork is { Going: true };
         if (on == _awake) return;
         _awake = on;
         Moments.Awake(on);

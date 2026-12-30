@@ -378,6 +378,7 @@ windows.own_phone()
 asked = lambda text, verb="open": asyncio.run(safety.SafetyGate.assess(None, Command(verb, {"text": text}, ""))).action == "confirm"  # noqa: E731
 check("a file for the own phone needs no question", not asked("system send C:/a/Steuer.pdf to my phone") and not asked("system send the selected file to my phone"))
 check("anything else that sends does", asked("system send a.pdf to Priya") and asked("system send a.pdf to my phone and delete it") and asked("send to my phone") and asked("system send a.pdf to my phone", "type"))
+check("a pack is asked for by the app itself, with the number of files", not asked("system pack through Invoices: company and total of each bill") and asked("system pack through Invoices: a\nclick 1 2") and asked("system pack"))
 safety.SafetyGate.assess = rule
 
 # What the PC does itself opens no window

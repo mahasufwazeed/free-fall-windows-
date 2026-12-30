@@ -162,17 +162,21 @@ def patient():
 
 def own_phone():
     """“send” is a risky word, and rightly so. But a file for the phone that the user linked themselves goes to nobody else,
-    and the app sends it nowhere else: that needs no question."""
+    and the app sends it nowhere else: that needs no question. A pack needs one, and the app asks it itself: it knows how many
+    files there are and who gets to read them. The brain knows only that the word “bill” was in the order."""
     import re
 
     from freefall.safety import gate
 
     assess = gate.SafetyGate.assess
     ours = re.compile(r"system send [^\r\n]{1,600} to (?:my|the) phone", re.IGNORECASE)
+    pack = re.compile(r"system pack through [^\r\n]{1,600}", re.IGNORECASE)
 
     async def assessed(self, cmd, *args, **kw):
         if cmd.verb == "open" and any(isinstance(v, str) and ours.fullmatch(v.strip()) for v in cmd.args.values()):
             return gate.Verdict("allow", "to the user's own phone")
+        if cmd.verb == "open" and any(isinstance(v, str) and pack.fullmatch(v.strip()) for v in cmd.args.values()):
+            return gate.Verdict("allow", "the app asks for a pack itself")
         return await assess(self, cmd, *args, **kw)
 
     gate.SafetyGate.assess = assessed

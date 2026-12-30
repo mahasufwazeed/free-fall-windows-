@@ -21,7 +21,7 @@ public sealed partial class AppState
     {
         var h = _session?.Worked() ?? WindowList.Front()?.Hwnd ?? 0;
         var exe = h == 0 ? "" : Processes.Exe(WindowList.OwnerOf(h).Pid);
-        return new(Quick.HasTabs(exe), Quick.IsBrowser(exe), Confirming is not null, Opener.Known, SystemControl.RunningApp) { Phone = _viaPhone, Numbers = NumbersOn };
+        return new(Quick.HasTabs(exe), Quick.IsBrowser(exe), Confirming is not null, Opener.Known, SystemControl.RunningApp) { Phone = _viaPhone, Numbers = NumbersOn, Learning = Learning, Lesson = Lesson is not null, Flow = n => Workflows.Named(n) is not null };
     }
 
     /// True when it was a command: it is being done, or was answered.
@@ -34,7 +34,7 @@ public sealed partial class AppState
             // Too late for the last question, or there was none.
             var late = _missed is { } m && Environment.TickCount64 - m.At < 60_000 ? _missed : null;
             _missed = null;
-            if (late?.Q is { } q && Quick.Parse(text, Quick_Around() with { Asking = true }) is [{ What: Do.Yes }]) { _ = RunDirect([q with { Now = true }], spoken, false); return true; }
+            if (late?.Q is { } q && Quick.Parse(text, Quick_Around() with { Asking = true }) is [{ What: Do.Yes }]) { _ = q.What == Do.Again ? Repeat(q with { Now = true }, spoken) : RunDirect([q with { Now = true }], spoken, false); return true; }
             Say(Status.Idle, late is null ? "Nothing is waiting for your answer" : "That question ran out. Please ask again", 3);
             return true;
         }
@@ -47,15 +47,17 @@ public sealed partial class AppState
                 AnswerConfirm(all[0].What == Do.Yes, spoken ? "you, by voice" : "you");
                 return true;
             case Do.Stop:
+                if (Learning && !IsBusy && !LiveOn) { LessonDone(); return true; }
                 if (!IsBusy && !LiveOn && Confirming is null) { Say(Status.Idle, "Nothing is running", 2); return true; }
                 StopAll("you said stop");
                 return true;
         }
         // The PC's own controls work in every mode. What touches an app needs a mode that may act, and a session to act in.
-        var apps = all.Any(q => !q.System);
+        var apps = all.Any(q => !q.System && !q.Teaches);
         if (apps && (S.PrivateMode || Mode == Mode.Guide || _session is not { Open: true })) return false;
         // While a question waits, "next tab" is no answer to it.
         if (Confirming is not null && !all.All(q => q.Beside)) return false;
+        if (all is [{ What: Do.Again } again]) { _ = Repeat(again, spoken); return true; }
         _ = RunDirect(all, spoken, all.All(q => q.Beside) && (Running || LiveOn || Question is not null), text);
         return true;
     }
@@ -79,6 +81,7 @@ public sealed partial class AppState
         var said = "";
         string? wrong = null;
         var phone = _viaPhone;
+        var pupil = _pupil;
         for (var i = 0; i < all.Count && wrong is null; i++)
         {
             var q = all[i];
@@ -104,6 +107,8 @@ public sealed partial class AppState
             if (how != Went.Done) wrong = said;
             t.Steps.Add(step.Record);
         }
+        // What the user says while they show something is a part of it, as a click would be.
+        if (pupil is not null && ReferenceEquals(pupil, _pupil) && wrong is null && asked is not null && all.All(q => q.What is Do.Open or Do.Search or Do.Click or Do.Keys)) pupil.Told(asked);
         if (beside)
         {
             (t.Ended, t.Landed, t.Problem) = (DateTime.UtcNow, wrong is null, wrong is null ? null : T(wrong));
@@ -140,7 +145,7 @@ public sealed partial class AppState
                 if (q.Asks && !q.Now && !await AskDirect(q, step)) throw new LineException("bad_command: " + Executor.NotAllowed);
                 if (!beside && (!ReferenceEquals(Task, t) || t.Ended is not null)) return (Went.Gone, "");
                 var h = _session?.Worked() ?? WindowList.Front()?.Hwnd ?? 0;
-                var done = q.What is Do.Numbers or Do.NoNumbers ? await Numbering(q.What == Do.Numbers) : q.What == Do.Guard ? Guarded(q, phone) : q.What == Do.ToPhone ? await CarryOut(q.Text, h, phone) : q.What == Do.Pack ? await SendPack(q, step, h, phone) : q.Clocked ? Clocked(q) : q.System ? await System.Threading.Tasks.Task.Run(() => SystemControl.Run(q, h)) : q.What == Do.CloseApp ? await System.Threading.Tasks.Task.Run(() => SystemControl.CloseApp(q.Text))
+                var done = q.Teaches ? Taught(q) : q.What is Do.Numbers or Do.NoNumbers ? await Numbering(q.What == Do.Numbers) : q.What == Do.Guard ? Guarded(q, phone) : q.What == Do.ToPhone ? await CarryOut(q.Text, h, phone) : q.What == Do.Pack ? await SendPack(q, step, h, phone) : q.Clocked ? Clocked(q) : q.System ? await System.Threading.Tasks.Task.Run(() => SystemControl.Run(q, h)) : q.What == Do.CloseApp ? await System.Threading.Tasks.Task.Run(() => SystemControl.CloseApp(q.Text))
                     : _session is { Open: true } s ? await s.Direct(q, first) : throw new LineException("no_target_app");
                 if (done is null) return (Went.Model, "");
                 said = done;

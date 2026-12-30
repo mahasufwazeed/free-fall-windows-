@@ -34,7 +34,7 @@ public sealed class Lesson
 
     const string Q = "“(?<{0}>[^”]*)”";
     static readonly string At = $"(?:{Q.Replace("{0}", "n")}|the (?:field|button))(?: next to {Q.Replace("{0}", "near")})?";
-    static readonly Regex Clicks = Rx($"(?<h>click|double-click|right-click) {At}"), Fills = Rx($"fill {At} with {Q.Replace("{0}", "v")}"), Adds = Rx($"add {Q.Replace("{0}", "v")} to {At}"), Opens = Rx($"open {Q.Replace("{0}", "n")}"), Chord = Rx("press (?<k>[a-z0-9]+(?:\\+[a-z0-9]+)+)");
+    static readonly Regex Clicks = Rx($"(?<h>click|double-click|right-click) {At}"), Fills = Rx($"fill {At} with {Q.Replace("{0}", "v")}"), Adds = Rx($"add {Q.Replace("{0}", "v")} to {At}"), Opens = Rx($"open {Q.Replace("{0}", "n")}"), Chord = Rx("press (?<k>[a-z0-9]+(?:\\+[a-z0-9]+)+|f\\d\\d?|enter|escape)");
     static Regex Rx(string s) => new($"^(?:{s})$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     /// Such a line as a command. Null: it is not one.

@@ -196,6 +196,7 @@ public sealed partial class AppState : Observable, ISessionHost
             case Decision.Interrupt: Log.Write("stopped: you used the mouse or keyboard while it was working"); s?.Stop("user-input"); On(() => { Finish(false, "You took over"); Say(Status.Paused, "Paused. You took over"); }); break;
         }
         if (kind == UserEventKind.Escape) On(() => EscPressed?.Invoke());
+        if (_pupil is { } pupil && tag != Arbiter.EventTag && kind is not (UserEventKind.MouseMove or UserEventKind.Wheel)) Show(pupil, kind, vk);
     }
     public event Action? EscPressed;
     volatile bool _asking;
@@ -220,6 +221,7 @@ public sealed partial class AppState : Observable, ISessionHost
             if (Ringing is not null) Hush("stop");
             if (Assist != Assist.Off) Rest();
             _overlay.ClearDrawings(true);
+            if (Learning) { EndLesson("stop"); if (!was) { Say(Status.Idle, "I stopped watching", 3); return; } }
             if (!was) { StopPack(); return; }
             Finish(false, "Stopped by you");
             Say(Status.Paused, "Stopped", 2.5);
@@ -826,6 +828,7 @@ public sealed partial class AppState : Observable, ISessionHost
         LookAtWatch();
         LookAtPack();
         LookAtNumbers();
+        LookAtLesson();
         LookAfterTalk();
         LookAfterCall();
         LookAfterLiveAnswer();

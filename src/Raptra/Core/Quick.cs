@@ -52,6 +52,8 @@ public sealed partial record Quick(Do What, string Text = "", int N = 0)
     /// The answer is what the user wants, not something that is done.
     public bool Tells => What is Do.Battery or Do.Time or Do.Date or Do.Network or Do.Sum || Clocked;
     public bool System => What <= Do.Settings;
+    /// The user shows something, or says what is to become of it. Nothing is done to an app.
+    public bool Teaches => What is Do.Learn or Do.Learned or Do.Unlearn or Do.Keep;
     /// These always ask first, whoever wants them: they end or close something.
     public bool Asks => What is Do.CloseWindow or Do.CloseApp or Do.Sleep or Do.ShutDown or Do.Restart or Do.SignOut;
     /// Runs beside a task without ending it.
@@ -299,7 +301,7 @@ public sealed partial record Quick(Do What, string Text = "", int N = 0)
         Do.ShutDown => "Shut down the PC", Do.Restart => "Restart the PC", Do.SignOut => "Sign out of Windows", Do.Settings => $"Open {Text} settings", Do.Open => $"Open {Short(Text)}", Do.CloseApp => $"Close {Text}",
         Do.Watch => "Keep watch", Do.Watched => "Look at what is watched", Do.NoWatch => "Stop keeping watch", Do.Pack => N > 0 ? $"Let the pack read {N} {(N == 1 ? "file" : "files")}" : "Send out the pack", Do.Packed => "Look at the pack", Do.NoPack => "Call back the pack",
         Do.ToPhone => $"Send {Carried.Said(Text)} to the phone", Do.Sum => "Work it out", Do.Timer => $"Set a timer for {Alarms.Span(N)}", Do.Remind => Text.Length == 0 ? "Set an alarm" : "Set a reminder", Do.Alarms => "Look at the timers and reminders", Do.NoAlarm => $"Cancel the {Text.Split(' ')[0]}{(All ? "s" : "")}", Do.Snooze => $"Again in {Alarms.Span(N)}",
-        Do.Search => "Search the web", Do.Keys => $"Press {Text}", Do.Scroll => N < 0 ? "Scroll up" : "Scroll down", Do.Learn => "Watch what you do", Do.Learned => "Learn it", Do.Unlearn => "Forget what I saw", Do.Keep => "Save it as a workflow", Do.Again => N == 1 ? "Do it for every row" : "Do it again", Do.Fill => $"Write into {Where}",
+        Do.Search => "Search the web", Do.Keys => $"Press {Text}", Do.Scroll => N < 0 ? "Scroll up" : "Scroll down", Do.Learn => "Watch what you do", Do.Learned => "Learn it", Do.Unlearn => "Forget what I saw", Do.Keep => "Save it as a workflow", Do.Again => N > 1 || N == 1 && Near.Length > 0 ? $"Do it for {N} {(N == 1 ? "row" : "rows")} of “{Near}”" : N == 1 ? "Do it for every row" : "Do it again", Do.Fill => $"Write into {Where}",
         Do.Click when Shown => $"{Value switch { "double" => "Double-click", "right" => "Right-click", _ => "Click" }} {Where}", Do.Click => $"Click “{Text}”", Do.Number => $"{Text switch { "double" => "Double-click", "right" => "Right-click", _ => "Click" }} number {N}", Do.Numbers => "Show the numbers", Do.NoNumbers => "Hide the numbers", Do.Type => $"Type {Text.Length} characters", _ => What.ToString(),
     };
     string Where => new Core.Lesson.Spot(Text, Near, What == Do.Fill).ToString();

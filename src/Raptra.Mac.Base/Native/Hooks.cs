@@ -14,6 +14,21 @@ public sealed unsafe class Hooks : IDisposable
     static long _userInput;
     public static long UserInput => Interlocked.Read(ref _userInput);
 
+    static Dictionary<uint, string>? _names;
+    /// "" for a key that only writes, null for one that is held while another is pressed.
+    public static string? KeyName(uint code)
+    {
+        if (code == 0x39 || MacKeys.Flag((ushort)code) != 0) return null;
+        if (_names is null)
+        {
+            var all = new Dictionary<uint, string>();
+            // A letter that is not on this keyboard has no name.
+            foreach (var k in Keys.Telling) try { all.TryAdd(MacKeys.Code(k).Code, k == "forwarddelete" ? "delete" : k); } catch (LineException) { }
+            _names = all;
+        }
+        return _names.GetValueOrDefault(code, "");
+    }
+
     readonly BlockingCollection<(UserEventKind Kind, nint Tag, double T, uint Vk)> _events = new();
     readonly InputLock _lock = new();
     static Hooks? _one;

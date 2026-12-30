@@ -149,6 +149,7 @@ public sealed partial class AppState
         {
             if (Question is not null) return false; // the answer to the question
             if (Task is { Ended: null }) { if (!sure) return false; Say(Status, "Still at it", 2); return true; }
+            if (RowsWork is { Going: false, Trouble: not null }) { GoOnWithRows(false); return true; }
             if (Unfinished.Latest is { } u && (sure || DateTime.UtcNow - u.At < TimeSpan.FromHours(12))) { Log.Write("goes on with an unfinished task"); GoOn(u, null, spoken); return true; }
             if (!sure) return false;
             Reply("There is no unfinished task.");
