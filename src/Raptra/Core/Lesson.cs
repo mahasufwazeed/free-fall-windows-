@@ -50,6 +50,14 @@ public sealed class Lesson
         return null;
     }
 
+    /// The steps for the question before they are done many times. What sends or deletes is always among them, however long it is.
+    public static string Told(IReadOnlyList<string> steps)
+    {
+        var named = steps.Where((l, i) => i < 8 || Risk.Word(l)).ToList();
+        var risky = named.Where(l => Risk.Word(l)).Distinct().ToList();
+        return $"{string.Join(", ", named)}{(steps.Count > named.Count ? $", and {steps.Count - named.Count} more" : "")}.{(risky.Count > 0 ? $" Raptra asks only this once, also before: {string.Join(", ", risky)}." : "")}";
+    }
+
     // What the user says
 
     const RegexOptions R = RegexOptions.CultureInvariant;

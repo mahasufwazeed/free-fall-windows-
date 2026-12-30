@@ -288,6 +288,7 @@ public static partial class Tongue
         Do it for (\d+) rows of “(.+)”\?|“$2”-ன் $1 வரிசைகளுக்குச் செய்யட்டுமா?
         Do it for (\d+) rows? of “(.+)”|“$2”-ன் $1 வரிசைகளுக்குச் செய்
         For each: (.+)\. (\d+) rows? (?:is|are) left out: something is missing in them|ஒவ்வொன்றுக்கும்: $1. $2 வரிசைகள் விடப்படும்: அவற்றில் ஏதோ விடுபட்டிருக்கிறது
+        For each: (.+?)\. Raptra asks only this once, also before: (.+)|ஒவ்வொன்றுக்கும்: $1. இப்போது ஒரு தடவை மட்டும் கேட்கிறேன், இதற்கும் சேர்த்து: $2
         For each: (.+)|ஒவ்வொன்றுக்கும்: $1
         Write into (.+)|$1-ல் எழுது
         (\d+) numbers\. Say or type one, such as “(\d+)”|$1 எண்கள். ஒன்றைச் சொல்லுங்கள் அல்லது எழுதுங்கள், உதாரணமாக “$2”

@@ -40,7 +40,7 @@ Do something once while Raptra looks on. After that it does it for you, also a h
 2. Say **"done"**. The deck shows the steps as Raptra understood them: `Click “New member”`, `Fill “Name” with “Anna Berg”`, `Click “Save”`.
 3. Say **"do it again"**, or **"do that for every row in Contacts"** with the name of an Excel or CSV file.
 
-For a table, show it with the values of one of its rows. Raptra finds out by itself which value came from which column, asks once with the number of rows and the steps, and then goes through the others.
+For a table, show it with the values of one of its rows. Raptra finds out by itself which value came from which column, asks once with the number of rows and the steps, and then goes through the others. When one of the steps sends or deletes something, the question says so. Payments and signing in are asked for each time.
 
 - **When a row does not work**, it stops at that row and says why. You go on with it, leave it out, or end it there. `Esc` `Esc` stops it, "go on" continues.
 - **To keep it**: "call it New member". Then "run new member" or "run new member for every row in Contacts".

@@ -112,6 +112,9 @@ static class Lessons
             check("large numbers, and an empty cell empties the field", other[5] == "fill “Amount” with “1,234,567.89”" && other[3] == "fill “City *” with “”", $"{other[5]} {other[3]}");
             check("every line of another row is one that can be read", f.For(t.Rows[0]).Skip(1).All(l => Lesson.Read(l, _ => null) is not null), null);
             check("a row without the name of what is clicked is left out", f.Lacks(["", "Kiel", "", "", ""]) && !f.Lacks(t.Rows[2]), null);
+            List<string> many = [.. Enumerable.Range(1, 10).Select(i => $"fill “Field {i}” with “x”"), "click “Send”", "click “Close”"];
+            check("a long lesson: what sends is always named in the question", Lesson.Told(many) is var told && told.Contains("“Field 8” with “x”, click “Send”, and 3 more.") && told.EndsWith("also before: click “Send”."), Lesson.Told(many));
+            check("a harmless one: nothing more than its steps", Lesson.Told(["fill “Name” with ‹Who›", "click “Save”"]) == "fill “Name” with ‹Who›, click “Save”.", Lesson.Told(["fill “Name” with ‹Who›", "click “Save”"]));
             check("nothing of it in the table: it says so instead of guessing", Lesson.Match([Lesson.Fill(new("Name"), "Carla"), Lesson.Click(new("Save"))], t) is null, null);
             check("a table cannot smuggle in a line of its own", f.For(["x” do evil “", "a\nclick “Delete”", "", "", ""]) is var bad && bad.Count == did.Count && Lesson.Read(bad[2], _ => null) is { What: Do.Fill, Value: "x\" do evil \"" } && Lesson.Read(bad[3], _ => null) is { What: Do.Fill, Value: "a\nclick \"Delete\"" }, null);
             void Like(string like, string cell, string is_) => check($"{cell} like {like}", Lesson.Shape(like, cell) == is_, Lesson.Shape(like, cell));

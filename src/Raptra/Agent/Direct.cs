@@ -168,7 +168,8 @@ public sealed partial class AppState
             Log.Write($"command: {Log.Fault(e)}");
         }
         // The names of the user's files are nobody's business who gets to read the log.
-        Log.Write($"command: {(q.What == Do.ToPhone ? "Send to the phone" : q.Said)}: {(ok ? "done" : q.What is Do.ToPhone or Do.Pack ? "failed" : "failed, " + said)} ({(_run is not null ? "workflow" : spoken ? "voice" : "typed")}, {clock.ElapsedMilliseconds} ms)");
+        var rows = RowsWork is { Going: true };
+        Log.Write($"command: {(q.What == Do.ToPhone ? "Send to the phone" : rows ? $"{q.What}, for a row" : q.Said)}: {(ok ? "done" : rows || q.What is Do.ToPhone or Do.Pack ? "failed" : "failed, " + said)} ({(_run is not null ? "workflow" : spoken ? "voice" : "typed")}, {clock.ElapsedMilliseconds} ms)");
         return (ok ? Went.Done : Went.Failed, said);
     }
 
@@ -178,7 +179,7 @@ public sealed partial class AppState
         var answer = _directAnswer = new(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
         step.State = "waiting";
         _asked = q;
-        Log.Write($"question: {q.Said}");
+        Log.Write($"question: {(q.What is Do.Again or Do.Pack ? q.What.ToString() : q.Said)}");
         Say(Status.Waiting, null);
         Confirming = new(id, T($"{q.Said}?"), why, Patience(60), DateTime.UtcNow);
         AskAloud(Confirming);

@@ -237,7 +237,7 @@ public sealed partial class AppState
             var step = new StepView { Text = T(q.Said), State = "waiting", Record = new() { Text = q.Said, CmdId = t.Id } };
             Steps.Add(step);
             var more = w.Fit.Shown.Where(l => !l.StartsWith("open “")).ToList();
-            var why = $"For each: {string.Join(", ", more.Take(8))}{(more.Count > 8 ? $", and {more.Count - 8} more" : "")}.{(left > 0 ? $" {left} {(left == 1 ? "row is" : "rows are")} left out: something is missing in them." : "")}";
+            var why = $"For each: {Lesson.Told(more)}{(left > 0 ? $" {left} {(left == 1 ? "row is" : "rows are")} left out: something is missing in them." : "")}";
             var yes = await AskDirect(q, step, why);
             if (!ReferenceEquals(_run, r)) return;
             if (!yes) { Finish(false, "You did not allow it"); return; }
