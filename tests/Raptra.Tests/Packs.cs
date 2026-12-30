@@ -164,6 +164,28 @@ static class Packs
         try { await p.Go((what, _, _) => { if (what == "read" && ++over2 == 20) stop.Cancel(); return Task.FromResult(what == "plan" ? Plan("Total") : Row(("Total", "1"))); }, none, stop.Token); } catch (OperationCanceledException) { p.End("Stopped by you"); }
         check("called back, what was read is kept", p.Rows.Count(r => r.State == "done") is >= 19 and < 30 && p.Answer.Contains("they are in the table") && p.Out == 0, p.Answer);
 
+        check("called back, nobody asks again", over2 == 20 && p.Questions == 21, (over2, p.Questions));
+
+        // Stopped just as an answer comes in that lacks something, and just as the last one comes in
+        foreach (var (rows, last) in new[] { (3, false), (1, true) })
+        {
+            using var halt = new CancellationTokenSource();
+            p = new(order, at, Names(rows), 1);
+            var heard = new List<string>();
+            try { await p.Go((what, _, _) => { heard.Add(what); if (what == "read") halt.Cancel(); return Task.FromResult(what == "plan" ? Plan("Company", "Total") : last ? Row(("Company", "A"), ("Total", "1")) : Row(("Total", "1"))); }, none, halt.Token); } catch (OperationCanceledException) { p.End("Stopped by you"); }
+            check(last ? "stopped at the last file: no answer is asked for" : "stopped: no second look at the same file", heard.SequenceEqual(["plan", "read"]), string.Join(" ", heard));
+        }
+        // Stopped while the pages of a PDF are drawn: their pictures do not stay behind
+        {
+            using var halt = new CancellationTokenSource();
+            var page = Path.Combine(Path.GetTempPath(), $"raptra-page-{Guid.NewGuid():N}.jpg");
+            p = new(order, at, [Path.Combine(at, "a.pdf")], 1);
+            var reads = 0;
+            try { await p.Go((what, _, _) => { if (what == "read") reads++; return Task.FromResult(Plan("Total")); }, (_, _) => { File.WriteAllText(page, "x"); halt.Cancel(); return Task.FromResult((new List<string> { page }, 1)); }, halt.Token); } catch (OperationCanceledException) { p.End("Stopped by you"); }
+            check("stopped while a PDF is opened: it is not sent, and its pictures are gone", reads == 0 && !File.Exists(page), reads);
+            File.Delete(page);
+        }
+
         // What it works out by itself
         p = new(order, at, Names(3), 1);
         await p.Go((what, about, _) => Task.FromResult(what switch { "plan" => Plan("Company", "Date", "Total", "Invoice number", "Currency"), "sum" => new JsonObject { ["text"] = "ok" }, _ => about["name"]!.ToString() == "f003.txt" ? Row(("Company", "B"), ("Date", "2026-01-02"), ("Total", "3"), ("Invoice number", "9"), ("Currency", "INR")) : Row(("Company", "A"), ("Date", "2026-03-04"), ("Total", "10.5"), ("Invoice number", "7"), ("Currency", "EUR")) }), none, default);

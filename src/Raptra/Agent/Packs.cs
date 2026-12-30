@@ -100,7 +100,6 @@ public sealed partial class AppState
     async System.Threading.Tasks.Task<JsonObject> AskPack(string what, JsonObject about, CancellationToken stop)
     {
         var id = Guid.NewGuid().ToString("N")[..12];
-        var pages = (about["pages"] as JsonArray)?.Select(p => p!.ToString()).ToList() ?? [];
         try
         {
             // The line can be gone for a moment. For longer it is no use.
@@ -114,7 +113,7 @@ public sealed partial class AppState
         finally
         {
             _packAsks.Remove(id);
-            foreach (var f in pages) try { File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            Core.Pack.Drop(about);
         }
     }
     void ISessionHost.Packed(string id, JsonObject? said, string? error, bool busy) => On(() =>

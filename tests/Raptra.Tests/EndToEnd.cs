@@ -2477,7 +2477,11 @@ static class EndToEnd
                     Until(() => System.Text.RegularExpressions.Regex.Match(Row(), @"(\d+) of 26") is { Success: true } m && int.Parse(m.Groups[1].Value) >= 4, 15);
                     ph.Do("stop the pack");
                     Check("“stop the pack” calls it back, and what was read is kept", Until(() => Table() != had && Row() == "", 8), Row() + LogTail());
+                    // What was on its way at that moment arrives, and it is no more than Raptra says it sent.
+                    Thread.Sleep(1000);
                     var asked = _model.PackAsked;
+                    var sent = System.Text.RegularExpressions.Regex.Matches(LogTail(4000), @"(\d+) questions").Sum(m => int.Parse(m.Groups[1].Value));
+                    Check("no question left after the stop", asked <= sent, $"{asked} came, {sent} were sent");
                     Thread.Sleep(3000);
                     Check("then nobody asks the model any more", _model.PackAsked == asked, _model.PackAsked - asked);
 

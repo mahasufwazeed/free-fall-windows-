@@ -27,6 +27,9 @@ sealed class ModelServer : IDisposable
 
     public ModelServer()
     {
+        // Each answer waits in a thread of its own. With too few of them a question is only counted long after it came.
+        ThreadPool.GetMinThreads(out var workers, out var ports);
+        ThreadPool.SetMinThreads(Math.Max(64, workers), ports);
         _http.Prefixes.Add($"http://localhost:{Port}/");
         _http.Start();
         _ = Task.Run(async () => { while (_http.IsListening) { try { var c = await _http.GetContextAsync(); _ = Task.Run(() => Answer(c)); } catch (Exception e) when (e is System.Net.HttpListenerException or ObjectDisposedException) { return; } } });
