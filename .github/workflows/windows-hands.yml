@@ -14,8 +14,8 @@ jobs:
   hands:
     strategy:
       fail-fast: false
-      matrix: # each on a machine of its own: they need the front window
-        suites: [background covered, private guide flows enter, call sentences phone, tools, web, live asks closing direct, chats, chats drive, long workflows memory tamil, files vigil watch locks]
+      matrix: # for now: is the voice group different from the published version?
+        include: [{suites: background}, {suites: phone}, {suites: direct}, {suites: direct, n: 2}, {suites: direct, n: 3}, {suites: direct, ref: main}, {suites: direct, ref: main, n: 2}, {suites: direct, ref: main, n: 3}]
     runs-on: windows-2025
     timeout-minutes: 30
     defaults:
@@ -23,6 +23,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref || github.sha }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 11.0.x
@@ -38,7 +40,7 @@ jobs:
           app=out/bin/Raptra/debug; cp -r out/last/brain out/last/hear $app/; HEAR=$PWD/out/last/hear sh tools/speech.sh $app; ls $app
       - name: A screen of the usual size
         shell: powershell
-        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force; Get-DisplayResolution
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force; Get-DisplayResolution; Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name + ' ' + $_.VoiceInfo.Culture }
       - name: Mouse and keyboard
         run: |
           only="${{ inputs.suites }}"; mkdir -p out/seen out/work; bad=0
