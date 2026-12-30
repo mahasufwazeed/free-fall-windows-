@@ -12,6 +12,7 @@ permissions:
   contents: read
 jobs:
   hands:
+    if: false
     strategy:
       fail-fast: false
       matrix: # for now: is the voice group different from the published version?
@@ -61,3 +62,31 @@ jobs:
           name: hands-${{ strategy.job-index }}
           path: out/seen
           retention-days: 7
+  ears: # for this run only
+    strategy:
+      matrix:
+        steady: ['no', 'yes']
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: The recogniser, telling what it hears
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python .github/closer.py
+          [ "${{ matrix.steady }}" = no ] || python - <<'PY'
+          p='src/Speech/RaptraSpeech.cs'; s=open(p,encoding='utf-8',newline='').read(); a='e.LoadGrammar(new DictationGrammar { Name = "free" });'; assert s.count(a)==1
+          open(p,'w',encoding='utf-8',newline='').write(s.replace(a,'foreach (var learns in new[] { "AdaptationOn", "PersistedBackgroundAdaptation" }) e.UpdateRecognizerSetting(learns, 0); '+a))
+          PY
+          gh release download -R ${{ github.repository }} -p RaptraSetup.exe -D out/setup
+          MSYS_NO_PATHCONV=1 out/setup/RaptraSetup.exe /S /FILESONLY "/D=$(cygpath -w "$PWD/out/last")"
+          for n in $(seq 1 60); do [ -f out/last/Uninstall.exe ] && break; sleep 2; done; sleep 5
+          mkdir -p out/ear out/pcm; HEAR=$PWD/out/last/hear sh tools/speech.sh out/ear; ls out/ear
+      - name: Step by step
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .github/voices.ps1 "$(cygpath -w "$PWD/out/pcm")"
+          python .github/ears.py "$(cygpath -w "$PWD/out/ear/RaptraSpeech.exe")" out/pcm ${{ matrix.steady }}
