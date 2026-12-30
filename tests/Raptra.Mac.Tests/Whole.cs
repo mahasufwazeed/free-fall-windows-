@@ -17,12 +17,6 @@ static class Whole
     static Process? _p;
     static readonly Uia Eyes = new();
 
-    /// Reads the window as the app does, and draws nothing.
-    public class NoOverlay : System.Reflection.DispatchProxy
-    {
-        protected override object? Invoke(System.Reflection.MethodInfo? m, object?[]? a) => m?.ReturnType is { IsValueType: true } t && t != typeof(void) ? Activator.CreateInstance(t) : null;
-    }
-
     static bool Until(Func<bool> f, double seconds = 8) => CodePhone.Until(f, seconds);
     static string Log(int n = 8) { try { using var f = new FileStream(Path.Combine(_data, "raptra.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite); return "\n" + string.Join("\n", new StreamReader(f).ReadToEnd().Split('\n').TakeLast(n)); } catch (IOException e) { return e.Message; } }
     static string Shell(string exe, params string[] args) { using var p = Process.Start(new ProcessStartInfo(exe, args) { RedirectStandardOutput = true })!; var o = p.StandardOutput.ReadToEnd(); p.WaitForExit(); return o; }
@@ -168,7 +162,9 @@ static class Whole
                 ph.Do("show numbers");
                 var shows = Until(() => Log(6).Contains("command: Show the numbers: done"), 8);
                 Look($"app-{mode}-numbers");
-                var save = new Executor(new SessionConfig(mode == "Strike" ? Mode.Drive : Mode.Background), new Uia(), System.Reflection.DispatchProxy.Create<IOverlay, NoOverlay>()).Tags().Find(t => t.Name == "Save")?.N ?? 0;
+                // Counted from the window itself: whoever looks from outside sees Raptra's bird on the button and not the button.
+                var pressed = All(Eyes.Window(target.Hwnd)!).Where(n => n.Role is "button" or "field" or "checkbox" && n.Enabled).ToList();
+                var save = Numbered.Of([.. pressed.Select(n => (n.Rect, n.Role, n.Name))]).Find(t => t.Tag.Name == "Save").Tag?.N ?? 0;
                 Until(Ended, 4);
                 ph.Do($"{save}");
                 check($"{mode}: the number of a button presses it", shows && save > 0 && Until(() => Saw("click save"), 8) && model.Requests.Count == 0, $"{save} " + string.Join(" / ", New()) + Log());

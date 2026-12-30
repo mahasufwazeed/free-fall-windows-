@@ -41,6 +41,10 @@ static class Numbers
         var labels = Numbered.Labels(crowd, n => (n < 10 ? 16 : 23, 16), screen);
         check("sixty small buttons: no label covers another", labels.Count == 60 && !Enumerable.Range(0, 60).Any(i => Enumerable.Range(0, i).Any(k => labels[i].Intersect(labels[k]) is not null)), null);
         check("each label touches what it is for", Enumerable.Range(0, 60).All(i => labels[i].Intersect(crowd[i].Rect) is not null), Enumerable.Range(0, 60).FirstOrDefault(i => labels[i].Intersect(crowd[i].Rect) is null));
+        Numbered.Tag Named(int n, string name) => new(n, new(0, 0, 40, 20), "button", name);
+        check("the example is never the one that deletes", Numbered.Example([Named(1, "Close"), Named(2, "Save"), Named(3, "Delete account")]) == 2, Numbered.Example([Named(1, "Close"), Named(2, "Save"), Named(3, "Delete account")]));
+        check("the example is 12 where there are many", Numbered.Example([.. Enumerable.Range(1, 40).Select(n => Named(n, "Row " + n))]) == 12, null);
+        check("only risky ones: still an example", Numbered.Example([Named(1, "Delete account")]) == 1, null);
         check("no label leaves the screen", Numbered.Labels([new(1, new(795, 595, 5, 5), "button", ""), new(2, new(-10, -10, 20, 20), "button", "")], _ => (16, 16), screen).All(r => r.X >= 0 && r.Y >= 0 && r.Right <= 800 && r.Bottom <= 600), null);
     }
 }

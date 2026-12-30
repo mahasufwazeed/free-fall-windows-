@@ -20,6 +20,9 @@ public static class Numbered
     /// True: show them. False: take them away. Null: about something else.
     public static bool? Wish(string s) => Shows.IsMatch(s) ? true : Hides.IsMatch(s) ? false : null;
 
+    /// One to name as an example. Somebody will say just that one, so never what deletes or sends.
+    public static int Example(IReadOnlyList<Tag> tags) => (tags.LastOrDefault(t => t.N <= 12 && !Risk.Press(t.Name)) ?? tags[0]).N;
+
     /// "12", "click twelve", "right click number 12". Only while there are numbers to see.
     public static Press? Read(string s) => Presses.Match(s) is { Success: true } m && Count(m.Groups["n"].Value.Trim()) is { } n and > 0
         ? new(m.Groups["h"].Value is var h && h.StartsWith("double") ? "double" : h.StartsWith("right") ? "right" : "", n) : null;

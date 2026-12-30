@@ -23,7 +23,7 @@ public sealed partial class AppState
         NumbersOn = true;
         (_numbersUsed, _numbersInput, _numbersMoved, _numbersOver) = (Environment.TickCount64, Hooks.UserInput, 0, Over());
         await ReadNumbers();
-        if (Numbers.Count > 0) return $"{Numbers.Count} numbers. Say or type one, such as “{Math.Min(12, Numbers.Count)}”";
+        if (Numbers.Count > 0) return $"{Numbers.Count} numbers. Say or type one, such as “{Numbered.Example(Numbers)}”";
         HideNumbers();
         throw new LineException("open_failed: this window does not say what can be pressed in it");
     }
