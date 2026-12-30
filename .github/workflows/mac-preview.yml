@@ -42,8 +42,8 @@ jobs:
         if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
         run: |
           mkdir -p out/seen
-          for part in logic phone files watch clock update live; do RAPTRA_PC=pretend perl -e 'alarm 150; exec @ARGV' out/tests/Raptra.Mac.Tests part $part > out/seen/part-$part.txt 2>&1 & done; wait
-          cat out/seen/part-*.txt | grep "FAIL\|passed\|xception"; test $(cat out/seen/part-*.txt | grep -c ", 0 failed") = 7
+          for part in logic phone files watch clock update live helpers; do RAPTRA_PC=pretend perl -e 'alarm 150; exec @ARGV' out/tests/Raptra.Mac.Tests part $part > out/seen/part-$part.txt 2>&1 & done; wait
+          cat out/seen/part-*.txt | grep "FAIL\|passed\|xception"; test $(cat out/seen/part-*.txt | grep -c ", 0 failed") = 8
       - name: The app, with its brain
         id: bundle
         if: ${{ !cancelled() && steps.swift.outcome == 'success' }}
