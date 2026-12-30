@@ -65,7 +65,7 @@ jobs:
   ears: # for this run only
     strategy:
       matrix:
-        steady: ['no', 'yes']
+        how: ['as it is', 'off before', 'steadied']
     runs-on: windows-2025
     timeout-minutes: 15
     defaults:
@@ -78,10 +78,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python .github/closer.py
-          [ "${{ matrix.steady }}" = no ] || python - <<'PY'
-          p='src/Speech/RaptraSpeech.cs'; s=open(p,encoding='utf-8',newline='').read(); a='e.LoadGrammar(new DictationGrammar { Name = "free" });'; assert s.count(a)==1
-          open(p,'w',encoding='utf-8',newline='').write(s.replace(a,'foreach (var learns in new[] { "AdaptationOn", "PersistedBackgroundAdaptation" }) e.UpdateRecognizerSetting(learns, 0); '+a))
-          PY
+          [ "${{ matrix.how }}" != steadied ] || python .github/steady.py
           gh release download -R ${{ github.repository }} -p RaptraSetup.exe -D out/setup
           MSYS_NO_PATHCONV=1 out/setup/RaptraSetup.exe /S /FILESONLY "/D=$(cygpath -w "$PWD/out/last")"
           for n in $(seq 1 60); do [ -f out/last/Uninstall.exe ] && break; sleep 2; done; sleep 5
@@ -89,4 +86,4 @@ jobs:
       - name: Step by step
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File .github/voices.ps1 "$(cygpath -w "$PWD/out/pcm")"
-          python .github/ears.py "$(cygpath -w "$PWD/out/ear/RaptraSpeech.exe")" out/pcm ${{ matrix.steady }}
+          python .github/ears.py "$(cygpath -w "$PWD/out/ear/RaptraSpeech.exe")" out/pcm "${{ matrix.how }}"
