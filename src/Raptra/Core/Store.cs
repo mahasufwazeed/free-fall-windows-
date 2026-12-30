@@ -281,6 +281,8 @@ public static partial class Log
         return KeyLike().Replace(s, "[redacted]");
     }
 
+    /// An error of Raptra's own: what it is and where it came from. No paths and no values.
+    public static string Fault(Exception e) => $"{e.GetType().Name}: {e.Message}{(System.Text.RegularExpressions.Regex.Matches(e.StackTrace ?? "", @"\bRaptra\.[\w.<>`+|]+") is { Count: > 0 } at ? $" in {string.Join(" < ", at.Take(3).Select(m => m.Value))}" : "")}";
     public static void Write(string line)
     {
         var s = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {Redact(line).ReplaceLineEndings(" ")}";

@@ -12,6 +12,7 @@ static class Packs
     public static void Run(Action<string, bool, object?> check)
     {
         Orders(check);
+        check("who gets to read the files is known without a Live model", Disclosure.Recipients("OpenRouter", "x", null) is ["OpenRouter"] && Disclosure.Recipients("Local", "x", null, null).Count == 0, null);
         var at = Path.Combine(Path.GetTempPath(), $"raptra-pack-{Guid.NewGuid():N}");
         var was = Environment.GetEnvironmentVariable("RAPTRA_PLACES");
         Environment.SetEnvironmentVariable("RAPTRA_PLACES", at);

@@ -52,7 +52,7 @@ public partial class App : Application
         }
         DispatcherUnhandledException += (_, x) => { Log.Write($"ui: {x.Exception.GetType().Name}: {x.Exception.Message} {string.Join(" < ", (x.Exception.StackTrace ?? "").Split('\n').Take(5).Select(l => l.Trim()))}"); x.Handled = true; };
         AppDomain.CurrentDomain.UnhandledException += (_, x) => { Log.Write($"crash: {x.ExceptionObject}"); LastEnd.Say($"a crash ({x.ExceptionObject.GetType().Name})"); _app?.LeaveLocked(); };
-        TaskScheduler.UnobservedTaskException += (_, x) => { Log.Write($"task: {x.Exception.InnerException?.Message}"); x.SetObserved(); };
+        TaskScheduler.UnobservedTaskException += (_, x) => { Log.Write($"task: {Log.Fault(x.Exception.InnerException ?? x.Exception)}"); x.SetObserved(); };
 
         Heritage.Begin();
         LastEnd.Begin(Log.AppVersion, System.IO.File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, "raptra-files.txt")) ? System.IO.File.GetLastWriteTimeUtc(System.IO.Path.Combine(AppContext.BaseDirectory, "raptra-files.txt")) : null);

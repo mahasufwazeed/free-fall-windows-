@@ -27,7 +27,7 @@ public partial class App : Avalonia.Application
         TheApp.End = () => life.Shutdown();
         Dispatcher.UIThread.UnhandledException += (_, x) => { Log.Write($"ui: {x.Exception.GetType().Name}: {x.Exception.Message} {string.Join(" < ", (x.Exception.StackTrace ?? "").Split('\n').Take(5).Select(l => l.Trim()))}"); x.Handled = true; };
         AppDomain.CurrentDomain.UnhandledException += (_, x) => { Log.Write($"crash: {x.ExceptionObject}"); LastEnd.Say($"a crash ({x.ExceptionObject.GetType().Name})"); _app?.LeaveLocked(); };
-        TaskScheduler.UnobservedTaskException += (_, x) => { Log.Write($"task: {x.Exception.InnerException?.Message}"); x.SetObserved(); };
+        TaskScheduler.UnobservedTaskException += (_, x) => { Log.Write($"task: {Log.Fault(x.Exception.InnerException ?? x.Exception)}"); x.SetObserved(); };
 
         Log.Write($"accessibility: {Lib.AxOwn()}");
         LastEnd.Begin(Log.AppVersion, null);

@@ -40,7 +40,7 @@ public sealed partial class AppState
         var (files, closed, more) = await System.Threading.Tasks.Task.Run(() => PackOrder.In(folders[0], order.Kind));
         if (more) throw new LineException($"open_failed: there are more than {PackOrder.Most} files in “{name}”. Choose a folder with fewer");
         if (files.Count == 0) throw new LineException($"open_failed: there is nothing in “{name}” that the pack can read{(closed > 0 ? $". {closed} {(closed == 1 ? "file is" : "files are")} of an old or closed kind" : "")}");
-        var who = Disclosure.Recipients(S.Provider, S.Model, null, null);
+        var who = Disclosure.Recipients(S.Provider, S.Model, null);
         // So many files at once are more than a look at the screen. Nothing of it leaves this PC with a model that runs here.
         if (who.Count > 0 && !q.Now)
         {

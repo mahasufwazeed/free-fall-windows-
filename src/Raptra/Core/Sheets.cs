@@ -3,10 +3,12 @@ using System.IO;
 using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
 
 namespace Raptra.Core;
 
-/// Writes a table as an Excel file, without Excel: numbers are numbers, days are days, everything else is text and stays text,
+/// Writes a table as an Excel file and reads one, without Excel: numbers are numbers, days are days, everything else is text and stays text,
 /// also when it looks like a formula.
 public static class Sheets
 {
@@ -53,6 +55,109 @@ public static class Sheets
             if (to.Count > 0) Put("xl/worksheets/_rels/sheet1.xml.rels", $"<Relationships xmlns=\"{P}\">{string.Concat(to.Select((x, i) => $"<Relationship Id=\"rId{i + 1}\" Type=\"{D}/hyperlink\" Target=\"{Text(new Uri(x.File).AbsoluteUri)}\" TargetMode=\"External\"/>"))}</Relationships>");
         }
         File.Move(made, path, true);
+    }
+
+    // Reading
+
+    public const int MostRows = 2000, MostColumns = 60;
+    public static bool Reads(string file) => Path.GetExtension(file).ToLowerInvariant() is ".xlsx" or ".xlsm" or ".csv" or ".tsv" && !Path.GetFileName(file).StartsWith("~$", StringComparison.Ordinal);
+
+    /// The first sheet. Days come as 2026-03-05 and numbers with a point, whatever the table shows. Throws InvalidDataException with a sentence for the user.
+    public static Table Read(string path)
+    {
+        List<List<string>> all;
+        try
+        {
+            // Excel keeps an open file to itself, but lets others read along.
+            using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (f.Length > 40_000_000) throw new InvalidDataException("That table is too large");
+            all = Path.GetExtension(path).ToLowerInvariant() is ".csv" or ".tsv" ? Plain(f) : Excel(f);
+        }
+        catch (Exception e) when (e is XmlException or FormatException or OverflowException or KeyNotFoundException or NullReferenceException) { throw new InvalidDataException("That table could not be read"); }
+        all.RemoveAll(r => r.All(c => c.Trim().Length == 0));
+        // The head: the first row that has as many cells as the ones below it. A title above it has only one.
+        var wide = all.Count == 0 ? 0 : all.Take(12).Max(r => r.Count(c => c.Trim().Length > 0));
+        var head = all.FindIndex(r => r.Count(c => c.Trim().Length > 0) >= Math.Max(1, wide * 0.6));
+        if (head < 0 || all.Count - head < 2) throw new InvalidDataException("There are no rows in that table");
+        if (all.Count - head - 1 > MostRows) throw new InvalidDataException($"There are more than {MostRows} rows in that table");
+        var n = Math.Min(MostColumns, all.Skip(head).Max(r => r.Count));
+        List<string> Whole(List<string> r) => [.. Enumerable.Range(0, n).Select(i => i < r.Count ? r[i].Trim() : "")];
+        return new([.. Whole(all[head]).Select((c, i) => c.Length > 0 ? c : $"Column {Letter(i)}")], [.. all.Skip(head + 1).Select(Whole)]);
+    }
+
+    static List<List<string>> Plain(Stream f)
+    {
+        string text;
+        using (var m = new MemoryStream())
+        {
+            f.CopyTo(m);
+            var b = m.ToArray();
+            // Excel saves a CSV in the old letters of the PC unless it is told otherwise.
+            try { using var r = new StreamReader(new MemoryStream(b), new UTF8Encoding(false, true), true); text = r.ReadToEnd(); } catch (DecoderFallbackException) { text = Encoding.Latin1.GetString(b); }
+        }
+        var first = text.Split('\n', 2)[0];
+        var by = ((char[])[';', ',', '\t', '|']).MaxBy(c => first.Count(x => x == c));
+        List<List<string>> o = [[]];
+        var cell = new StringBuilder();
+        var quoted = false;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (quoted) { if (c != '"') cell.Append(c); else if (i + 1 < text.Length && text[i + 1] == '"') { cell.Append('"'); i++; } else quoted = false; }
+            else if (c == '"' && cell.Length == 0) quoted = true;
+            else if (c == by || c == '\n') { o[^1].Add(cell.ToString().TrimEnd('\r')); cell.Clear(); if (c == '\n') o.Add([]); if (o.Count > MostRows + 20) break; }
+            else cell.Append(c);
+        }
+        o[^1].Add(cell.ToString().TrimEnd('\r'));
+        return o;
+    }
+
+    static List<List<string>> Excel(Stream f)
+    {
+        using var z = new ZipArchive(f, ZipArchiveMode.Read);
+        XDocument? Xml(string name)
+        {
+            if (z.GetEntry(name) is not { } e) return null;
+            if (e.Length > 300_000_000) throw new InvalidDataException("That table is too large");
+            using var s = e.Open();
+            using var r = XmlReader.Create(s, new() { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+            return XDocument.Load(r);
+        }
+        static string In(XElement e) => string.Concat(e.Descendants().Where(x => x.Name.LocalName == "t" && x.Parent?.Name.LocalName != "rPh").Select(x => x.Value));
+        static IEnumerable<XElement> All(XContainer? x, string name) => x?.Descendants().Where(e => e.Name.LocalName == name) ?? [];
+        static string? Of(XElement e, string name) => e.Attributes().FirstOrDefault(a => a.Name.LocalName == name)?.Value;
+        var book = Xml("xl/workbook.xml") ?? throw new InvalidDataException("That is not an Excel table");
+        var id = All(book, "sheet").Where(s => Of(s, "state") is null or "visible").Select(s => s.Attributes().First(a => a.Name.LocalName == "id" && a.Name.NamespaceName.Length > 0).Value).FirstOrDefault();
+        var target = All(Xml("xl/_rels/workbook.xml.rels"), "Relationship").FirstOrDefault(r => Of(r, "Id") == id) is { } rel ? Of(rel, "Target")! : "worksheets/sheet1.xml";
+        var sheet = Xml(target.StartsWith('/') ? target[1..] : "xl/" + target) ?? throw new InvalidDataException("That is not an Excel table");
+        var words = All(Xml("xl/sharedStrings.xml"), "si").Select(In).ToList();
+        var style = Xml("xl/styles.xml");
+        var own = All(style, "numFmt").Where(x => Of(x, "formatCode") is { } c && Regex.IsMatch(Regex.Replace(c, @"""[^""]*""|\[[^\]]*\]|\\.", ""), "[dy]", RegexOptions.IgnoreCase)).Select(x => Of(x, "numFmtId")).ToHashSet();
+        var days = All(style, "cellXfs").FirstOrDefault()?.Elements().Select(x => Of(x, "numFmtId") is { } n && (own.Contains(n) || int.Parse(n, CultureInfo.InvariantCulture) is >= 14 and <= 17 or 22 or (>= 27 and <= 36) or (>= 50 and <= 58))).ToList() ?? [];
+        var from = All(book, "workbookPr").Any(p => Of(p, "date1904") is "1" or "true") ? new DateTime(1904, 1, 1) : new DateTime(1899, 12, 30);
+        var o = new List<List<string>>();
+        foreach (var row in All(sheet, "row"))
+        {
+            var r = new List<string>();
+            foreach (var c in row.Elements().Where(e => e.Name.LocalName == "c"))
+            {
+                var at = Of(c, "r") is { } where ? where.TakeWhile(char.IsAsciiLetter).Aggregate(0, (n, x) => n * 26 + (char.ToUpperInvariant(x) - 'A' + 1)) - 1 : r.Count;
+                if (at >= MostColumns) break;
+                while (r.Count < at) r.Add("");
+                var v = c.Elements().FirstOrDefault(e => e.Name.LocalName == "v")?.Value ?? "";
+                r.Add(Of(c, "t") switch
+                {
+                    "s" => v.Length > 0 ? words[int.Parse(v, CultureInfo.InvariantCulture)] : "", "inlineStr" => In(c), "b" => v == "1" ? "true" : "false", "str" or "e" => v,
+                    _ when v.Length == 0 => "",
+                    _ when Of(c, "s") is { } s && days.ElementAtOrDefault(int.Parse(s, CultureInfo.InvariantCulture)) && double.Parse(v, CultureInfo.InvariantCulture) is >= 1 and < 200_000 and var d => from.AddDays(Math.Floor(d)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    // Excel keeps 0.1 + 0.2 as 0.30000000000000004.
+                    _ => Math.Round(decimal.Parse(v, NumberStyles.Float, CultureInfo.InvariantCulture), 6).ToString("0.######", CultureInfo.InvariantCulture),
+                });
+            }
+            o.Add(r);
+            if (o.Count > MostRows + 20) break;
+        }
+        return o;
     }
 
     static string Letter(int i) => i < 26 ? $"{(char)('A' + i)}" : $"{(char)('A' + i / 26 - 1)}{(char)('A' + i % 26)}";

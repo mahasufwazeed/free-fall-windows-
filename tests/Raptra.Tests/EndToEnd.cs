@@ -2224,6 +2224,7 @@ static class EndToEnd
                     Record(Numbered.Words(save), $"click {Numbered.Words(delete)}", "show numbers", "hide numbers", "no");
                     Thread.Sleep(1500);
 
+                    fx.Mark();
                     Typed($"{save}");
                     Check($"{mode}: without numbers on the screen a number is for the model", Asked() > 0 && !fx.Saw("click save"), LogTail(4));
                     _model.Play("done \"model\"\n");
@@ -2237,7 +2238,7 @@ static class EndToEnd
                     Check($"{mode}: they stay for the next one", Until(() => Sheet() != 0, 3), LogTail(4));
                     fx.Mark();
                     t = Typed($"click {name} and type numbers work");
-                    Check($"{mode}: a field by its number, and text into it", fx.New.Any(l => l.Contains("\tname") && l.Contains("numbers work")) && Asked() == 0, $"{string.Join(" / ", fx.New.TakeLast(3))} {Say(t)}");
+                    Check($"{mode}: a field by its number, and text into it", Until(() => fx.New.Any(l => l.Contains("\tname") && l.Contains("numbers work")), 3) && Asked() == 0, $"{string.Join(" / ", fx.New.TakeLast(3))} {Say(t)}");
                     t = Typed($"click {secret} and type hunter2hunter2");
                     Check($"{mode}: never into a password field", !fx.Saw("password changed") && t is { Landed: false }, Say(t));
 

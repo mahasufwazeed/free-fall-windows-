@@ -154,6 +154,14 @@ public sealed partial class AppState
             said = e.Message.StartsWith("open_failed: ") ? char.ToUpperInvariant(e.Message[13]) + e.Message[14..] : e.Message.StartsWith("open_not_found: ") ? char.ToUpperInvariant(e.Message[16]) + e.Message[17..] : Describe.Failure(e.Message);
             (step.State, step.Record.Status, step.Time) = ("failed", "failed", "");
         }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // A fault of Raptra's own. Said, so that nobody waits for something that is not coming.
+            ok = false;
+            said = "Something went wrong in Raptra itself. The log says where";
+            (step.State, step.Record.Status, step.Time) = ("failed", "failed", "");
+            Log.Write($"command: {Log.Fault(e)}");
+        }
         // The names of the user's files are nobody's business who gets to read the log.
         Log.Write($"command: {(q.What == Do.ToPhone ? "Send to the phone" : q.Said)}: {(ok ? "done" : q.What is Do.ToPhone or Do.Pack ? "failed" : "failed, " + said)} ({(_run is not null ? "workflow" : spoken ? "voice" : "typed")}, {clock.ElapsedMilliseconds} ms)");
         return (ok ? Went.Done : Went.Failed, said);
