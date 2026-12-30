@@ -218,6 +218,8 @@ static class EndToEnd
         }) { IsBackground = true }.Start();
     }
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    /// Rented machines have no speakers. What is about the volume is left out there, and said.
+    static readonly bool Speakers = ((Func<bool>)(() => { try { _ = SystemControl.Volume; return true; } catch (LineException) { Console.WriteLine("  (no speakers here: nothing about the volume is tried)"); return false; } }))();
     static double IdleSeconds() { var i = new LASTINPUTINFO { cbSize = 8 }; return GetLastInputInfo(ref i) ? unchecked(GetTickCount() - i.dwTime) / 1000.0 : 0; }
     [DllImport("kernel32.dll")] static extern uint GetTickCount();
     static string _work = "", _exe = "";
@@ -387,6 +389,9 @@ static class EndToEnd
                 Check("select all and replace", fx.New.LastOrDefault(l => l.Contains("\tname"))?.EndsWith("name new") == true, string.Join(" / ", fx.New.TakeLast(5)) + " " + Say(t));
                 Nowhere($"click {At("name")}\npress shift+tab\n");
                 fx.Mark();
+                t = Do(fx.Window, $"click {At("name")}\npress ctrl+a\ntype \"Anna Berg\"\npress tab\ntype \"Bonn am Rhein\"\npress shift+tab\ntype \"Mia\"\ndone \"filled\"\n");
+                Check("Tab leads from field to field, and back", fx.Saw("name Anna Berg") && fx.Saw("city Bonn am Rhein") && fx.New.LastOrDefault(l => l.Contains("\tname"))?.EndsWith("name Mia") == true && !fx.New.Any(l => l.Contains("\tname") && l.Contains("Bonn")), string.Join(" / ", fx.New.TakeLast(6)) + " " + Say(t));
+                fx.Mark();
                 t = Do(fx.Window, $"scroll {At("list")} 0 600\ndone \"scrolled\"\n");
                 Check("a list scrolls", fx.Saw("list at"), Say(t));
                 fx.Mark();
@@ -407,6 +412,16 @@ static class EndToEnd
                     Check("and types there", fx.New.Any(l => l.StartsWith("behind\tname") && l.Contains("behind", StringComparison.Ordinal) && l.EndsWith("behind")), string.Join(" / ", fx.New));
                     Check("without taking the front", Win32.GetForegroundWindow() == other.Window);
                     Check("the other app got nothing", other.New.Length == 0, string.Join(" / ", other.New));
+                }
+                fx.Mark(); other.Mark();
+                if (Ask(fx.Window, $"wait 1200\nclick {At("name")}\ntype \" first\"\npress tab\ntype \"second\"\ndone \"ok\"\n"))
+                {
+                    Thread.Sleep(350);
+                    Front(other.Window);
+                    var n = Tasks().Count;
+                    Until(() => Tasks().Count > n, 9);
+                    Check("Tab leads to the next field there, too", fx.New.Any(l => l.StartsWith("behind\tname") && l.EndsWith(" first")) && fx.New.Any(l => l.StartsWith("behind\tcity") && l.EndsWith("second")) && !fx.New.Any(l => l.Contains("\tname") && l.Contains("second")), string.Join(" / ", fx.New) + " " + Say(Tasks().FirstOrDefault()));
+                    Check("and the other app still got nothing", other.New.Length == 0 && Win32.GetForegroundWindow() == other.Window, string.Join(" / ", other.New));
                 }
                 Win32.GetCursorPos(out var after);
                 Check("the mouse was never moved", Math.Abs(after.X - before.X) + Math.Abs(after.Y - before.Y) < 3, $"{before.X},{before.Y} to {after.X},{after.Y}");
@@ -761,7 +776,7 @@ static class EndToEnd
                 int Asked() { lock (_model.Requests) return _model.Requests.Count; }
                 TaskRecord? Typed(string text, double seconds = 6) => Do(fx.Window, "answer \"the model was asked\"\ndone \"model\"\n", seconds, text);
                 bool Question(string part, double seconds = 5) => Until(() => Part("Raptra asks", part) is not null, seconds);
-                var was = SystemControl.Volume; var muted = SystemControl.Muted;
+                var was = Speakers ? SystemControl.Volume : 0; var muted = Speakers && SystemControl.Muted;
                 var times = new List<double>();
                 try
                 {
@@ -833,7 +848,7 @@ static class EndToEnd
                         // The model asks for the same things, and gets asked
                         n = Tasks().Count;
                         t = Do(fx.Window, "open \"system volume 21\"\ndone \"ok\"\n", 10, "make it quieter for the call");
-                        Check($"{mode}: the model can set the volume", SystemControl.Volume == 21, $"{SystemControl.Volume} {Say(t)}");
+                        if (Speakers) Check($"{mode}: the model can set the volume", SystemControl.Volume == 21, $"{SystemControl.Volume} {Say(t)}");
                         n = Tasks().Count;
                         Ask(fx.Window, "open \"system shut down\"\ndone \"ok\"\n", "I am done for today");
                         asks = Question("Cancel");
@@ -873,12 +888,12 @@ static class EndToEnd
 
                         // Beside a running task
                         fx.Mark(); n = Tasks().Count;
-                        var before = SystemControl.Volume;
+                        var before = Speakers ? SystemControl.Volume : 0;
                         if (Ask(fx.Window, $"wait 3500\nclick {At("save")}\ndone \"ok\"\n", "a longer task"))
                         {
                             Thread.Sleep(500);
                             Tell("volume up");
-                            Check("“volume up” works beside a running task", Until(() => SystemControl.Volume > before, 3), $"{before} to {SystemControl.Volume} {LogTail(5)}");
+                            if (Speakers) Check("“volume up” works beside a running task", Until(() => SystemControl.Volume > before, 3), $"{before} to {SystemControl.Volume} {LogTail(5)}");
                             Until(() => fx.Saw("click save"), 8);
                             Check("and the task goes on", fx.Saw("click save"), Say(Tasks().FirstOrDefault()) + LogTail(5));
                             Until(() => Tasks().Count > n + 1, 5);
@@ -1199,10 +1214,13 @@ static class EndToEnd
 
                         var t = Tool(gemini, fx, "act", new { lines = new[] { "click @\"Save\"" } });
                         Check($"{mode}: a click by name", Good(t.R) && fx.Saw("click save"), t.Text);
+                        if (Speakers)
+                        {
                         var loud = SystemControl.Volume;
                         t = Tool(gemini, fx, "act", new { lines = new[] { "open \"system volume 33\"" } });
                         Check($"{mode}: the answer says what the PC did", Good(t.R) && t.Text.Contains("Volume 33%") && SystemControl.Volume == 33, t.Text);
                         SystemControl.Run(new(Core.Do.Volume, "", loud), 0);
+                        }
                         t = Tool(gemini, fx, "act", new { lines = new[] { "click @\"Name field\"", "press ctrl+a", "type \"please send the order to Anna today\"" } });
                         Check($"{mode}: a sentence goes into a field", Good(t.R) && fx.New.LastOrDefault(l => l.Contains("\tname"))?.EndsWith("order to Anna today") == true, t.Text);
                         Check($"{mode}: and nobody is asked about it", t.Asked.Length == 0, t.Asked);

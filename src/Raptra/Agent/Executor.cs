@@ -482,7 +482,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
     JsonObject Drive(WireCommand c, Line l, List<InputEvent> events)
     {
         MakeWay(events);
-        BackInField(l);
+        Into(l);
         GuardSecure(c, l, uia.FocusIsSecure);
         if (c.Confirmed && l.Verb is (Verb.Click or Verb.Double)) SameAsAsked(events[0].X, events[0].Y);
         if (Presses(l)) GuardPress(c, () => uia.At(events[0].X, events[0].Y));
@@ -498,7 +498,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         void Send() => Poster.Drive(events, (x, y) => Allowed(Win32.WindowFromPoint(new POINT { X = (int)Math.Floor(x), Y = (int)Math.Floor(y) })), Allowed);
         Send();
         Astray(l, was, Send);
-        if (l.Verb is not (Verb.Move or Verb.Scroll or Verb.Type) && !Edits(l)) _aim = null;
+        Moved(l);
         if (field is not null) return Aimed(Changed(Via("hid-events"), on), field, before);
         return Arrived(Went(Changed(Via("hid-events"), on), l, keys ?? hit), l, keys, was);
     }
@@ -508,7 +508,16 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
 
     /// The field the last click was meant for, its window, whether the cursor was in it, and when it was last used. After a
     /// while the user may be somewhere else by hand, and the keys belong there.
-    sealed record Aim(UiNode Field, nint Window, bool Was, long At);
+    sealed record Aim(UiNode Field, nint Window, bool Was, long At)
+    {
+        /// What had the cursor before the click. When it is back there, the page has not moved on: the click was in vain.
+        public (string, string, RectD)? Home { get; init; }
+        /// Text went into it since the click.
+        public bool Typed { get; init; }
+        /// What stood in it at the click, and whether it was seen to change since: then what it says about its text is true.
+        public string? Held { get; init; }
+        public bool Shows { get; init; }
+    }
     Aim? _aim;
 
     /// The text field at a place: what was hit, or what that lies in (the grey words of a chat's field are an element of their own).
@@ -524,6 +533,9 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
     static readonly HashSet<string> Editing = ["backspace", "delete", "home", "end", "left", "right", "up", "down", "ctrl+a", "cmd+a", "ctrl+v", "cmd+v", "ctrl+z", "cmd+z", "shift+enter", "shift+return"];
     static bool Edits(Line l) => l.Verb == Verb.Press && Editing.Contains(string.Join('+', l.Keys).Replace("control", "ctrl").Replace("command", "cmd"));
     static bool Enters(Line l) => l.Verb == Verb.Press && l.Keys is ["enter" or "return"];
+
+    /// Tab, Enter and the like take the cursor somewhere else, and that is meant: what is typed next is not for the field before.
+    void Moved(Line l) { if (l.Verb is not (Verb.Move or Verb.Scroll or Verb.Type) && !Edits(l)) _aim = null; }
 
     /// What has the keyboard, as far as it can be told apart from others.
     static (string, string, RectD)? Mark(UiNode? n) => n is null ? null : (n.Role, n.Name, n.Rect);
@@ -572,7 +584,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         // cursor stayed in the field where it was before, the click did not work.
         if (there == false && TakesText(at!) && Elsewhere(at, field) && Mark(at) != Mark(before)) (field, there) = (at!, true);
         else if (there == false) there = Put(field);
-        _aim = field.Password ? null : new(field, window, there == true, Environment.TickCount64);
+        _aim = field.Password ? null : new(field, window, there == true, Environment.TickCount64) { Home = Mark(before), Held = Soon(() => Uia.ValueOf(field)) };
         if (there != true) Log.Write($"cursor: {(there is null ? "nobody can tell whether it is" : "it is not")} in the field that was clicked");
         if (!field.Password) o["keys"] = there switch { true => $"{Say(field)} has the cursor now, ready to type", null => $"{Say(field)} was clicked", _ => $"{Say(field)} was clicked, but the cursor is not in it" };
         return o;
@@ -589,8 +601,9 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         {
             // Typing opened something with a button in it: then Enter is for that.
             if (Enters(l) && TakesNoText.Contains(at!.Role)) { _aim = null; return; }
-            // It was in the field, and the page moved it on to the next one, as with the digits of a code.
-            if (a.Was && TakesText(at!) && Elsewhere(at, a.Field)) { _aim = at!.Password ? null : a with { Field = at }; return; }
+            // It was in the field, and the page moved it on to the next one, as with the digits of a code. A page that takes the
+            // cursor back to where it was before the click has not moved on.
+            if (a.Was && TakesText(at!) && Elsewhere(at, a.Field) && (a.Typed || Mark(at) != a.Home)) { _aim = at!.Password ? null : a with { Field = at }; return; }
             there = Put(a.Field); // null: the field is gone, or nobody can tell. Then the page knows better
         }
         if (there != false) { _aim = a with { Was = a.Was || there == true, At = Environment.TickCount64 }; return; }
@@ -599,20 +612,47 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         throw new LineException($"{NoField}: the cursor is not in {Say(a.Field)}, so nothing was {(l.Verb == Verb.Type ? "typed" : "pressed")}. Click the field again and then {(l.Verb == Verb.Type ? "type the text" : "press the key")}");
     }
 
+    /// The same, and a second look. On a slow PC the news that the page has taken the cursor away comes late: when it is on
+    /// nothing that takes text by now, it is put back once more.
+    void Into(Line l)
+    {
+        BackInField(l);
+        for (var i = 0; i < 2 && l.Verb == Verb.Type && _aim is { } a && Soon(uia.Focused, 250) is { } at && !TakesText(at) && !TakesNoText.Contains(at.Role) && Elsewhere(at, a.Field); i++) BackInField(l);
+    }
+
     /// macOS now and then swallows what is typed right behind a shortcut. So the field is read before and after, and a model
     /// hears it when nothing changed. It is not typed again by itself: some apps never show others what is in their fields.
-    string? Before(Line l, UiNode? at) => (Host.Mac || _aim is not null) && l.Verb == Verb.Type && at is { IsField: true, Password: false } ? Soon(() => Uia.ValueOf(at)) : null;
+    string? Before(Line l, UiNode? at)
+    {
+        if (!Host.Mac && _aim is null || l.Verb != Verb.Type || at is not { IsField: true, Password: false }) return null;
+        var now = Soon(() => Uia.ValueOf(at));
+        if (now is not null && _aim is { Held: { } held } a && now != held && Mark(at) == Mark(a.Field)) _aim = a with { Shows = true };
+        return now;
+    }
 
     /// A page can take the cursor away without Windows saying so in time. Then the text went nowhere: the field shows what it
-    /// showed before, and nothing has the cursor. Only when both are certain it is typed once more, into the field.
+    /// showed before, and nothing has the cursor. Only when both are certain it is typed once more, into the field. When the
+    /// cursor is in the field, that is certain only if the field was seen to show every change, and after a longer look.
     void Astray(Line l, string? was, Action again)
     {
-        if (was is null || l.Verb != Verb.Type || _aim is not { } a) return;
-        for (var i = 0; i < 6; i++) { if (!Untouched(was, Soon(() => Uia.ValueOf(a.Field)), l.Text)) return; Thread.Sleep(60); }
-        if (CursorIn(a.Field, 1, out var at) != false || Elsewhere(at, a.Field) && (TakesText(at!) || TakesNoText.Contains(at!.Role)) || Put(a.Field) != true) return;
-        Log.Write("typing: the page had taken the cursor away, so the text went nowhere. It is typed again, into the field");
+        if (l.Verb != Verb.Type || _aim is not { } a) return;
+        bool Arrives(int looks)
+        {
+            for (var i = 0; i < looks; i++) { if (!Untouched(was!, Soon(() => Uia.ValueOf(a.Field)), l.Text)) return true; Thread.Sleep(60); }
+            return false;
+        }
+        if (was is null) { _aim = a with { Typed = true }; return; }
+        if (Arrives(6)) { _aim = a with { Typed = true, Shows = true }; return; }
+        var there = CursorIn(a.Field, 1, out var at);
+        if (there == false)
+        {
+            if (Elsewhere(at, a.Field) && (TakesText(at!) || TakesNoText.Contains(at!.Role)) || Put(a.Field) != true) return;
+        }
+        else if (!a.Shows) return;
+        else if (Arrives(16)) { _aim = a with { Typed = true }; return; }
+        Log.Write(there == false ? "typing: the page had taken the cursor away, so the text went nowhere. It is typed again, into the field" : "typing: the text did not arrive, though the cursor is in the field. It is typed again");
         again();
-        _aim = a with { Was = true, At = Environment.TickCount64 };
+        _aim = a with { Was = true, Typed = true, At = Environment.TickCount64 };
     }
 
     static JsonObject Arrived(JsonObject o, Line l, UiNode? at, string? was)
@@ -703,7 +743,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
 
         var (pid, top) = KeyTarget();
         var front = InFront(pid);
-        if (front) BackInField(l);
+        if (front) Into(l);
         GuardSecure(c, l, () =>
         {
             var (secret, why) = front ? (uia.FocusIsSecure(), "the field with the keyboard") : SecureIn(top);
@@ -721,11 +761,15 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
             void Send() => Poster.Drive(events, (_, _) => false, h => h != 0 && WindowList.OwnerOf(h).Pid == pid);
             Send();
             Astray(l, was, Send);
+            Moved(l);
             return Arrived(Went(Via("pid-events"), l, at), l, at, was);
         }
         var to = KeysGoTo(l, () => _field ?? _clicked);
         if (l.Verb == Verb.Type && _field is { } f && !f.Password && f.Pid == pid && Uia.Append(f, l.Text)) return Went(Via("ax-value"), l, f);
         InputPoster.BackgroundKeys(events, _field is { Hwnd: not 0 } w && Win32.IsWindow(w.Hwnd) ? w.Hwnd : InputPoster.FocusIn(top));
+        Moved(l);
+        // The app has moved on to its next field by itself, and what is typed now goes there.
+        if (l.Verb == Verb.Press && l.Keys.Contains("tab")) (_field, _clicked) = (null, null);
         return Went(Via("pid-events"), l, to);
     }
 
@@ -781,7 +825,11 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         if (l is { Verb: Verb.Click, Button: MouseButton.Left, Count: 1 } && Click(x, y, pid) is { } via)
         {
             _aim = null;
-            return _field is { Password: false } f and not { Role: "document" } && InFront(pid) ? Aimed(via, f, before) : Went(via, l, _field);
+            if (_field is not { Password: false } f || f.Role == "document") return Went(via, l, _field);
+            if (InFront(pid)) return Aimed(via, f, before);
+            // Some apps come to the front by themselves when a field gets the cursor, a moment later. The field is known then.
+            _aim = new(f, top, false, Environment.TickCount64) { Held = Soon(() => Uia.ValueOf(f)) };
+            return Went(via, l, _field);
         }
         if (l.Verb is Verb.Click or Verb.Double) { _clicked = uia.At(x, y); _field = _clicked is { IsField: true } or { Password: true } ? _clicked : null; }
         InputPoster.BackgroundPointer(events, w => WindowList.OwnerOf(Win32.GetAncestor(w, 2)).Pid == pid);

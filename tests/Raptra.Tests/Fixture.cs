@@ -42,15 +42,17 @@ static class Fixture
         var agree = new CheckBox { Name = "agree", Text = "Agree", Bounds = new Rectangle(390, 26, 140, 34) };
         var name = new TextBox { Name = "name", AccessibleName = "Name", Bounds = new Rectangle(20, 90, 340, 34) };
         var pass = new TextBox { Name = "password", AccessibleName = "Password", UseSystemPasswordChar = true, Text = "fixture-secret-7f3a", Bounds = new Rectangle(390, 90, 340, 34) };
+        var city = new TextBox { Name = "city", AccessibleName = "City", Bounds = new Rectangle(540, 26, 190, 34) };
         var list = new ListBox { Name = "list", AccessibleName = "Items", Bounds = new Rectangle(20, 150, 340, 340) };
         list.Items.AddRange(Enumerable.Range(1, 200).Select(i => (object)("Item " + i)).ToArray());
         var canvas = new Panel { Name = "canvas", AccessibleName = "Canvas", BackColor = Color.Beige, Bounds = new Rectangle(390, 150, 340, 340) };
-        form.Controls.AddRange(new Control[] { save, delete, agree, name, pass, list, canvas });
+        form.Controls.AddRange(new Control[] { save, delete, agree, name, city, pass, list, canvas });
 
         save.Click += (s, e) => Log("click save");
         delete.Click += (s, e) => Log("click delete");
         agree.CheckedChanged += (s, e) => Log("agree " + agree.Checked);
         name.TextChanged += (s, e) => Log("name " + name.Text);
+        city.TextChanged += (s, e) => Log("city " + city.Text);
         // Typing this word opens a dialog that asks about deleting something.
         name.TextChanged += (s, e) => { if (name.Text == "report") form.BeginInvoke(() => Log("dialog " + MessageBox.Show(form, "Delete Report 12? This cannot be undone.", "Reports", MessageBoxButtons.OKCancel))); };
         pass.TextChanged += (s, e) => Log("password changed, " + pass.Text.Length + " characters");
