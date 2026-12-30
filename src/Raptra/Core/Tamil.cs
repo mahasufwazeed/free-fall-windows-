@@ -12,14 +12,14 @@ public static class Tamil
 
     /// Written with Tamil letters, or with the Latin spelling of a Tamil verb.
     public static bool Is(string s) => s.Any(c => c is >= '\u0B80' and <= '\u0BFF') || s.ToLowerInvariant().Split(' ', ',', '.').Any(w => Verbs.Contains(w));
-    static readonly HashSet<string> Verbs = [.. "pannu panu pannunga panunga pannidu moodu mudu thira thirakkavum vai vei vechidu podu thedu niruthu nirutthu azhuthu amukku anuppu anupu anuppunga seiyyu seyyu venam vendam vendaam ippove ippave ippovey aama aamaa aamam aduthu adutha keezha keela thodaru".Split(' ')];
+    static readonly HashSet<string> Verbs = [.. "pannu panu pannunga panunga pannidu moodu mudu thira thirakkavum vai vei vechidu podu thedu niruthu nirutthu azhuthu amukku anuppu anupu anuppunga seiyyu seyyu venam vendam vendaam paaru mudinjidhu mudinjuthu mudinjichu marupadiyum thirumba ovvoru ippove ippave ippovey aama aamaa aamam aduthu adutha keezha keela thodaru".Split(' ')];
 
     static readonly Dictionary<string, string> Latin = new()
     {
         ["pannu"] = "பண்ணு", ["panu"] = "பண்ணு", ["pannunga"] = "பண்ணு", ["panunga"] = "பண்ணு", ["pannidu"] = "பண்ணு", ["moodu"] = "மூடு", ["mudu"] = "மூடு", ["thira"] = "திற", ["vai"] = "வை", ["vei"] = "வை", ["vechidu"] = "வை", ["podu"] = "போடு",
         ["thedu"] = "தேடு", ["niruthu"] = "நிறுத்து", ["nirutthu"] = "நிறுத்து", ["azhuthu"] = "அழுத்து", ["amukku"] = "அழுத்து", ["seiyyu"] = "பண்ணு", ["seyyu"] = "பண்ணு", ["venam"] = "வேண்டாம்", ["vendam"] = "வேண்டாம்", ["vendaam"] = "வேண்டாம்",
         ["anuppu"] = "அனுப்பு", ["anupu"] = "அனுப்பு", ["anuppunga"] = "அனுப்பு", ["idha"] = "இதை", ["itha"] = "இதை", ["ithai"] = "இதை", ["idhai"] = "இதை", ["ippove"] = "இப்பவே", ["ippave"] = "இப்பவே", ["ippovey"] = "இப்பவே", ["aama"] = "ஆமா", ["aamaa"] = "ஆமா", ["aamam"] = "ஆமா", ["aduthu"] = "அடுத்த", ["adutha"] = "அடுத்த", ["keezha"] = "கீழே", ["keela"] = "கீழே", ["mela"] = "மேலே", ["po"] = "போ",
-        ["thodaru"] = "தொடர்", ["paattu"] = "பாட்டு", ["pattu"] = "பாட்டு", ["pudhu"] = "புது", ["puthu"] = "புது", ["kurai"] = "குறை", ["yethu"] = "ஏத்து", ["ethu"] = "ஏத்து", ["yaethu"] = "ஏத்து", ["kaattu"] = "காட்டு", ["kattu"] = "காட்டு", ["kammi"] = "கம்மி", ["jaasthi"] = "ஜாஸ்தி", ["jasthi"] = "ஜாஸ்தி", ["adhigam"] = "அதிகம்", ["eduthu"] = "எடு", ["edu"] = "எடு",
+        ["thodaru"] = "தொடர்", ["paattu"] = "பாட்டு", ["pattu"] = "பாட்டு", ["pudhu"] = "புது", ["puthu"] = "புது", ["kurai"] = "குறை", ["yethu"] = "ஏத்து", ["ethu"] = "ஏத்து", ["yaethu"] = "ஏத்து", ["kaattu"] = "காட்டு", ["paaru"] = "பாரு", ["mudinjidhu"] = "முடிஞ்சுது", ["mudinjuthu"] = "முடிஞ்சுது", ["mudinjichu"] = "முடிஞ்சுது", ["marupadiyum"] = "மறுபடியும்", ["thirumba"] = "திரும்ப", ["ovvoru"] = "ஒவ்வொரு", ["varisaikkum"] = "வரிசைக்கும்", ["naan"] = "நான்", ["panradha"] = "பண்றதை", ["pandradha"] = "பண்றதை", ["seiradha"] = "செய்றதை", ["kattu"] = "காட்டு", ["kammi"] = "கம்மி", ["jaasthi"] = "ஜாஸ்தி", ["jasthi"] = "ஜாஸ்தி", ["adhigam"] = "அதிகம்", ["eduthu"] = "எடு", ["edu"] = "எடு",
     };
 
     /// English words the way they are written in Tamil.
@@ -74,7 +74,7 @@ public static class Tamil
         (Rx("(?:பின்னாடி|பின்னால்|பின்னாலே|back) (?:போ|போகவும்)"), "go back"), (Rx("(?:முன்னாடி|forward) போ"), "go forward"), (Rx("(?:page )?refresh பண்ணு"), "refresh"),
         (Rx("(?:கீழே?|கீழ) (?:போ|scroll பண்ணு|இறக்கு|இறங்கு|வா)|scroll down பண்ணு"), "scroll down"), (Rx("(?:மேலே?|மேல) (?:போ|scroll பண்ணு|ஏத்து|ஏறு|வா)|scroll up பண்ணு"), "scroll up"),
         (Rx("window (?:minimise பண்ணு|சின்னதாக்கு|சிறிதாக்கு)|minimise பண்ணு"), "minimise this window"), (Rx("window (?:maximise பண்ணு|பெருசாக்கு|பெரிதாக்கு|பெருசு பண்ணு)|maximise பண்ணு"), "maximise this window"),
-        (Rx($"window (?:{Shut})"), "close this window"), (Rx("desktop (?:காட்டு|போ)"), "show the desktop"), (Rx("(?:நான் )?(?:செய்யறதை|செய்றதை|செய்வதை|பண்றதை|பண்ணுறதை|செய்யுறதை)(?: நல்லா)? (?:பாரு|பார்|கவனி|கத்துக்கோ|கற்றுக்கொள்)|என்னை பாரு"), "watch me"), (Rx("முடிஞ்சுது|முடிஞ்சது|முடிஞ்சிருச்சு|முடிந்தது|அவ்வளவுதான்"), "that's it"), (Rx("(?:அதை |இதை )?(?:மறுபடியும்|திரும்ப|திரும்பவும்|மீண்டும்)(?: (?:செய்|பண்ணு))?"), "do it again"), (Rx("(?:numbers?|நம்பர்|நம்பர்கள்|நம்பரை|நம்பர்களை|எண்கள்|எண்களை|எண்களைக்) (?:காட்டு|காட்டவும்|காமி|போடு)"), "show numbers"), (Rx("(?:numbers?|நம்பர்|நம்பர்கள்|நம்பரை|நம்பர்களை|எண்கள்|எண்களை) (?:மறை|எடு|எடுத்துடு|வேண்டாம்|நிறுத்து)"), "hide numbers"), (Rx("screenshot(?: (?:எடு|எடுக்கவும்|எடுத்துடு|பண்ணு))?"), "take a screenshot"),
+        (Rx($"window (?:{Shut})"), "close this window"), (Rx("desktop (?:காட்டு|போ)"), "show the desktop"), (Rx("(?:நான் )?(?:செய்யறதை|செய்றதை|செய்வதை|பண்றதை|பண்ணுறதை|செய்யுறதை)(?:ப்|க்)?(?: நல்லா)? (?:பாரு|பார்|கவனி|கத்துக்கோ|கற்றுக்கொள்)|என்னைப்? (?:பாரு|பார்|கவனி)"), "watch me"), (Rx("முடிஞ்சுது|முடிஞ்சது|முடிஞ்சிருச்சு|முடிந்தது|அவ்வளவுதான்"), "that's it"), (Rx("(?:அதை |இதை )?(?:மறுபடியும்|திரும்ப|திரும்பவும்|மீண்டும்)(?: (?:செய்|பண்ணு))?"), "do it again"), (Rx("(?:numbers?|நம்பர்|நம்பர்கள்|நம்பரை|நம்பர்களை|எண்கள்|எண்களை|எண்களைக்) (?:காட்டு|காட்டவும்|காமி|போடு)"), "show numbers"), (Rx("(?:numbers?|நம்பர்|நம்பர்கள்|நம்பரை|நம்பர்களை|எண்கள்|எண்களை) (?:மறை|எடு|எடுத்துடு|வேண்டாம்|நிறுத்து)"), "hide numbers"), (Rx("screenshot(?: (?:எடு|எடுக்கவும்|எடுத்துடு|பண்ணு))?"), "take a screenshot"),
         // The locks before "lock the computer": that one is Windows' own, and shuts the phone out, too.
         (Rx($"(?:{Two}|display,? (?:and |மற்றும் )?{Hands}|{Hands},? (?:and |மற்றும் )?display) (?:{Bolt})"), "lock both"), (Rx($"display (?:{Bolt})|display blur பண்ணு"), "lock the display"), (Rx($"{Hands} (?:{Bolt})"), "lock the keyboard and mouse"),
         (Rx($"(?:{Two}|display,? (?:and |மற்றும் )?{Hands}|{Hands},? (?:and |மற்றும் )?display|computer) (?:{Unbolt})|unlock(?: பண்ணு)?"), "unlock both"), (Rx($"display (?:{Unbolt})"), "unlock the display"), (Rx($"{Hands} (?:{Unbolt})"), "unlock the keyboard and mouse"),
@@ -83,6 +83,8 @@ public static class Tamil
         (Rx("battery (?:எவ்வளவு|எவ்ளோ|எத்தனை)(?: இருக்கு| இருக்கிறது| percent இருக்கு)?"), "battery level"), (Rx("(?:இப்போ |இப்ப )?(?:மணி|time) (?:என்ன|எத்தனை|என்னாச்சு)(?: ஆச்சு)?"), "what time is it"), (Rx("(?:இன்னைக்கு |இன்று )?(?:என்ன )?(?:தேதி|date)(?: என்ன)?"), "what is the date"),
         (Rx("copy பண்ணு"), "copy"), (Rx("paste பண்ணு"), "paste"), (Rx("save பண்ணு|சேமி|சேமிக்கவும்"), "save"), (Rx("undo பண்ணு"), "undo"), (Rx("(?:எல்லாத்தையும்|எல்லாவற்றையும்|எல்லாம்) select பண்ணு"), "select all"), (Rx($"enter(?: key)? (?:{Hit}|பண்ணு)"), "press enter"),
     ];
+    static readonly Regex Rowed = Rx("(?:(?<t>.+?)(?: @|-?ல|-?ல்|-?இல்|வுல|வில்)? (?:இருக்கிற |இருக்க |உள்ள )?)?(?:ஒவ்வொரு|எல்லா) (?:வரிசைக்கும்|வரிசைகளுக்கும்|வரிக்கும்|row(?:s|க்கும்)?|ஆளுக்கும்|பேருக்கும்)(?: (?:இதை|அதை|இதையே|அதையே|இதே|அதே|இதே மாதிரி|அதே மாதிரி|இது மாதிரி))? பண்ணு"),
+        Called = Rx("(?:இதுக்கு |இதற்கு |அதுக்கு |அதற்கு )(?<n>[^@]{2,40}?)(?:ன்னு|னு| என்று| என)? (?:பேர்|பேரு|பெயர்) (?:வை|கொடு)");
     static readonly Regex AtOnce = new(@"[\s,.]+(?:இப்பவே|இப்போவே|இப்போதே|உடனே) பண்ணு$", R),
         Level = Rx($"(?<w>{Sound}|brightness) (?<n>\\d{{1,3}}) ?(?:%|சதவீதம்|percent|பர்சென்ட்)?(?: @)?(?: (?:வை|பண்ணு|போடு))?"),
         On = Rx($"(?<e>youtube|google maps|google|amazon|நெட்|இன்டர்நெட்|ஆன்லைன்)(?:ல| @) (?<q>.+?) (?:{Look})"),
@@ -118,6 +120,11 @@ public static class Tamil
         if (s.Length == 0) return null;
         if (AtOnce.Match(s) is { Success: true, Index: > 0 } go && s[..go.Index] is not ("சரி" or "ஆமா" or "ஆமாம்")) return English(s[..go.Index]) is { } first ? first + ", do it now" : null;
         foreach (var (rx, e) in Table) if (rx.IsMatch(s)) return e;
+        // “Contacts-ல ஒவ்வொரு வரிசைக்கும் இதை பண்ணு”
+        if (Rowed.Match(s) is { Success: true } rw) return rw.Groups["t"].Value.Trim() is var t && Regex.IsMatch(t, "^(?:|இந்த |அந்த )(?:|table|டேபிள்|டேபிளி|sheet|excel|file|லிஸ்ட்|பட்டியல்)$") ? "do it for every row" : $"do it for every row in {(said.IndexOf(t, StringComparison.OrdinalIgnoreCase) is >= 0 and var i ? said.Substring(i, t.Length) : t)}";
+        if (Called.Match(s) is { Success: true } ca) return $"call it {ca.Groups["n"].Value.Trim()}";
+        // A number alone means something only while there are numbers to see.
+        if (Counts.GetValueOrDefault(s) is { } count) return $"number {count}";
         if (Clocks(s) is { } clock) return clock;
         if (Sends.Match(s) is { Success: true } se && Sent(se.Groups["x"].Value + " " + se.Groups["y"].Value) is { } sent) return $"send {sent} to my phone";
         if (SendsMe.Match(s) is { Success: true } sm && Sent(sm.Groups["x"].Value) is { } mine) return $"send me {mine}";

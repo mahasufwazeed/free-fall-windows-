@@ -107,7 +107,7 @@ static class Packs
             most = Math.Max(most, Interlocked.Increment(ref now));
             await Task.Delay(5, stop);
             Interlocked.Decrement(ref now);
-            var i = ++done;
+            var i = Interlocked.Increment(ref done);
             return Row(("company", $"Firm {i}"), ("TOTAL", "1.000,50".Replace("1.000", i % 2 == 0 ? "1.000" : "120")), ("Currency", "EUR"));
         }, none, default);
         check("every file has its helper", p.Rows.All(r => r.State == "done" && r.Cells.Count == 3) && p.Questions == 122, $"{p.Rows.Count(r => r.State == "done")} done, {p.Questions} questions");

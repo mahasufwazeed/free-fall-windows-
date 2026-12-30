@@ -10,7 +10,7 @@
     <DefineConstants>$(DefineConstants);MAC</DefineConstants>
     <AssemblyName>Raptra</AssemblyName>
     <RootNamespace>Raptra</RootNamespace>
-    <Version>1.3.1</Version>
+    <Version>1.4.0</Version>
     <Product>Raptra</Product>
     <Copyright>Raptra contributors, parts by the Freefall contributors. MIT License.</Copyright>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>

@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: # each on a machine of its own: they need the front window
-        suites: [background covered, private guide flows enter, call sentences phone, tools, web, live asks closing direct, chats, chats drive, long workflows memory tamil, files vigil watch locks, pack numbers, lessons]
+        suites: [background covered, private guide flows enter, call sentences phone, tools, web, live asks closing direct, chats, chats drive, long workflows memory tamil, files vigil watch locks, pack numbers, lessons, habits]
     runs-on: windows-2025
     timeout-minutes: 30
     defaults:

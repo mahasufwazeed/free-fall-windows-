@@ -371,7 +371,7 @@ static class EndToEnd
             var k = 1366 / d.Bounds.W;
             string At(string name, double dx = 0.5, double dy = 0.5) { var r = fx.Rect(name); return $"{Math.Round((r.X + r.W * dx - d.Bounds.X) * k)} {Math.Round((r.Y + r.H * dy - d.Bounds.Y) * k)}"; }
             object Settings(string mode, bool drive = false, bool priv = false, bool seen = true) => new { Onboarded = true, OpenKeys = "Ctrl+Alt+Shift+F11", TalkKeys = "Ctrl+Alt+Shift+F12", Mode = mode, DriveAllowed = drive, Provider = "Local", Models = new Dictionary<string, string> { ["Local"] = "scripted" }, ModelSeesRaptra = seen, Accepted = Array.Empty<string>(), PrivateMode = priv, PrivateApp = priv ? "Raptra-fixture" : "", Countdown = 6, ShowCompanion = true };
-            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("numbers", Counting), ("lessons", Showing), ("hey", Hey), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("chats", Chatting), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("phone", Phone), ("files", Handing), ("vigil", Watching), ("pack", Packing), ("watch", Watch), ("call", Calling), ("locks", Locked), ("android", Android), ("real", Real), ("reallong", RealLong) };
+            var suites = new (string Name, Action Go)[] { ("background", Background), ("drive", Drive), ("private", Private), ("guide", Guide), ("asks", Asks), ("covered", Covered), ("live", Live), ("closing", Closing), ("tools", Tools), ("direct", Direct), ("numbers", Counting), ("lessons", Showing), ("habits", Noticing), ("hey", Hey), ("web", Web), ("enter", Enter), ("sentences", Sentences), ("flows", Flows), ("chats", Chatting), ("long", Long), ("workflows", Named), ("memory", Remembering), ("tamil", InTamil), ("phone", Phone), ("files", Handing), ("vigil", Watching), ("pack", Packing), ("watch", Watch), ("call", Calling), ("locks", Locked), ("android", Android), ("real", Real), ("reallong", RealLong) };
             foreach (var (name, go) in suites) if (only.Length == 0 ? name is not ("real" or "android") : only.Split(',').Contains(name)) { Console.WriteLine($"{name}  ({clock.Elapsed.TotalSeconds:0} s)"); go(); }
 
             void Background()
@@ -2276,6 +2276,43 @@ static class EndToEnd
                     (_realInput, _mine) = (false, GetTickCount());
                 }
                 SetWindowPos(fx.Window, 0, 120, 120, 0, 0, 0x15);
+            }
+            // It thinks ahead: a history of three weeks, the card, a yes, a no that stays one.
+            void Noticing()
+            {
+                var today = DateTime.Now.Date;
+                object Did(string id, string title, int ago, string at, params string[] does) => new { Id = id, Title = title, Landed = true, Started = (today.AddDays(-ago) + TimeSpan.Parse(at)).ToUniversalTime(), Ended = (today.AddDays(-ago) + TimeSpan.Parse(at)).AddSeconds(4).ToUniversalTime(), ModeName = "Shadow", Does = does.Length > 0 ? does : null };
+                object[] past = [.. new[] { 7, 14, 21 }.SelectMany((d, i) => new[] { Did($"direct-{i}", "Open Notepad", d, $"09:0{5 + i}", "Open Notepad"), Did($"8{i}", "what is new in my calendar", d, $"09:0{6 + i}"), Did($"9{i}", "send the report to Anna", d, $"09:0{7 + i}") })];
+                bool Card() => Texts("Raptra").Contains("Shall Raptra do this by itself?");
+                void Begin(params (string, object)[] more)
+                {
+                    StopApp();
+                    if (Directory.Exists(Data)) Directory.Delete(Data, true);
+                    Directory.CreateDirectory(Data);
+                    File.WriteAllText(Path.Combine(Data, "history.json"), JsonSerializer.Serialize(past));
+                    StartApp(Knowing([.. more.Select(m => (m.Item1, (System.Text.Json.Nodes.JsonNode?)JsonSerializer.SerializeToNode(m.Item2)))]), fresh: false);
+                    Polite();
+                    Press(OpenPanel);
+                    Until(() => Part("Raptra", "Ask") is not null, 5);
+                }
+                Begin();
+                var seen = Until(Card, 45);
+                var said = Texts("Raptra").Find(x => x.StartsWith("You asked for this on")) ?? "";
+                Check("a habit is noticed and offered", seen && said.Contains("on 3 days") && said.Contains("Open Notepad, then what is new in my calendar") && said.Contains($"{today.DayOfWeek.ToString()[..3]}"), said + LogTail(5));
+                Check("nothing that sends is ever offered", seen && !said.Contains("report"), said);
+                Check("and nothing is done before the yes", File1("workflows.json") is var none && !none.Contains("calendar"), none);
+                Push("Raptra", "Yes, do it");
+                Check("with a yes it is a workflow with a time", Until(() => File1("workflows.json") is var f && f.Contains("what is new in my calendar") && f.Replace(" ", "") is var g && g.Contains("\"Timed\":true") && g.Contains("\"Time\":\"09:05\""), 5) && Until(() => !Card(), 3), File1("workflows.json") + LogTail(4));
+                Begin();
+                Until(Card, 45);
+                Push("Raptra", "No, never");
+                Check("a no is kept, without the words", Until(() => File1("settings.json") is var f && System.Text.RegularExpressions.Regex.IsMatch(f, "\"NotHabits\":\\s*\\[\\s*\"[0-9A-F]{16}\"") && !f.Contains("calendar"), 5) && Until(() => !Card(), 3), LogTail(4));
+                var no = System.Text.Json.Nodes.JsonNode.Parse(File1("settings.json"))!["NotHabits"]!.AsArray().Select(x => x!.ToString()).ToArray();
+                Begin(("NotHabits", no));
+                Check("and it is not asked again", no.Length > 1 && !Until(Card, 30), LogTail(5));
+                Begin(("NoticeHabits", false));
+                Check("switched off, it looks for none", !Until(Card, 30), LogTail(5));
+                Check("the log does not say what it was", !LogTail(4000).Contains("calendar"));
             }
             // Shown once by hand, then done again, and for each row of a table.
             void Showing()

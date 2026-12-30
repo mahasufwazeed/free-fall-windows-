@@ -45,7 +45,8 @@ public sealed class Pack(PackOrder order, string folder, List<string> files, int
     /// The phone it was ordered on.
     public string? From { get; init; }
     public DateTime Since { get; } = DateTime.Now;
-    public int Questions { get; private set; }
+    public int Questions => Volatile.Read(ref _questions);
+    int _questions; // the helpers ask side by side
     public int Read => Rows.Count(r => r.State is "done" or "other" or "failed");
     public int Out => Rows.Count(r => r.State == "out");
     public event Action? Changed;
@@ -79,7 +80,7 @@ public sealed class Pack(PackOrder order, string folder, List<string> files, int
 
     public async Task Go(Asks ask, Draws draw, CancellationToken stop)
     {
-        var plan = await Patiently(() => { Questions++; return ask("plan", new() { ["order"] = order.What, ["count"] = Rows.Count, ["names"] = new JsonArray([.. Rows.Take(40).Select(r => (JsonNode)r.Name)]) }, stop); }, stop);
+        var plan = await Patiently(() => { Interlocked.Increment(ref _questions); return ask("plan", new() { ["order"] = order.What, ["count"] = Rows.Count, ["names"] = new JsonArray([.. Rows.Take(40).Select(r => (JsonNode)r.Name)]) }, stop); }, stop);
         Columns = [.. (plan["columns"] as JsonArray ?? []).Select(c => c?.ToString().Trim() ?? "").Where(c => c.Length is > 0 and <= 60).Distinct(StringComparer.OrdinalIgnoreCase).Take(8)];
         if (Columns.Count == 0) throw new InvalidOperationException("The model did not say what to look for in the files. Try it with other words");
         Title = plan["title"]?.ToString().Trim() is { Length: > 0 and <= 80 } t ? t : System.IO.Path.GetFileName(folder);
@@ -124,7 +125,7 @@ public sealed class Pack(PackOrder order, string folder, List<string> files, int
         (Stage, var table) = ("sum", Rows.Where(r => r.State == "done").ToList());
         Changed?.Invoke();
         if (table.Count == 0) { Answer = Rows.All(r => r.State == "failed") ? $"None of the files could be read. {Rows[0].Note}" : "None of the files is what you are looking for."; Stage = "done"; return; }
-        var said = await Patiently(() => { Questions++; return ask("sum", new() { ["order"] = order.What, ["table"] = AsText(60_000), ["facts"] = string.Join("\n", Facts()) }, stop); }, stop);
+        var said = await Patiently(() => { Interlocked.Increment(ref _questions); return ask("sum", new() { ["order"] = order.What, ["table"] = AsText(60_000), ["facts"] = string.Join("\n", Facts()) }, stop); }, stop);
         Answer = said["text"]?.ToString().Trim() is { Length: > 0 } a ? a : "The table is ready.";
         Stage = "done";
         Changed?.Invoke();
@@ -144,7 +145,7 @@ public sealed class Pack(PackOrder order, string folder, List<string> files, int
                         if (drawn.Count == 0) return "It could not be opened. It may be damaged or have a password";
                         (about["pages"], about["count"], pages) = (new JsonArray([.. drawn.Select(p => (JsonNode)p)]), count, count);
                     }
-                    Questions++;
+                    Interlocked.Increment(ref _questions);
                     var got = await ask("read", about, stop);
                     if (got["belongs"] is JsonValue b && b.TryGetValue(out bool yes) && !yes && look2 == 0) { (r.State, r.Note) = ("other", Tidy(got["note"]?.ToString())); return null; }
                     foreach (var c in Columns) if (Cell(got["row"] as JsonObject, c) is { Length: > 0 } v) r.Cells.TryAdd(c, v);

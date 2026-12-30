@@ -7,6 +7,47 @@ namespace Raptra.Core;
 public static partial class Tongue
 {
     static readonly Dictionary<string, string> Tamils = """
+        I am watching. Do it once, then say “done”|பார்க்கிறேன். ஒரு தடவை செய்யுங்கள், பிறகு “முடிஞ்சுது” என்று சொல்லுங்கள்
+        in Private mode Raptra looks at one app only, so it cannot watch you|Private mode-ல் Raptra ஒரே ஒரு ஆப்பை மட்டும் பார்க்கும், அதனால் நீங்கள் செய்வதைக் கவனிக்க முடியாது
+        the PC is locked|கணினி பூட்டியிருக்கிறது
+        Raptra may not notice the mouse and keyboard on this PC|இந்தக் கணினியில் மவுஸையும் கீபோர்டையும் கவனிக்க Raptra-வுக்கு அனுமதி இல்லை
+        Raptra is not ready yet|Raptra இன்னும் தயாராகவில்லை
+        Raptra is still doing the rows of a table|Raptra இன்னும் ஒரு டேபிளின் வரிசைகளைச் செய்துகொண்டிருக்கிறது
+        nothing was being watched. Say “watch me” first|நான் எதையும் கவனிக்கவில்லை. முதலில் “நான் செய்வதைப் பார்” என்று சொல்லுங்கள்
+        I saw nothing that I could do again. Say “watch me”, then click and type as usual|மறுபடியும் செய்யக்கூடிய எதையும் நான் பார்க்கவில்லை. “நான் செய்வதைப் பார்” என்று சொல்லிவிட்டு வழக்கம்போல் கிளிக் செய்து எழுதுங்கள்
+        I saw nothing that I could do again|மறுபடியும் செய்யக்கூடிய எதையும் நான் பார்க்கவில்லை
+        I stopped watching|கவனிப்பதை நிறுத்திவிட்டேன்
+        there is nothing to keep. Say “watch me” first|சேமிக்க எதுவும் இல்லை. முதலில் “நான் செய்வதைப் பார்” என்று சொல்லுங்கள்
+        There is nothing to do again. Say “watch me”, do it once, and say “done”|மறுபடியும் செய்ய எதுவும் இல்லை. “நான் செய்வதைப் பார்” என்று சொல்லி, ஒரு தடவை செய்து, “முடிஞ்சுது” என்று சொல்லுங்கள்
+        Which table? Say it with its name, such as “do that for every row in Contacts”|எந்த டேபிள்? அதன் பெயரோடு சொல்லுங்கள், உதாரணமாக “Contacts-ல ஒவ்வொரு வரிசைக்கும் இதை பண்ணு”
+        The table could not be opened. Is it open in another program?|டேபிளைத் திறக்க முடியவில்லை. வேறு ப்ரோக்ராமில் திறந்திருக்கிறதா?
+        In Guide mode Raptra shows and does not click. Choose another mode first|Guide mode-ல் Raptra காட்டும், கிளிக் செய்யாது. முதலில் வேறு mode-ஐத் தேர்ந்தெடுக்கவும்
+        Raptra is not ready for that yet|அதற்கு Raptra இன்னும் தயாராகவில்லை
+        Done for 1 row|1 வரிசை முடிந்தது
+        Watch what you do|நீங்கள் செய்வதைக் கவனி
+        Learn it|கற்றுக்கொள்
+        Forget what I saw|பார்த்ததை மற
+        Save it as a workflow|ஒர்க்ஃப்ளோவாகச் சேமி
+        Do it again|மறுபடியும் செய்
+        Do it for every row|ஒவ்வொரு வரிசைக்கும் செய்
+        Show the numbers|எண்களைக் காட்டு
+        Hide the numbers|எண்களை மறை
+        The numbers are gone|எண்களை எடுத்துவிட்டேன்
+        There are no numbers to hide|மறைக்க எண்கள் எதுவும் இல்லை
+        numbers are not shown in Private mode|Private mode-ல் எண்களைக் காட்ட முடியாது
+        the brain is not connected|மாடல் இணைப்பில் இல்லை
+        the display is locked|டிஸ்ப்ளே பூட்டியிருக்கிறது
+        this window does not say what can be pressed in it|இந்த விண்டோவில் எதை அழுத்தலாம் என்று அது சொல்லவில்லை
+        Send out the pack|குழுவை அனுப்பு
+        Look at the pack|குழுவைப் பார்
+        Call back the pack|குழுவைத் திரும்ப அழை
+        No pack is out|குழு எதுவும் வெளியில் இல்லை
+        The pack is called back|குழுவைத் திரும்ப அழைத்துவிட்டேன்
+        the pack is already out. Wait until it is back, or say “stop the pack”|குழு ஏற்கனவே வேலை செய்கிறது. அது முடியும்வரை காத்திருங்கள், அல்லது “stop the pack” என்று சொல்லுங்கள்
+        the pack needs a model, and none is connected. Open Settings > Models|குழுவுக்கு ஒரு மாடல் வேண்டும், ஆனால் எதுவும் இணைக்கப்படவில்லை. Settings > Models திறக்கவும்
+        no folder is open in front. Say which one, such as “in Downloads”|முன்னால் எந்த ஃபோல்டரும் திறந்திருக்கவில்லை. எது என்று சொல்லுங்கள், உதாரணமாக “in Downloads”
+        Raptra waits for another answer first|Raptra முதலில் வேறு ஒரு பதிலுக்குக் காத்திருக்கிறது
+        the model is not connected any more|மாடல் இப்போது இணைப்பில் இல்லை
         Listening|கேட்கிறேன்
         Thinking|யோசிக்கிறேன்
         Working|வேலை நடக்கிறது
@@ -230,6 +271,35 @@ public static partial class Tongue
 
     /// With something of the user's own in them: a name, a number.
     static readonly (Regex Rx, string To)[] Patterns = """
+        Row (\d+) of (\d+)|$2-ல் $1-வது வரிசை
+        Done for (\d+) rows|$1 வரிசைகளும் முடிந்தன
+        (\d+) of (\d+) rows? done, then it was stopped|$2 வரிசைகளில் $1 முடிந்தது, பிறகு நிறுத்தப்பட்டது
+        (\d+) of (\d+) rows? done\. Row (\d+) of the table did not work: (.+)|$2 வரிசைகளில் $1 முடிந்தது. டேபிளின் $3-வது வரிசை சரியாக வரவில்லை: $4
+        a name can have up to (\d+) letters|பெயரில் $1 எழுத்துகள் வரை இருக்கலாம்
+        there is already a workflow called “(.+)”\. Pick another name|“$1” என்ற பெயரில் ஏற்கனவே ஒரு ஒர்க்ஃப்ளோ இருக்கிறது. வேறு பெயர் கொடுங்கள்
+        Kept\. Say “run (.+?)”, or .+|சேமித்துவிட்டேன். “run $1” என்று சொல்லுங்கள்
+        Learned: (\d+) steps?\. Say .+|கற்றுக்கொண்டேன்: $1 படிகள். “மறுபடியும் பண்ணு” அல்லது “Contacts-ல ஒவ்வொரு வரிசைக்கும் இதை பண்ணு” என்று சொல்லுங்கள்
+        Watching: (\d+) steps?\. Say “done”|கவனிக்கிறேன்: $1 படிகள். “முடிஞ்சுது” என்று சொல்லுங்கள்
+        I found no table called “(.+)” in your folders\. It has to be an Excel or a CSV file|உங்கள் ஃபோல்டர்களில் “$1” என்ற டேபிள் இல்லை. அது Excel அல்லது CSV ஃபைலாக இருக்க வேண்டும்
+        There are (\d+) tables like that: (.+)\. Select the right one in the file manager and say “do it for every row”|அப்படி $1 டேபிள்கள் இருக்கின்றன: $2. ஃபைல் மேனேஜரில் சரியானதைத் தேர்ந்தெடுத்து “do it for every row” என்று சொல்லுங்கள்
+        Nothing of what you showed me is in “(.+)”\. Show it with one of its rows, .+|நீங்கள் காட்டியது எதுவும் “$1”-ல் இல்லை. அதிலுள்ள ஒரு வரிசையை வைத்துக் காட்டுங்கள், எந்த மதிப்பு எங்கே என்று புரிந்துகொள்வேன்
+        There is no other row in “(.+)”|“$1”-ல் வேறு வரிசை இல்லை
+        Do it for 1 row of “(.+)”\?|“$1”-ன் 1 வரிசைக்குச் செய்யட்டுமா?
+        Do it for (\d+) rows of “(.+)”\?|“$2”-ன் $1 வரிசைகளுக்குச் செய்யட்டுமா?
+        Do it for (\d+) rows? of “(.+)”|“$2”-ன் $1 வரிசைகளுக்குச் செய்
+        For each: (.+)\. (\d+) rows? (?:is|are) left out: something is missing in them|ஒவ்வொன்றுக்கும்: $1. $2 வரிசைகள் விடப்படும்: அவற்றில் ஏதோ விடுபட்டிருக்கிறது
+        For each: (.+)|ஒவ்வொன்றுக்கும்: $1
+        Write into (.+)|$1-ல் எழுது
+        (\d+) numbers\. Say or type one, such as “(\d+)”|$1 எண்கள். ஒன்றைச் சொல்லுங்கள் அல்லது எழுதுங்கள், உதாரணமாக “$2”
+        (?:Click|Double-click|Right-click) number (\d+)|எண் $1-ஐ அழுத்து
+        Let the pack read (\d+) files?\?|குழு $1 ஃபைல்களைப் படிக்கட்டுமா?
+        Let the pack read (\d+) files?|குழு $1 ஃபைல்களைப் படிக்கட்டும்
+        The pack is out: (\d+) files? in “(.+)”, a helper for each\. I tell you when it is back|குழு கிளம்பிவிட்டது: “$2”-ல் $1 ஃபைல்கள், ஒவ்வொன்றுக்கும் ஒரு உதவியாளர். முடிந்ததும் சொல்கிறேன்
+        The pack read (\d+) of (\d+) files|குழு $2 ஃபைல்களில் $1 படித்துவிட்டது
+        In “(.+)”\. What is in them goes to (.+), one question for each file or a few more|“$1”-ல். அவற்றில் இருப்பது $2-க்குப் போகும், ஒவ்வொரு ஃபைலுக்கும் ஒன்று அல்லது சில கேள்விகள்
+        there are (\d+) folders called “(.+?)”: (.+)\. Say which one, such as “(.+)”|“$2” என்ற பெயரில் $1 ஃபோல்டர்கள் இருக்கின்றன: $3. எது என்று சொல்லுங்கள், உதாரணமாக “$4”
+        there are more than (\d+) files in “(.+)”\. Choose a folder with fewer|“$2”-ல் $1 ஃபைல்களுக்கு மேல் இருக்கின்றன. குறைவாக உள்ள ஃபோல்டரைத் தேர்ந்தெடுக்கவும்
+        there is nothing in “(.+?)” that the pack can read(.*)|“$1”-ல் குழு படிக்கக்கூடிய எதுவும் இல்லை
         Volume (\d+) ?%|ஒலி அளவு $1%
         Brightness (\d+) ?%|வெளிச்சம் $1%
         Battery (\d+)%, plugged in|பேட்டரி $1%, சார்ஜ் ஆகிறது
