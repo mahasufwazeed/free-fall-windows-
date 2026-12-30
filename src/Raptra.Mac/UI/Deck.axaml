@@ -133,6 +133,15 @@
             </StackPanel>
           </ui:Cut>
 
+          <ui:Cut x:Name="PackCard" Theme="{StaticResource Card}" Margin="0,0,0,10" IsVisible="False">
+            <StackPanel>
+              <TextBlock x:Name="PackTitle" Text="The pack" Theme="{StaticResource Strong}"/>
+              <ui:PackField x:Name="PackDots" Margin="0,8,0,2"/>
+              <TextBlock x:Name="PackLine" Theme="{StaticResource Note}" Margin="0,4,0,10"/>
+              <StackPanel Orientation="Horizontal"><Button x:Name="PackOpen" Theme="{StaticResource Primary}" Content="Open the table" Margin="0,0,8,0" Click="OnPackOpen"/><Button x:Name="PackEnd" Theme="{StaticResource Ghost}" Content="Call it back" Click="OnPackEnd"/></StackPanel>
+            </StackPanel>
+          </ui:Cut>
+
           <ui:Cut x:Name="WatchCard" Theme="{StaticResource Card}" Margin="0,0,0,10" IsVisible="False">
             <StackPanel>
               <TextBlock Text="Keeping watch" Theme="{StaticResource Strong}"/>

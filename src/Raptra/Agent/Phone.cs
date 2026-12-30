@@ -237,6 +237,8 @@ public sealed partial class AppState
         };
         // What it keeps watch for, and how a closed page can be woken.
         o["watch"] = new JsonArray([.. Vigils.All.Select(v => (JsonNode)new JsonObject { ["id"] = v.Id, ["what"] = Cut(v.Line, 300), ["seen"] = Cut(v.Seen, 200), ["until"] = new DateTimeOffset(v.Until).ToUnixTimeMilliseconds() })]);
+        // A phone shows it like something that is watched, and can call it back the same way.
+        if (PackOut && Pack is { } pack) o["watch"]!.AsArray().Insert(0, new JsonObject { ["id"] = "pack", ["what"] = Cut(pack.Order.What, 300), ["seen"] = Cut(pack.Line, 200), ["until"] = new DateTimeOffset(pack.Since.AddDays(1)).ToUnixTimeMilliseconds() });
         if (Alarms.All.Count > 0) o["due"] = new DateTimeOffset(Alarms.All[0].At).ToUnixTimeMilliseconds();
         if (S.Phones.Count > 0) o["push"] = WebPush.Public(PushKey);
         if (_waits is { } waits) o["waits"] = waits.Ids.Count(f => !Files.All(waits.From, [f]));
@@ -266,7 +268,7 @@ public sealed partial class AppState
     /// A PC that sleeps hears nothing. Runs on the UI thread: Windows ties the wish to the thread that has it.
     void KeepAwake()
     {
-        var on = S.PhoneOn && S.Phones.Count > 0 && (S.PhoneAwake || _call is not null || _locks.Any) || Vigils.All.Count > 0;
+        var on = S.PhoneOn && S.Phones.Count > 0 && (S.PhoneAwake || _call is not null || _locks.Any) || Vigils.All.Count > 0 || PackOut;
         if (on == _awake) return;
         _awake = on;
         Moments.Awake(on);

@@ -234,6 +234,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         if ((q.Asks || q.What == Do.Lock) && AskUser?.Invoke(q.Said, "Raptra always asks before this") != true) throw new LineException(Bad + NotAllowed);
         // To the user's own phone and nowhere else, so no page can talk the model into giving anything away.
         if (q.What == Do.Watch) return new() { ["via"] = "hid-events", ["open"] = "system", ["opened_app"] = q.Said, ["said"] = Vigils.Begin?.Invoke(q, Worked()) ?? throw new LineException("open_failed: nobody can keep watch here") };
+        if (q.What == Do.Pack) return new() { ["via"] = "hid-events", ["open"] = "system", ["opened_app"] = q.Said, ["said"] = PackOrder.Begin?.Invoke(q) ?? throw new LineException("open_failed: there is no pack here") };
         var said = q.What != Do.ToPhone ? SystemControl.Run(q, Worked()) : Carried.Out?.Invoke(q.Text, Worked()) ?? throw new LineException("open_not_found: no file like that is in the user's folders. Select it in the file manager, then open “system send the selected file to my phone”");
         return new() { ["via"] = "hid-events", ["open"] = "system", ["opened_app"] = q.Said, ["said"] = said };
     }

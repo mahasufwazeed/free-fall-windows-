@@ -312,7 +312,7 @@ int End()
     if (part is null or "update") Raptra.Tests.Updating.Run(Check);
     if (part is null or "live") Raptra.Tests.Live.Run(Check);
     if (part is null or "slow") Raptra.Tests.SlowLine.Run(Check);
-    if (part is null or "helpers") Raptra.Tests.Access.Run(Check);
+    if (part is null or "helpers") { Raptra.Tests.Access.Run(Check); Raptra.Tests.Packs.Run(Check); }
     try { Directory.Delete(Paths.Data, true); } catch (IOException) { }
     Console.WriteLine($"{part ?? "all"}: {passed} passed, {failed} failed");
     return failed == 0 ? 0 : 1;

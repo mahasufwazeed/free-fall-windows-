@@ -72,6 +72,7 @@ public partial class Deck
 
     void Changed(object? s, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(AppState.Pack)) SyncPack();
         if (e.PropertyName is nameof(AppState.StatusText) or nameof(AppState.Mode) or nameof(AppState.Recent) or nameof(AppState.LiveOn) or nameof(AppState.LiveStarting) or nameof(AppState.NeedsConsent) or nameof(AppState.HearsName) or nameof(AppState.Task) or nameof(AppState.IsBusy) or nameof(AppState.Question) or nameof(AppState.Left) or nameof(AppState.Memory) or nameof(AppState.Workflows)) Sync();
     }
 
@@ -102,6 +103,7 @@ public partial class Deck
             row.Margin = new(0, 6, 0, 0);
             WatchList.Children.Add(row);
         }
+        SyncPack();
         MemoryCard.Visibility = _app.OffersMemory && !_app.IsBusy && !_app.NeedsConsent ? Visibility.Visible : Visibility.Collapsed;
         FlowPanel.Visibility = _app.Workflows.All.Count > 0 && !_app.IsBusy ? Visibility.Visible : Visibility.Collapsed;
         FlowList.Children.Clear();
@@ -118,6 +120,21 @@ public partial class Deck
         RecentList.Items.Clear();
         foreach (var t in recent) RecentList.Items.Add(HistoryWindow.Row(_app, t, compact: true));
     }
+
+    /// The pack while it is out, and what it brought back until the user puts it away.
+    void SyncPack()
+    {
+        PackCard.Visibility = _app.Pack is null ? Visibility.Collapsed : Visibility.Visible;
+        if (_app.Pack is not { } p) return;
+        PackTitle.Text = p.Title.Length > 0 ? $"The pack: {p.Title}" : "The pack";
+        PackLine.Text = _app.PackOut ? p.Line : p.Table is { } t ? $"{p.Line}\n{System.IO.Path.GetFileName(t)}" : p.Answer;
+        PackOpen.Visibility = !_app.PackOut && p.Table is not null ? Visibility.Visible : Visibility.Collapsed;
+        PackEnd.Content = _app.PackOut ? "Call it back" : "Close";
+        PackDots.Show(p.Rows);
+        AutomationProperties.SetName(PackDots, p.Line);
+    }
+    void OnPackOpen(object s, RoutedEventArgs e) => _app.OpenPackTable();
+    void OnPackEnd(object s, RoutedEventArgs e) { if (_app.PackOut) _app.StopPack(); else _app.PutPackAway(); }
 
     void OnAskChanged(object s, TextChangedEventArgs e)
     {

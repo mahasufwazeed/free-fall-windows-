@@ -156,6 +156,12 @@ public sealed partial class AppState : Observable, ISessionHost
             On(() => said.TrySetResult(Watched(q, window, _viaPhone ? _orderFrom : null)));
             return said.Task.Wait(4000) ? said.Task.Result : throw new LineException("open_failed: Raptra was busy, try it again");
         };
+        PackOrder.Begin = q =>
+        {
+            var said = new System.Threading.Tasks.TaskCompletionSource<string>();
+            On(() => { try { said.TrySetResult(PackWanted(q)); } catch (LineException e) { said.TrySetException(e); } });
+            return said.Task.Wait(4000) ? said.Task.GetAwaiter().GetResult() : throw new LineException("open_failed: Raptra was busy, try it again");
+        };
         Carried.Out = (what, window) => Carry(what, window, _viaPhone ? _orderFrom : null);
         _tick.Start();
         if (S.Onboarded) Connect();
@@ -214,7 +220,7 @@ public sealed partial class AppState : Observable, ISessionHost
             if (Ringing is not null) Hush("stop");
             if (Assist != Assist.Off) Rest();
             _overlay.ClearDrawings(true);
-            if (!was) return;
+            if (!was) { StopPack(); return; }
             Finish(false, "Stopped by you");
             Say(Status.Paused, "Stopped", 2.5);
         });
@@ -287,6 +293,7 @@ public sealed partial class AppState : Observable, ISessionHost
         var s = _session;
         _session = null;
         s?.Dispose();
+        PackAsksAgain();
         _connecting?.Cancel();
         if (hadTask) Finish(false, "Lost the brain while working");
         Confirming = null;
@@ -817,6 +824,7 @@ public sealed partial class AppState : Observable, ISessionHost
         Timed();
         LookAtClock();
         LookAtWatch();
+        LookAtPack();
         LookAfterTalk();
         LookAfterCall();
         LookAfterLiveAnswer();

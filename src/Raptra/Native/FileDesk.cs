@@ -73,6 +73,22 @@ public static unsafe class FileDesk
         }, []);
     }
 
+    /// The folder that this window of the Explorer shows. Null: it is no such window, or shows something that is no folder.
+    public static string? Folder(nint window)
+    {
+        if (Win32.ClassName(window) is not "CabinetWClass") return null;
+        var title = Win32.Title(window);
+        return Asked(() =>
+        {
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")!)!;
+            dynamic all = shell.Windows();
+            var tabs = new List<(string Name, string Path)>();
+            for (var i = 0; i < (int)all.Count; i++) try { dynamic? w = all.Item(i); if (w is not null && (nint)(long)w.HWND == window) tabs.Add(((string)w.LocationName, (string)w.Document.Folder.Self.Path)); } catch (Exception e) when (e is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
+            var here = tabs.Where(t => Directory.Exists(t.Path)).ToList();
+            return here.Find(t => t.Name.Length > 0 && title.StartsWith(t.Name, StringComparison.CurrentCultureIgnoreCase)).Path ?? here.FirstOrDefault().Path;
+        }, null);
+    }
+
     /// What is on the clipboard, as files: those that were copied, a picture, or a text. New ones are put into `folder`.
     public static List<string> Copied(string folder) => Asked(() =>
     {

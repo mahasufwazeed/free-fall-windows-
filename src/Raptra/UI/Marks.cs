@@ -103,6 +103,46 @@ public sealed class RaptorMark : Drawn
     }
 }
 
+/// The pack at work: a diamond for every file, dark while it waits, bright while a helper reads it, full when it is read.
+/// More than fit: one stands for several, and shows the one that is furthest behind.
+public sealed class PackField : Drawn
+{
+    const double Side = 11, Gap = 3;
+    const int MostRows = 5;
+    List<string> _states = [];
+    public void Show(IEnumerable<PackRow> rows) { _states = [.. rows.Select(r => r.State)]; InvalidateMeasure(); InvalidateVisual(); }
+    static int Columns(double width) => Math.Max(1, (int)((width + Gap) / (Side + Gap)));
+    /// So many diamonds for so many files.
+    public static int Tiles(int files, int columns) => Math.Min(files, columns * MostRows);
+    /// What a diamond shows that stands for the files from `from` to `to`.
+    public static string Of(IReadOnlyList<string> states, int from, int to)
+    {
+        var some = states.Skip(from).Take(to - from).ToList();
+        return some.Contains("out") ? "out" : some.Contains("wait") ? some.Exists(s => s != "wait") ? "out" : "wait" : some.Contains("failed") ? "failed" : some.Contains("done") ? "done" : "other";
+    }
+    protected override Size MeasureOverride(Size s)
+    {
+        var width = double.IsInfinity(s.Width) ? 300 : s.Width;
+        var c = Columns(width);
+        var rows = (Tiles(_states.Count, c) + c - 1) / c;
+        return new(width, rows == 0 ? 0 : rows * (Side + Gap) - Gap);
+    }
+    protected override void OnRender(DrawingContext d)
+    {
+        var c = Columns(ActualWidth);
+        var n = Tiles(_states.Count, c);
+        for (var i = 0; i < n; i++)
+        {
+            var state = Of(_states, (int)((long)i * _states.Count / n), (int)((long)(i + 1) * _states.Count / n));
+            double x = i % c * (Side + Gap) + Side / 2, y = i / c * (Side + Gap) + Side / 2, h = Side / 2 - 0.5;
+            var g = new StreamGeometry();
+            using (var o = g.Open()) { o.BeginFigure(new(x, y - h), true, true); o.PolyLineTo([new(x + h, y), new(x, y + h), new(x - h, y)], true, false); }
+            var (fill, line) = state switch { "done" => ("Good", "Good"), "out" => ("", "Pulse"), "failed" => ("Bad", "Bad"), "other" => ("Ink3", "Ink3"), _ => ("", "Ink3") };
+            d.DrawGeometry(fill.Length > 0 ? Skin.Brush(fill) : null, new Pen(Skin.Brush(line), state == "out" ? 2 : 1), g);
+        }
+    }
+}
+
 /// The name, drawn as the logo has it.
 public sealed class Wordmark : Drawn
 {
