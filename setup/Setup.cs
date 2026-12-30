@@ -267,6 +267,8 @@ static class Setup
         {
             foreach (var l in new[] { StartMenu(Name), Desktop(Name), SendTo }) try { File.Delete(l); } catch (IOException) { }
             Registry.CurrentUser.DeleteSubKeyTree(AppKey, false);
+            // The voice profile that the speech helper made for itself (OwnProfile in RaptraSpeech.cs).
+            Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Speech\RecoProfiles\Tokens\{6B1D3C52-7E0A-4F6E-9B57-524150545241}", false);
             using (var run = Registry.CurrentUser.OpenSubKey(RunKey, true)) if (run != null) run.DeleteValue(Name, false);
             if (data) RemoveData();
         }

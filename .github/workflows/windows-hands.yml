@@ -12,11 +12,10 @@ permissions:
   contents: read
 jobs:
   hands:
-    if: false
     strategy:
       fail-fast: false
-      matrix: # for now: is the voice group different from the published version?
-        include: [{suites: direct}]
+      matrix: # each on a machine of its own: they need the front window
+        suites: [background covered, private guide flows enter, call sentences phone, tools, web, live asks closing direct, chats, chats drive, long workflows memory tamil, files vigil watch locks]
     runs-on: windows-2025
     timeout-minutes: 30
     defaults:
@@ -24,13 +23,9 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.ref || github.sha }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 11.0.x
-      - name: A closer look, for this run only
-        run: python .github/closer.py
       - name: The app and its tests
         run: dotnet build tests/Raptra.Tests/Raptra.Tests.csproj --artifacts-path out --nologo -v q
       - name: The brain, from the published setup
@@ -43,11 +38,10 @@ jobs:
           app=out/bin/Raptra/debug; cp -r out/last/brain out/last/hear $app/; HEAR=$PWD/out/last/hear sh tools/speech.sh $app; ls $app
       - name: A screen of the usual size
         shell: powershell
-        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force; Get-DisplayResolution; Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name + ' ' + $_.VoiceInfo.Culture }
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force; Get-DisplayResolution
       - name: Mouse and keyboard
         run: |
           only="${{ inputs.suites }}"; mkdir -p out/seen out/work; bad=0
-          ( while sleep 1; do f=out/work/e2e-data/raptra.log; [ -f $f ] && cp $f out/seen/log-$(head -n 1 $f | tr -dc 0-9 | cut -c1-17).log; done ) 2>/dev/null &
           for s in ${{ matrix.suites }}; do
             [ -z "$only" ] || case " $only " in *" $s "*) ;; *) continue;; esac
             E2E_IDLE=3 E2E_QUIET=0 E2E_WAIT=60 timeout 900 out/bin/Raptra.Tests/debug/Raptra.Tests.exe e2e "$(cygpath -w $PWD/out/bin/Raptra/debug/Raptra.exe)" "$(cygpath -w $PWD/out/work)" $s > out/seen/$s.txt 2>&1 || true
@@ -62,28 +56,3 @@ jobs:
           name: hands-${{ strategy.job-index }}
           path: out/seen
           retention-days: 7
-  ears: # for this run only
-    strategy:
-      matrix:
-        how: ['with a room', 'clear phrases only', 'learning on', 'forgotten']
-    runs-on: windows-2025
-    timeout-minutes: 15
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-      - name: The recogniser, telling what it hears
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python .github/closer.py
-          [ "${{ matrix.how }}" != "learning on" ] || sed -i '/foreach (var learns in new/d' src/Speech/RaptraSpeech.cs; grep -c AdaptationOn src/Speech/RaptraSpeech.cs || true
-          gh release download -R ${{ github.repository }} -p RaptraSetup.exe -D out/setup
-          MSYS_NO_PATHCONV=1 out/setup/RaptraSetup.exe /S /FILESONLY "/D=$(cygpath -w "$PWD/out/last")"
-          for n in $(seq 1 60); do [ -f out/last/Uninstall.exe ] && break; sleep 2; done; sleep 5
-          mkdir -p out/ear out/pcm; HEAR=$PWD/out/last/hear sh tools/speech.sh out/ear; ls out/ear
-      - name: Step by step
-        run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File .github/voices.ps1 "$(cygpath -w "$PWD/out/pcm")"
-          python .github/ears.py "$(cygpath -w "$PWD/out/ear/RaptraSpeech.exe")" out/pcm "${{ matrix.how }}"

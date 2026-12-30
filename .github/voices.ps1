@@ -1,3 +1,0 @@
-param($dir) Add-Type -AssemblyName System.Speech; $f=New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo 24000,'Sixteen','Mono'
-foreach($t in 'do it now','click save','press send','click delete account','no','maximise this window','volume up','shut down the computer'){ $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; $m=New-Object IO.MemoryStream; $s.SetOutputToAudioStream($m,$f); $s.Speak($t); $s.SetOutputToNull(); [IO.File]::WriteAllBytes("$dir\$($t.Replace(' ','_')).pcm",$m.ToArray()); $s.Dispose() }
-$s=New-Object System.Speech.Synthesis.SpeechSynthesizer; $m=New-Object IO.MemoryStream; $s.SetOutputToAudioStream($m,$f); $s.Speak('summarise this page for me and write it down'); $s.SetOutputToNull(); [IO.File]::WriteAllBytes("$dir\long.pcm",$m.ToArray())
