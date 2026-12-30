@@ -4,7 +4,12 @@ using Raptra.Core;
 
 namespace Raptra.Native;
 
-public sealed partial class UiNode { internal IUIAutomationElement Com = null!; }
+public sealed partial class UiNode
+{
+    internal IUIAutomationElement Com = null!;
+    /// Part of a web page inside an app, which runs in a program of its own.
+    internal bool Page;
+}
 
 /// Windows UI Automation: reads what is on screen and presses things without the mouse.
 public sealed partial class Uia
@@ -281,7 +286,7 @@ public sealed partial class Uia
     static UiNode Hosted(UiNode n, nint window, bool deep)
     {
         var host = WindowList.OwnerOf(window).Pid;
-        void Walk(UiNode x) { if (x.Pid != host && Helper(x.Pid)) x.Pid = host; if (deep) foreach (var c in x.Children) Walk(c); }
+        void Walk(UiNode x) { if (x.Pid != host && Helper(x.Pid)) (x.Pid, x.Page) = (host, true); if (deep) foreach (var c in x.Children) Walk(c); }
         if (host != 0) Walk(n);
         return n;
     }
@@ -296,7 +301,7 @@ public sealed partial class Uia
     {
         if (_walker.GetParentElementBuildCache(n.Com, _one, out var p) < 0 || p is null) return null;
         var o = One(p);
-        if (o.Pid != n.Pid && Helper(o.Pid)) o.Pid = n.Pid;
+        if (o.Pid != n.Pid && Helper(o.Pid)) (o.Pid, o.Page) = (n.Pid, true);
         return o;
     }
 
@@ -378,6 +383,34 @@ public sealed partial class Uia
     }
 
     public static bool Focus(UiNode n) => n.Com.SetFocus() >= 0;
+    // Chromium pages have a small helper window for screen readers. Giving the cursor to a field goes through it, and it
+    // passes the keyboard on to the page. Now and then it keeps it: then the field says that it has the cursor, Windows says
+    // so too, and what is typed goes nowhere.
+    const string Helping = "Chrome_RenderWidgetHostHWND";
+    static nint KeysGoTo()
+    {
+        var g = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
+        return Win32.GetGUIThreadInfo(0, ref g) ? g.hwndFocus : 0;
+    }
+
+    /// Whether the keys really go into the page that this field is part of. Null: it is in no page, or nobody can tell.
+    public static bool? KeysReach(UiNode field)
+    {
+        if (KeysGoTo() is not (not 0 and var at)) return null;
+        var c = Win32.ClassName(at);
+        return c == Helping ? false : IsPage(c) ? true : field.Page ? false : null;
+    }
+
+    /// Passes the keyboard on from the helper window to its page.
+    public static void PassKeysOn()
+    {
+        var at = KeysGoTo();
+        if (at == 0 || Win32.ClassName(at) != Helping || Win32.GetAncestor(at, 1) is var page && !IsPage(Win32.ClassName(page))) return;
+        uint me = Win32.GetCurrentThreadId(), its = Win32.GetWindowThreadProcessId(page, out _);
+        if (!Win32.AttachThreadInput(me, its, true)) return;
+        Win32.SetFocus(page);
+        Win32.AttachThreadInput(me, its, false);
+    }
     public static bool HasFocus(UiNode n) => n.Com.get_CurrentHasKeyboardFocus(out var f) >= 0 && f != 0;
     public static bool IsPassword(UiNode n) => n.Com.get_CurrentIsPassword(out var p) < 0 || p != 0;
 

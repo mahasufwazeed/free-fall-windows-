@@ -541,7 +541,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
             var says = Soon(() => Uia.HasFocus(field) ? field : null, 250) is not null;
             if (says && Host.Mac) return true;
             at = Soon(uia.Focused, 250) ?? at;
-            if (at is null ? says : Mark(at) == Mark(field) || says && TakesText(at)) return true;
+            if ((at is null ? says : Mark(at) == Mark(field) || says && TakesText(at)) && Uia.KeysReach(field) != false) return true;
         }
         return at is null ? null : false;
     }
@@ -553,11 +553,15 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         for (var i = 0; i < 3 && there != true; i++)
         {
             if (Soon(() => Uia.Focus(field) ? field : null, 600) is null) return i == 0 ? null : there;
-            Thread.Sleep(70);
-            there = CursorIn(field, 3, out _);
+            Thread.Sleep(50);
+            if (Uia.KeysReach(field) == false) { Soon(() => { Uia.PassKeysOn(); return field; }, 600); Thread.Sleep(30); }
+            there = CursorIn(field, 3, out var at);
+            // Everybody says it is there, only the way of the keys looks odd: no reason to refuse to type.
+            if (i == 2 && there == false && !Elsewhere(at, field)) return null;
         }
         return there;
     }
+    static bool Elsewhere(UiNode? at, UiNode field) => at is not null && Mark(at) != Mark(field);
 
     /// `before`: what had the keyboard before the click.
     JsonObject Aimed(JsonObject o, UiNode field, UiNode? before)
@@ -566,8 +570,8 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         var there = CursorIn(field, 6, out var at);
         // A search box that opens a bigger one: the click did give the cursor to a field, only to a new one. When the
         // cursor stayed in the field where it was before, the click did not work.
-        if (there == false && TakesText(at!) && Mark(at) != Mark(before)) (field, there) = (at!, true);
-        else if (there == false) there = Put(field) ?? there;
+        if (there == false && TakesText(at!) && Elsewhere(at, field) && Mark(at) != Mark(before)) (field, there) = (at!, true);
+        else if (there == false) there = Put(field);
         _aim = field.Password ? null : new(field, window, there == true, Environment.TickCount64);
         if (there != true) Log.Write($"cursor: {(there is null ? "nobody can tell whether it is" : "it is not")} in the field that was clicked");
         if (!field.Password) o["keys"] = there switch { true => $"{Say(field)} has the cursor now, ready to type", null => $"{Say(field)} was clicked", _ => $"{Say(field)} was clicked, but the cursor is not in it" };
@@ -586,9 +590,8 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
             // Typing opened something with a button in it: then Enter is for that.
             if (Enters(l) && TakesNoText.Contains(at!.Role)) { _aim = null; return; }
             // It was in the field, and the page moved it on to the next one, as with the digits of a code.
-            if (a.Was && TakesText(at!)) { _aim = at!.Password ? null : a with { Field = at }; return; }
-            if (Put(a.Field) is { } now) there = now;
-            else if (a.Was) { _aim = null; return; } // the field is gone: the page knows better
+            if (a.Was && TakesText(at!) && Elsewhere(at, a.Field)) { _aim = at!.Password ? null : a with { Field = at }; return; }
+            there = Put(a.Field); // null: the field is gone, or nobody can tell. Then the page knows better
         }
         if (there != false) { _aim = a with { Was = a.Was || there == true, At = Environment.TickCount64 }; return; }
         _aim = null;
@@ -606,7 +609,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
     {
         if (was is null || l.Verb != Verb.Type || _aim is not { } a) return;
         for (var i = 0; i < 6; i++) { if (!Untouched(was, Soon(() => Uia.ValueOf(a.Field)), l.Text)) return; Thread.Sleep(60); }
-        if (CursorIn(a.Field, 1, out var at) != false || TakesText(at!) || TakesNoText.Contains(at!.Role) || Put(a.Field) != true) return;
+        if (CursorIn(a.Field, 1, out var at) != false || Elsewhere(at, a.Field) && (TakesText(at!) || TakesNoText.Contains(at!.Role)) || Put(a.Field) != true) return;
         Log.Write("typing: the page had taken the cursor away, so the text went nowhere. It is typed again, into the field");
         again();
         _aim = a with { Was = true, At = Environment.TickCount64 };
