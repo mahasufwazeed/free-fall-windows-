@@ -37,7 +37,7 @@
     <Using Include="Avalonia.Layout" />
     <Using Include="Avalonia.Media" />
     <Using Include="Avalonia.Threading" />
-    <Compile Include="..\Raptra\UI\Marks.cs;..\Raptra\UI\Palette.cs;..\Raptra\UI\Wings.cs;..\Raptra\UI\Board.cs;..\Raptra\UI\Overlay.cs;..\Raptra\UI\HistoryWindow.cs;..\Raptra\UI\OnboardingWindow.cs;..\Raptra\UI\Settings*.cs;..\Raptra\UI\DeckBody.cs" LinkBase="UI" />
+    <Compile Include="..\Raptra\UI\Marks.cs;..\Raptra\UI\Palette.cs;..\Raptra\UI\Wings.cs;..\Raptra\UI\Board.cs;..\Raptra\UI\Overlay.cs;..\Raptra\UI\Numbers.cs;..\Raptra\UI\HistoryWindow.cs;..\Raptra\UI\OnboardingWindow.cs;..\Raptra\UI\Settings*.cs;..\Raptra\UI\DeckBody.cs" LinkBase="UI" />
     <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="Raptra.Mac.Tests" /></ItemGroup>

@@ -389,6 +389,7 @@ public sealed class Session : IDisposable
     }
     /// The names of what can be pressed in the window in front, for the recogniser.
     public Task<List<string>> Names() => Task.Run(_exec.Names);
+    public Task<List<Numbered.Tag>> Tags() => Task.Run(_exec.Tags);
     public nint Worked() => _exec.Worked();
     public bool Asleep => _exec.Asleep;
 

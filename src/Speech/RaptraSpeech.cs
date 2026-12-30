@@ -820,10 +820,13 @@ sealed class Ear : IDisposable
         if (_screen != null) { _e.UnloadGrammar(_screen); _screen = null; }
         if (names != null && names.Length > 0)
         {
+            // With a “#”: the numbers that Raptra shows on everything. They also count alone: "twelve".
+            string[] numbers = names.Where(n => n[0] == '#').Select(n => n.Substring(1)).ToArray(), named = names.Where(n => n[0] != '#').ToArray();
+            var ways = new List<GrammarBuilder>();
+            if (named.Length > 0) { var a = new GrammarBuilder { Culture = _c }; a.Append(new Choices("click", "click on", "press")); a.Append(new Choices(named)); Now(a); ways.Add(a); }
+            if (numbers.Length > 0) { var a = new GrammarBuilder { Culture = _c }; a.Append(new GrammarBuilder(new Choices("click", "press", "number", "click number", "right click", "double click")) { Culture = _c }, 0, 1); a.Append(new Choices(numbers)); ways.Add(a); }
             var g = Start();
-            g.Append(new Choices("click", "click on", "press"));
-            g.Append(new Choices(names));
-            Now(g);
+            g.Append(new Choices(ways.ToArray()));
             try { _e.LoadGrammar(_screen = new Grammar(g) { Name = OnScreen }); } catch (Exception e) { if (!(e is FormatException || e is InvalidOperationException || e is ArgumentException)) throw; _screen = null; }
         }
         _over.Reset();

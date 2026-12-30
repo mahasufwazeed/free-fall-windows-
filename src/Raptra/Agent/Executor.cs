@@ -267,7 +267,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
     string? Directly(Quick q)
     {
         // The line as the model would write it, so that a question about it reads the same.
-        JsonObject Do1(Line l) => Act(new("direct", l.Verb switch { Verb.Press => $"press {string.Join('+', l.Keys)}", Verb.Type => $"type {JsonValue.Create(l.Text)?.ToJsonString()}", Verb.Scroll => $"scroll {l.X} {l.Y} 0 {l.Y2}", _ => $"click {l.X} {l.Y}" }, Here, null, null, null, false, false, null), l);
+        JsonObject Do1(Line l) => Act(new("direct", l.Verb switch { Verb.Press => $"press {string.Join('+', l.Keys)}", Verb.Type => $"type {JsonValue.Create(l.Text)?.ToJsonString()}", Verb.Scroll => $"scroll {l.X} {l.Y} 0 {l.Y2}", Verb.Double => $"double {l.X} {l.Y}", _ => $"click {l.X} {l.Y}{(l.Button == MouseButton.Right ? " right" : "")}" }, Here, null, null, null, false, false, null), l);
         // The talk keys may still be on their way up.
         for (var i = 0; i < 75 && Keys.ModifierVks.Any(v => Win32.GetAsyncKeyState(v) < 0); i++) Thread.Sleep(20);
         switch (q.What)
@@ -297,6 +297,15 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
                 var map = Whole();
                 Do1(new(Verb.Click) { X = (long)(n.Rect.X + n.Rect.W / 2 - map.Region.X), Y = (long)(n.Rect.Y + n.Rect.H / 2 - map.Region.Y) });
                 return $"Clicked “{n.Name}”";
+            }
+            case Do.Number:
+            {
+                if (_tagged.FirstOrDefault(t => t.Tag.N == q.N) is not { Tag: { } tag } it) throw new LineException($"open_failed: there is no number {q.N} on the screen now");
+                double x = it.Node.Rect.X + it.Node.Rect.W / 2, y = it.Node.Rect.Y + it.Node.Rect.H / 2;
+                if (!StillThere(it.Node, x, y)) throw new LineException("open_failed: the screen has moved on since. The numbers are new now, look again");
+                var map = Whole();
+                Do1(new(q.Text == "double" ? Verb.Double : Verb.Click) { X = (long)(x - map.Region.X), Y = (long)(y - map.Region.Y), Count = q.Text == "double" ? 2 : 1, Button = q.Text == "right" ? MouseButton.Right : MouseButton.Left });
+                return it.Node is { Password: false, Name: { Length: > 0 and < 60 } name } ? $"Clicked “{name}”" : $"Clicked number {q.N}";
             }
         }
         throw new LineException(Bad + "not a direct command");
@@ -360,6 +369,48 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         if (controls.Count > 0) best = controls;
         return best.Count == 1 || best.Skip(1).All(n => n.Rect.Intersect(best[0].Rect) is not null) ? best[0] : null;
     }
+    // Numbers on everything
+
+    volatile List<(Numbered.Tag Tag, UiNode Node)> _tagged = [];
+    /// Everything that can be pressed or written into, named or not, in the window in front and what lies on top of it.
+    List<UiNode> Pressables()
+    {
+        var o = new List<UiNode>();
+        if (Within() is not { } from) return o;
+        foreach (var (w, _) in from)
+            if (uia.Window(w.OwnerHwnd) is { } root) Walk(root, w.Hwnd, false);
+        return o;
+        void Walk(UiNode n, nint window, bool row)
+        {
+            if (o.Count > 1200) return;
+            // A page is a "document" as well, a sheet of paper to write on is one without anything in it.
+            var takes = n.Password || n.Role is "field" or "combobox" || (n.Role == "document" && n.Children.Count == 0);
+            var presses = n.Role is "button" or "link" or "tab" or "menuitem" or "row" or "checkbox" or "radio" or "slider" || (n.Role == "cell" && !row) || (n.Role is "image" or "text" or "group" && (n.Can & (Can.Invoke | Can.Toggle)) != 0);
+            if ((takes || presses) && n.Enabled && !n.Offscreen && n.Rect is { W: > 5, H: > 5 } && Lands(window, n.Rect.X + n.Rect.W / 2, n.Rect.Y + n.Rect.H / 2)) o.Add(n);
+            if (!n.Password) foreach (var c in n.Children) Walk(c, window, row || n.Role == "row");
+        }
+    }
+    public List<Numbered.Tag> Tags()
+    {
+        try
+        {
+            if (Asleep) Awake(_ => false);
+            var all = Pressables();
+            var tags = Numbered.Of([.. all.Select(n => (n.Rect, n.Password ? Uia.SecureRole : n.Role, n.Password ? "" : n.Name))]).Select(t => (t.Tag, all[t.I])).ToList();
+            _tagged = tags;
+            return [.. tags.Select(t => t.Tag)];
+        }
+        catch (Exception e) when (e is UiaException or global::System.Runtime.InteropServices.COMException or InvalidCastException) { return []; }
+    }
+    /// The number was read a moment ago. What is at that place now?
+    bool StillThere(UiNode was, double x, double y)
+    {
+        bool It(UiNode n) => n.Role == was.Role && n.Password == was.Password && (n.Password || n.Name == was.Name) && Math.Abs(n.Rect.X - was.Rect.X) < 4 && Math.Abs(n.Rect.Y - was.Rect.Y) < 4;
+        var at = uia.At(x, y);
+        for (var up = 0; at is not null && up < 6; up++, at = uia.Parent(at)) if (It(at)) return true;
+        return Pressables().Exists(It);
+    }
+
     /// The names a voice command could mean right now.
     public List<string> Names()
     {

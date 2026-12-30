@@ -20,6 +20,11 @@ sealed class ModelServer : IDisposable
     public readonly List<string> Translating = [];
     public Func<string, string>? Translates;
 
+    /// The helpers of a pack ask many times at once: what they are told, and how many were there together.
+    public Func<string, string, string>? Pack;
+    public int PackMost, PackAsked, PackWait = 250;
+    int _packNow;
+
     public ModelServer()
     {
         _http.Prefixes.Add($"http://localhost:{Port}/");
@@ -38,12 +43,29 @@ sealed class ModelServer : IDisposable
             foreach (var p in plans) _plans.Enqueue(p);
         }
     }
+    static void Write(System.Net.HttpListenerContext c, string text)
+    {
+        c.Response.ContentType = "text/event-stream";
+        using var w = new StreamWriter(c.Response.OutputStream) { AutoFlush = true };
+        foreach (var part in text.Chunk(9)) w.Write($"data: {JsonSerializer.Serialize(new { choices = new[] { new { index = 0, delta = new { content = new string(part) } } } })}\n\n");
+        w.Write("data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+    }
     void Answer(System.Net.HttpListenerContext c)
     {
         try
         {
             var body = new StreamReader(c.Request.InputStream).ReadToEnd();
             if (!c.Request.Url!.AbsolutePath.EndsWith("/chat/completions")) { c.Response.StatusCode = 404; c.Response.Close(); return; }
+            if (Pack is { } helper && (body.Contains("You plan the work of a pack") ? "plan" : body.Contains("You are one helper of a pack") ? "read" : body.Contains("A pack of helpers has read") ? "sum" : null) is { } job)
+            {
+                lock (_gate) { PackAsked++; if (job == "read") PackMost = Math.Max(PackMost, ++_packNow); }
+                Thread.Sleep(PackWait);
+                var said = helper(job, body);
+                lock (_gate) if (job == "read") _packNow--;
+                if (said.StartsWith("HTTP ")) { c.Response.StatusCode = int.Parse(said[5..8]); c.Response.Close(); return; }
+                Write(c, said);
+                return;
+            }
             string text;
             var turn = 0;
             lock (_gate)
@@ -70,10 +92,7 @@ sealed class ModelServer : IDisposable
                 Notes.Add($"{DateTime.Now:HH:mm:ss.fff} part {turn + 1}{(again ? $" again: {(body.Contains("failed: stale_target") ? "stale_target" : "the screen changed")}" : "")}");
             }
             if (turn > 0) Thread.Sleep(2000); // a model needs time to think about what the last step changed
-            c.Response.ContentType = "text/event-stream";
-            using var w = new StreamWriter(c.Response.OutputStream) { AutoFlush = true };
-            foreach (var part in text.Chunk(9)) w.Write($"data: {JsonSerializer.Serialize(new { choices = new[] { new { index = 0, delta = new { content = new string(part) } } } })}\n\n");
-            w.Write("data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+            Write(c, text);
         }
         catch (Exception e) when (e is IOException or System.Net.HttpListenerException) { }
     }

@@ -825,6 +825,7 @@ public sealed partial class AppState : Observable, ISessionHost
         LookAtClock();
         LookAtWatch();
         LookAtPack();
+        LookAtNumbers();
         LookAfterTalk();
         LookAfterCall();
         LookAfterLiveAnswer();

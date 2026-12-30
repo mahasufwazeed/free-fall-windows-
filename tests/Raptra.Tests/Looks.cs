@@ -79,6 +79,25 @@ static class Looks
                 using var f = File.Create(Path.Combine(folder, $"{name}-{look}.png"));
                 e.Save(f);
             }
+            // The numbers lie over what other programs show, so there is something to lie on.
+            {
+                var on = Core.Numbered.Of([.. Enumerable.Range(0, 14).Select(i => (new Core.RectD(20 + i * 34, 16, 28, 28), "button", "")), (new(20, 60, 300, 34), "field", "To"), (new(20, 104, 460, 150), "document", ""), (new(20, 268, 96, 34), "button", "Send"), (new(124, 268, 96, 34), "button", "Attach"), .. Enumerable.Range(0, 6).Select(i => (new Core.RectD(340, 60 + i * 7.5, 140, 7), "row", $"{i}"))]);
+                var sheet = new NumberSheet(new Native.DisplayInfo(1, 0, new(0, 0, 640, 400), new(0, 0, 640, 400), 1.25, "", true));
+                typeof(NumberSheet).GetField("_tags", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(sheet, on.Select(t => t.Tag).ToList());
+                var top = (FrameworkElement)sheet.Content;
+                top.Measure(new(512, 320)); top.Arrange(new(0, 0, 512, 320));
+                var under = new DrawingVisual();
+                using (var d = under.RenderOpen())
+                {
+                    d.DrawRectangle(look == "Dark" ? Brushes.Black : Brushes.White, null, new(0, 0, 512, 320));
+                    foreach (var (_, t) in on) d.DrawRectangle(look == "Dark" ? Brushes.DimGray : Brushes.Gainsboro, null, new(t.Rect.X, t.Rect.Y, t.Rect.W, t.Rect.H));
+                }
+                var b = new RenderTargetBitmap(1024, 640, 192, 192, PixelFormats.Pbgra32);
+                b.Render(under); b.Render(top);
+                var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(b));
+                using var f = File.Create(Path.Combine(folder, $"numbers-{look}.png")); e.Save(f);
+                sheet.Close();
+            }
             var fly = new Deck(app);
             Shoot(fly, "panel");
             app.Vigils.All.AddRange([new() { What = "the download is finished", Kind = "download", Seen = "43 percent" }, new() { What = "the export is done", Then = "click save" }]);
@@ -86,6 +105,24 @@ static class Looks
             fly = new Deck(app);
             Shoot(fly, "panel-watch");
             app.Vigils.All.Clear();
+            foreach (var (name, at) in new[] { ("panel-pack", 31), ("panel-pack-back", 47) })
+            {
+                var pack = new Core.Pack(new("Downloads", "invoices", "Go through all invoices in Downloads and make a table with company, date and total"), folder, [.. Enumerable.Range(1, 47).Select(i => $"bill {i}.pdf")], 8);
+                for (var i = 0; i < 47; i++) pack.Rows[i].State = i < at ? i % 17 == 9 ? "other" : i == 22 ? "failed" : "done" : i < at + 8 ? "out" : "wait";
+                var done = at == 47;
+                typeof(Core.Pack).GetProperty(nameof(Core.Pack.Stage))!.SetValue(pack, done ? "done" : "read");
+                if (done) { typeof(Core.Pack).GetProperty(nameof(Core.Pack.Answer))!.SetValue(pack, "All invoices together come to 7,260.40 euros. The largest is from Harbour Ltd with 1,912 euros."); typeof(Core.Pack).GetProperty(nameof(Core.Pack.Table))!.SetValue(pack, Path.Combine(folder, "none.xlsx")); }
+                typeof(Core.Pack).GetProperty(nameof(Core.Pack.Title))!.SetValue(pack, "Invoices");
+                var packStop = typeof(AppState).GetField("_packStop", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+                packStop.SetValue(app, done ? null : new CancellationTokenSource());
+                typeof(AppState).GetProperty(nameof(AppState.Pack))!.SetValue(app, pack);
+                fly.Close();
+                fly = new Deck(app);
+                Shoot(fly, name);
+            }
+            typeof(AppState).GetProperty(nameof(AppState.Pack))!.SetValue(app, null);
+            fly.Close();
+            fly = new Deck(app);
             typeof(AppState).GetProperty(nameof(AppState.Task))!.SetValue(app, new TaskRecord { Id = "9", Title = "Find the price of the lamp, write it into the note and save it" });
             typeof(AppState).GetMethod("ShowPlan", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(app, [new List<(string, string)> { ("Open the shop and find the lamp", "done"), ("Write the price into the note", "active"), ("Save the note", "waiting") }]);
             app.Steps.Add(new() { Text = "Click", State = "done", Time = "0.2 s" });

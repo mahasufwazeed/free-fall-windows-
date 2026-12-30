@@ -21,7 +21,7 @@ public sealed partial class AppState
     {
         var h = _session?.Worked() ?? WindowList.Front()?.Hwnd ?? 0;
         var exe = h == 0 ? "" : Processes.Exe(WindowList.OwnerOf(h).Pid);
-        return new(Quick.HasTabs(exe), Quick.IsBrowser(exe), Confirming is not null, Opener.Known, SystemControl.RunningApp) { Phone = _viaPhone };
+        return new(Quick.HasTabs(exe), Quick.IsBrowser(exe), Confirming is not null, Opener.Known, SystemControl.RunningApp) { Phone = _viaPhone, Numbers = NumbersOn };
     }
 
     /// True when it was a command: it is being done, or was answered.
@@ -140,7 +140,7 @@ public sealed partial class AppState
                 if (q.Asks && !q.Now && !await AskDirect(q, step)) throw new LineException("bad_command: " + Executor.NotAllowed);
                 if (!beside && (!ReferenceEquals(Task, t) || t.Ended is not null)) return (Went.Gone, "");
                 var h = _session?.Worked() ?? WindowList.Front()?.Hwnd ?? 0;
-                var done = q.What == Do.Guard ? Guarded(q, phone) : q.What == Do.ToPhone ? await CarryOut(q.Text, h, phone) : q.What == Do.Pack ? await SendPack(q, step, h, phone) : q.Clocked ? Clocked(q) : q.System ? await System.Threading.Tasks.Task.Run(() => SystemControl.Run(q, h)) : q.What == Do.CloseApp ? await System.Threading.Tasks.Task.Run(() => SystemControl.CloseApp(q.Text))
+                var done = q.What is Do.Numbers or Do.NoNumbers ? await Numbering(q.What == Do.Numbers) : q.What == Do.Guard ? Guarded(q, phone) : q.What == Do.ToPhone ? await CarryOut(q.Text, h, phone) : q.What == Do.Pack ? await SendPack(q, step, h, phone) : q.Clocked ? Clocked(q) : q.System ? await System.Threading.Tasks.Task.Run(() => SystemControl.Run(q, h)) : q.What == Do.CloseApp ? await System.Threading.Tasks.Task.Run(() => SystemControl.CloseApp(q.Text))
                     : _session is { Open: true } s ? await s.Direct(q, first) : throw new LineException("no_target_app");
                 if (done is null) return (Went.Model, "");
                 said = done;
@@ -196,7 +196,7 @@ public sealed partial class AppState
         List<string> names = [];
         try { if (_session is { Open: true } s && !S.PrivateMode && Mode is Mode.Background or Mode.Drive) names = await s.Names().WaitAsync(TimeSpan.FromMilliseconds(1700)); }
         catch (TimeoutException) { }
-        if (mine == _talkNumber) Speech.OnScreen(names);
+        if (mine == _talkNumber) Speech.OnScreen(NumbersOn ? names.Concat(Numbers.Select(t => "#" + Numbered.Words(t.N))) : names);
     }
 
     /// The microphone is open and waits for "Hey Raptra".
