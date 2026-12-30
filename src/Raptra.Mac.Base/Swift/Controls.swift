@@ -45,15 +45,20 @@ let asked = [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescri
 /// One element, with the elements in it.
 final class Leaf {
     var o: [String: Any], kids: [Leaf] = []
-    init(_ o: [String: Any]) { self.o = o }
-    var made: [String: Any] { var m = o; if !kids.isEmpty { m["c"] = kids.map { $0.made } }; return m }
+    /// Where it is on the screen, and which one of its siblings it is: they are not always read in their order.
+    let at: CGRect
+    var n = 0
+    init(_ o: [String: Any], _ at: CGRect) { self.o = o; self.at = at }
+    var made: [String: Any] { var m = o; if !kids.isEmpty { m["c"] = kids.sorted { $0.n < $1.n }.map { $0.made } }; return m }
 }
 
 final class Reader {
     var all: [AXUIElement] = []
     /// What lies outside the window, further down in a long list. It is read last: a list of a thousand chats must not use
     /// up the time before the field for the message is reached.
-    var later: [(Leaf, [AXUIElement], Int)] = [], shown = CGRect.null
+    var later: [(Leaf, ArraySlice<AXUIElement>, Int)] = [], shown = CGRect.null
+    /// From so many on it is a long list, and after so many in a row that cannot be seen the rest cannot be seen either.
+    let long = 60, unseen = 12
     let end: Date, whole: Bool, most = 3000
     let batch: Int64
     let pid: Int32
@@ -63,15 +68,42 @@ final class Reader {
     func read(_ e: AXUIElement) -> [String: Any]? {
         guard let top = leaf(e, 0) else { return nil }
         var i = 0
-        while i < later.count, all.count < most, Date() < end { let (l, kids, depth) = later[i]; fill(l, kids, depth); i += 1 }
+        while i < later.count, all.count < most, Date() < end { let (l, kids, depth) = later[i]; fill(l, kids, depth, all: true); i += 1 }
         return top.made
     }
 
-    func fill(_ into: Leaf, _ kids: [AXUIElement], _ depth: Int) {
-        for c in kids {
-            if all.count >= most || Date() > end { break }
-            if let k = leaf(c, depth + 1), k.o["r"] as? String != "AXColumn", k.o["r"] as? String != "AXScrollBar" { into.kids.append(k) }
+    func fill(_ into: Leaf, _ kids: ArraySlice<AXUIElement>, _ depth: Int, all every: Bool = false) {
+        // Asking each of a thousand chats where it is takes seconds on an older Mac. So: straight to the ones that can be seen.
+        let parted = !every && kids.count > long && !shown.isEmpty, from = parted ? start(kids) : kids.startIndex
+        var i = from, out = 0
+        while i < kids.endIndex, all.count < most, Date() < end, !parted || out < unseen {
+            if let k = leaf(kids[i], depth + 1), k.o["r"] as? String != "AXColumn", k.o["r"] as? String != "AXScrollBar" {
+                k.n = i
+                into.kids.append(k)
+                out = k.at.isEmpty || k.at.intersects(shown) ? 0 : out + 1
+            }
+            i += 1
         }
+        if parted { later.append((into, kids[i...], depth)); later.append((into, kids[..<from], depth)) }
+    }
+
+    /// The first one of a list that can be seen. They lie one after the other, down or up, so halving finds it.
+    func start(_ kids: ArraySlice<AXUIElement>) -> Int {
+        func place(_ i: Int) -> CGRect {
+            var at = CGPoint.zero, size = CGSize.zero
+            if let p = value(kids[i], kAXPositionAttribute), CFGetTypeID(p) == AXValueGetTypeID() { AXValueGetValue(p as! AXValue, .cgPoint, &at) }
+            if let s = value(kids[i], kAXSizeAttribute), CFGetTypeID(s) == AXValueGetTypeID() { AXValueGetValue(s as! AXValue, .cgSize, &size) }
+            return CGRect(origin: at, size: size)
+        }
+        var low = kids.startIndex, high = kids.endIndex
+        let first = place(low), last = place(high - 1), up = first.minY > last.minY
+        while low < high {
+            let mid = low + (high - low) / 2, p = place(mid)
+            // Not there yet: above the window, or below it when the list runs upwards.
+            if !p.isEmpty, up ? p.minY >= shown.maxY : p.maxY <= shown.minY || p.maxX <= shown.minX { low = mid + 1 } else { high = mid }
+        }
+        // Nothing in sight: a list that is sorted in another way. Then from its beginning.
+        return low == kids.endIndex ? kids.startIndex : low
     }
 
     func leaf(_ e: AXUIElement, _ depth: Int) -> Leaf? {
@@ -93,7 +125,7 @@ final class Reader {
         if let on = v[7] as? Bool, !on { o["e"] = false }
         if let on = v[8] as? Bool, on { o["f"] = true }
         // Of a password field nothing goes over but its place.
-        if sub == "AXSecureTextField" { return Leaf(o) }
+        if sub == "AXSecureTextField" { return Leaf(o, place) }
         if let s = str(2) { o["t"] = s } else if let label = element(v[16]), let s = (value(label, kAXValueAttribute) as? String) ?? (value(label, kAXTitleAttribute) as? String), !s.isEmpty { o["t"] = String(s.prefix(200)) }
         if let s = str(3) { o["d"] = s }
         if let s = str(4) { o["h"] = s }
@@ -110,11 +142,11 @@ final class Reader {
             // An app whose elements cannot say it. A button is there to be pressed, and the press itself tells when it is not.
             else if ["AXButton", "AXMenuButton", "AXPopUpButton", "AXLink", "AXMenuItem", "AXCheckBox", "AXRadioButton"].contains(role) { o["a"] = ["AXPress"] }
         }
-        let l = Leaf(o)
+        let l = Leaf(o, place)
         if whole, depth < 60 {
             let kids = elements(v[17])
             // Without a size it says nothing about where it is: then it is read at once.
-            if !kids.isEmpty, size.width > 0, size.height > 0, shown.width > 0, shown.height > 0, !place.intersects(shown) { later.append((l, kids, depth)) } else { fill(l, kids, depth) }
+            if !kids.isEmpty, size.width > 0, size.height > 0, shown.width > 0, shown.height > 0, !place.intersects(shown) { later.append((l, kids[...], depth)) } else { fill(l, kids[...], depth) }
         }
         return l
     }
