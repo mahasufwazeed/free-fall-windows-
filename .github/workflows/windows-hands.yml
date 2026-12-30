@@ -65,7 +65,7 @@ jobs:
   ears: # for this run only
     strategy:
       matrix:
-        how: ['as it is', 'off before', 'steadied']
+        how: ['with a room', 'clear phrases only', 'learning on', 'forgotten']
     runs-on: windows-2025
     timeout-minutes: 15
     defaults:
@@ -78,7 +78,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python .github/closer.py
-          [ "${{ matrix.how }}" != steadied ] || python .github/steady.py
+          [ "${{ matrix.how }}" != "learning on" ] || sed -i '/foreach (var learns in new/d' src/Speech/RaptraSpeech.cs; grep -c AdaptationOn src/Speech/RaptraSpeech.cs || true
           gh release download -R ${{ github.repository }} -p RaptraSetup.exe -D out/setup
           MSYS_NO_PATHCONV=1 out/setup/RaptraSetup.exe /S /FILESONLY "/D=$(cygpath -w "$PWD/out/last")"
           for n in $(seq 1 60); do [ -f out/last/Uninstall.exe ] && break; sleep 2; done; sleep 5
