@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: # for now: is the voice group different from the published version?
-        include: [{suites: background}, {suites: phone}, {suites: direct}, {suites: direct, n: 2}, {suites: direct, n: 3}, {suites: direct, ref: main}, {suites: direct, ref: main, n: 2}, {suites: direct, ref: main, n: 3}]
+        include: [{suites: direct}]
     runs-on: windows-2025
     timeout-minutes: 30
     defaults:
@@ -28,6 +28,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 11.0.x
+      - name: A closer look, for this run only
+        run: python .github/closer.py
       - name: The app and its tests
         run: dotnet build tests/Raptra.Tests/Raptra.Tests.csproj --artifacts-path out --nologo -v q
       - name: The brain, from the published setup
@@ -44,6 +46,7 @@ jobs:
       - name: Mouse and keyboard
         run: |
           only="${{ inputs.suites }}"; mkdir -p out/seen out/work; bad=0
+          ( while sleep 1; do f=out/work/e2e-data/raptra.log; [ -f $f ] && cp $f out/seen/log-$(head -n 1 $f | tr -dc 0-9 | cut -c1-17).log; done ) 2>/dev/null &
           for s in ${{ matrix.suites }}; do
             [ -z "$only" ] || case " $only " in *" $s "*) ;; *) continue;; esac
             E2E_IDLE=3 E2E_QUIET=0 E2E_WAIT=60 timeout 900 out/bin/Raptra.Tests/debug/Raptra.Tests.exe e2e "$(cygpath -w $PWD/out/bin/Raptra/debug/Raptra.exe)" "$(cygpath -w $PWD/out/work)" $s > out/seen/$s.txt 2>&1 || true
