@@ -22,6 +22,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Speech.AudioFormat;
 using System.Speech.Recognition;
 using System.Speech.Synthesis;
@@ -51,6 +52,7 @@ static class RaptraSpeech
             else b.Append(c);
         return b.Append('"').ToString();
     }
+    internal static void Note(string what) { Say("{\"kind\":\"note\",\"error\":" + Q(what) + "}"); }
     static void Say(string json) { lock (Out) { Console.Out.WriteLine(json); Console.Out.Flush(); } }
     static string Text(string b64) { return Encoding.UTF8.GetString(Convert.FromBase64String(b64)); }
 
@@ -598,6 +600,62 @@ static class RaptraSpeech
     }
 }
 
+/// Windows keeps a voice profile for its user. From the first things it hears it decides once whether that is the voice of a man
+/// or of a woman, and holds on to it for good. After a sentence that is no command it was often wrong: "click save" went from
+/// 99% to 77%, "do it now" from 96% to 56%. So the ears for commands get a profile of their own, called Raptra, in which
+/// nothing is decided. The one of Windows stays as it is.
+static class OwnProfile
+{
+    const string Id = @"HKEY_CURRENT_USER\Software\Microsoft\Speech\RecoProfiles\Tokens\{6B1D3C52-7E0A-4F6E-9B57-524150545241}", Recogniser = "{DAC9F469-0C67-4643-9258-87EC128C5941}";
+
+    // Windows' own speech interface (sapi.h). Only what is used here has a name.
+    [ComImport, Guid("C2B5F241-DAA0-4507-9E16-5A1EAA2B7A5C"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISpRecognizer
+    {
+        void _1(); void _2(); void _3(); void _4(); void _5(); void _6(); void _7(); void _8(); void _9(); void _10(); void _11();
+        void SetRecoProfile(ISpObjectToken token);
+    }
+    [ComImport, Guid("14056581-E16C-11D2-BB90-00C04F8EE6C0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISpDataKey
+    {
+        void _1(); void _2(); void _3(); void _4();
+        void SetDWORD([MarshalAs(UnmanagedType.LPWStr)] string name, int value);
+        void _6(); void _7(); void _8(); void _9();
+        [PreserveSig] int DeleteValue([MarshalAs(UnmanagedType.LPWStr)] string name);
+    }
+    [ComImport, Guid("14056589-E16C-11D2-BB90-00C04F8EE6C0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISpObjectToken
+    {
+        void _1(); void _2();
+        void SetStringValue([MarshalAs(UnmanagedType.LPWStr)] string name, [MarshalAs(UnmanagedType.LPWStr)] string value);
+        void _4(); void _5(); void _6(); void _7();
+        void CreateKey([MarshalAs(UnmanagedType.LPWStr)] string name, out ISpDataKey key);
+        void _9(); void _10(); void _11(); void _12();
+        void SetId([MarshalAs(UnmanagedType.LPWStr)] string category, [MarshalAs(UnmanagedType.LPWStr)] string id, [MarshalAs(UnmanagedType.Bool)] bool create);
+    }
+
+    /// Before anything else is asked of it. When it does not work, the profile of Windows is used, as in every other program.
+    public static void Give(SpeechRecognitionEngine e)
+    {
+        try
+        {
+            var mine = (ISpObjectToken)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("EF411752-3736-4CB4-9C8C-8EF4CCB58EFE")));
+            mine.SetId(null, Id, true);
+            mine.SetStringValue(null, "Raptra");
+            ISpDataKey about;
+            mine.CreateKey(Recogniser, out about);
+            about.SetDWORD("Autodetection", 0);
+            foreach (var decided in new[] { "Model Characteristic 1", "Model Characteristic 2" }) about.DeleteValue(decided);
+            // .NET does not offer the profile, so it is given to what lies underneath.
+            const BindingFlags F = BindingFlags.NonPublic | BindingFlags.Instance;
+            var sapi = typeof(SpeechRecognitionEngine).GetField("_sapiRecognizer", F).GetValue(e);
+            var proxy = sapi.GetType().GetField("_proxy", F).GetValue(sapi);
+            ((ISpRecognizer)proxy.GetType().BaseType.GetField("_recognizer", F).GetValue(proxy)).SetRecoProfile(mine);
+        }
+        catch (Exception x) { RaptraSpeech.Note("own voice profile: " + x.GetType().Name + ": " + x.Message); }
+    }
+}
+
 /// The voices of Windows itself (Settings > Time & language > Speech). They are only reached through Windows' newer
 /// interface, by name: so nothing extra has to be installed or linked, and where it is missing there simply is no voice.
 static class Modern
@@ -724,8 +782,9 @@ sealed class Ear : IDisposable
         _c = info.Culture;
         _for = what;
         _e = new SpeechRecognitionEngine(info);
+        OwnProfile.Give(_e);
         _e.UpdateRecognizerSetting("CFGConfidenceRejectionThreshold", 0); // every guess comes with how sure it is
-        // It must hear tomorrow what it hears today, and leave the user's own Windows speech profile as it is.
+        // It must hear tomorrow what it hears today.
         foreach (var learns in new[] { "AdaptationOn", "PersistedBackgroundAdaptation" }) try { _e.UpdateRecognizerSetting(learns, 0); } catch (Exception x) { if (!(x is KeyNotFoundException || x is ArgumentException || x is InvalidOperationException)) throw; }
         var open = what == Hear.Name || what == Hear.Answers;
         _e.EndSilenceTimeout = TimeSpan.FromMilliseconds(open ? 250 : 450);

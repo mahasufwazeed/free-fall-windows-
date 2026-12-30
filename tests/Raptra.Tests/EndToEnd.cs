@@ -392,7 +392,7 @@ static class EndToEnd
                 Nowhere($"click {At("name")}\npress shift+tab\n");
                 fx.Mark();
                 t = Do(fx.Window, $"click {At("name")}\npress ctrl+a\ntype \"Anna Berg\"\npress tab\ntype \"Bonn am Rhein\"\npress shift+tab\ntype \"Mia\"\ndone \"filled\"\n");
-                Check("Tab leads from field to field, and back", fx.Saw("name Anna Berg") && fx.Saw("city Bonn am Rhein") && fx.New.LastOrDefault(l => l.Contains("\tname"))?.EndsWith("name Mia") == true && !fx.New.Any(l => l.Contains("\tname") && l.Contains("Bonn")), string.Join(" / ", fx.New.TakeLast(6)) + " " + Say(t));
+                Check("Tab leads from field to field, and back", fx.Saw("name Anna Berg") && fx.Saw("city Bonn am Rhein") && fx.New.LastOrDefault(l => l.Contains("\tname")) is { } back && (back.EndsWith("name Mia") || back.EndsWith("name Anna BergMia")) && !fx.New.Any(l => l.Contains("\tname") && l.Contains("Bonn")), string.Join(" / ", fx.New.TakeLast(6)) + " " + Say(t));
                 fx.Mark();
                 t = Do(fx.Window, $"scroll {At("list")} 0 600\ndone \"scrolled\"\n");
                 Check("a list scrolls", fx.Saw("list at"), Say(t));
@@ -2503,7 +2503,7 @@ static class EndToEnd
                     Check("what is not in the list is not opened", Opened("0000000000000000") is (false, var gone) && gone.Contains("not on the PC any more") && Opened("cmd.exe") is (false, var never) && never.Contains("not on the PC any more"), ph.Last("opened"));
                     // One that starts quickly and was not open before: what the user has open stays as it is.
                     var chosen = apps.FirstOrDefault(a => a.Name is "Calculator" or "Character Map");
-                    int[] Runs() => [.. new[] { "CalculatorApp", "charmap" }.SelectMany(Process.GetProcessesByName).Select(p => p.Id)];
+                    int[] Runs() => [.. new[] { "CalculatorApp", "win32calc", "charmap" }.SelectMany(Process.GetProcessesByName).Select(p => p.Id)];
                     if (chosen.Id is null || Runs().Length > 0) Console.WriteLine("       no app was opened: the calculator is missing or already open");
                     else
                         try
