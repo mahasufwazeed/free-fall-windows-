@@ -243,16 +243,19 @@ public sealed partial class Uia
         return Hosted(root, hwnd, pages.Count > 0);
     }
 
-    void Levels(UiNode top, ref int count, ref int values, bool skipPages)
+    /// Whether all of it was read.
+    bool Levels(UiNode top, ref int count, ref int values, bool skipPages)
     {
+        var whole = true;
         var end = Environment.TickCount64 + (skipPages ? StepTime : 2 * StepTime);
         var next = new Queue<(UiNode Node, int Depth)>([(top, 0)]);
         while (next.TryDequeue(out var at) && count < MaxNodes && Environment.TickCount64 < end)
         {
-            if (at.Node.Com.BuildUpdatedCache(_kids, out var e) < 0 || e is null || e.GetCachedChildren(out var kids) < 0 || kids is null || kids.get_Length(out var len) < 0) continue;
+            if (at.Node.Com.BuildUpdatedCache(_kids, out var e) < 0 || e is null || e.GetCachedChildren(out var kids) < 0) { whole = false; continue; }
+            if (kids is null || kids.get_Length(out var len) < 0) continue; // nothing in it
             for (var i = 0; i < len && count < MaxNodes; i++)
             {
-                if (kids.GetElement(i, out var c) < 0 || c is null) continue;
+                if (kids.GetElement(i, out var c) < 0 || c is null) { whole = false; continue; }
                 var n = One(c);
                 if (skipPages && (IsPage(n.Class) || n.Class.EndsWith("WebView2", StringComparison.Ordinal))) continue; // read already
                 count++;
@@ -261,6 +264,7 @@ public sealed partial class Uia
                 if (!n.Password && at.Depth < MaxDepth) next.Enqueue((n, at.Depth + 1));
             }
         }
+        return whole && next.Count == 0 && count < MaxNodes;
     }
 
     // A page inside an app runs in a helper process. To everybody it is the app: what has the keyboard there is a field of WhatsApp.
@@ -316,7 +320,7 @@ public sealed partial class Uia
         if (_uia.ElementFromHandleBuildCache(hwnd, _one, out var top) < 0 || top is null) return null;
         int count = 0, values = MaxValueReads;
         var frame = new UiNode { Com = top };
-        Levels(frame, ref count, ref values, true);
+        if (!Levels(frame, ref count, ref values, true)) return null; // not sure is not the same as none
         void Walk(UiNode n) { if (n.Password && n.Rect is { W: > 0, H: > 0 }) all.Add(n.Rect); foreach (var c in n.Children) Walk(c); }
         Walk(frame);
         return all;

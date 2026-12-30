@@ -1294,7 +1294,7 @@ static class EndToEnd
                             (JsonElement R, string Text, string Asked) Lines(bool yes, params string[] lines) { var t = Tool(gemini, on, "act", new { lines }, yes: yes); return (t.R, t.Text, t.Asked); }
                             string Log() => string.Join(" / ", on.New);
                             var t = Lines(false, "click @\"Nila7B\"");
-                            Check($"{at}: the person, with another space in the name", Good(t.R) && Until(() => on.Saw("chat Nila 7B"), 2), Log() + t.Text);
+                            Check($"{at}: the person, with another space in the name", Good(t.R) && Until(() => on.Saw("chat Nila 7B"), 2) && !t.Text.Contains("not selected"), Log() + t.Text);
                             if (kind == " deaf")
                             {
                                 // The cursor stands in the search field and always goes back there.

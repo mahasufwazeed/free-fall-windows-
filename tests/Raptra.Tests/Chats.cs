@@ -27,16 +27,17 @@ static class Chats
         <div id="main"><header><span id="who"></span></header><div id="talk" role="application"><p>Not exactly</p></div>
         <div id="foot"><button aria-label="Attach">+</button><div id="box" role="textbox" contenteditable="true" tabindex="0"></div><span id="grey" aria-hidden="false">Type a message</span><button aria-label="Voice message">o</button></div></div>
         <script>
-        const say = s => chrome.webview.postMessage(s), mode = "MODE";
+        const say = s => chrome.webview.postMessage(s + (/^(sent|chat|ready|search)/.test(s) ? "" : " @" + Math.round(performance.now()))), mode = "MODE";
         const people = [["Nila 7B","10:07 am","Ok"],["Nila 9C","9:55 am","Nila 7B is not here"],["Arun Tailor","9:18 am","Tomorrow"],["Book club","Yesterday","Arun: page 40"],...Array.from({length:60},(_,i)=>["Person "+(i+1),"Monday","Hello "+(i+1)]),["Zara Last","Sunday","Bye"]];
         const $ = id => document.getElementById(id); let now = "", gave = false;
         function draw(f="") { $("list").replaceChildren(...people.filter(p => p[0].toLowerCase().includes(f.toLowerCase())).slice(0, 25).map(p => { const d = document.createElement("div"); d.setAttribute("role","row"); d.innerHTML = `<div class="chat" role="gridcell" tabindex="-1" aria-label="${p[0]} ${p[1]} ${p[2]}"><div class="top" role="gridcell" aria-label="${p[0]} ${p[1]}"><span>${p[0]}</span><span>${p[1]}</span></div><div class="last">${p[2]}</div></div>`; d.onclick = () => open(p[0]); return d; })); }
         function open(who) { now = who; $("who").textContent = who; $("box").textContent = ""; $("grey").hidden = false; $("box").setAttribute("aria-label", "Type a message to " + who); $("box").setAttribute("aria-placeholder", "Type a message"); say("chat " + who); }
         $("find").oninput = e => { draw(e.target.value); say("search " + e.target.value); };
-        $("box").oninput = () => { $("grey").hidden = $("box").textContent.length > 0; };
-        $("box").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); const t = $("box").textContent; $("box").textContent = ""; $("grey").hidden = false; if (t) { const p = document.createElement("p"); p.textContent = t; $("talk").append(p); say("sent to " + now + ": " + t); } } };
-        $("box").addEventListener("focus", () => { if (mode === "deaf") setTimeout(() => $("find").focus(), 0); if (mode === "shy" && !gave) { gave = true; setTimeout(() => { $("box").blur(); say("gave the cursor away"); }, 15); } });
-        document.addEventListener("keydown", e => { if (!$("box").contains(document.activeElement) && document.activeElement !== $("find") && e.key.length === 1 && !e.ctrlKey) say("stray key"); });
+        $("box").oninput = () => { $("grey").hidden = $("box").textContent.length > 0; say("holds " + $("box").textContent); };
+        $("box").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); const t = $("box").textContent; $("box").textContent = ""; $("grey").hidden = false; if (t) { const p = document.createElement("p"); p.textContent = t; $("talk").append(p); say("sent to " + now + ": " + t); } else say("enter with nothing"); } };
+        $("box").addEventListener("blur", () => say("cursor left"));
+        $("box").addEventListener("focus", () => { say("cursor came"); if (mode === "deaf") setTimeout(() => $("find").focus(), 0); if (mode === "shy" && !gave) { gave = true; setTimeout(() => { $("box").blur(); say("gave the cursor away"); }, 15); } });
+        document.addEventListener("keydown", e => { if (!$("box").contains(document.activeElement) && document.activeElement !== $("find") && !["Control", "Shift", "Alt", "Meta", "Tab", "Escape"].includes(e.key) && !e.ctrlKey) say("stray key " + e.key); });
         draw(); open("Arun Tailor"); if (mode === "draft") { $("box").textContent = "Words that wait"; $("grey").hidden = true; } setTimeout(() => say("ready"), 200);
         </script></html>
         """;

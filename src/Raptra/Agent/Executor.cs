@@ -495,7 +495,9 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         var was = Before(l, keys);
         var field = hit is null ? null : Soon(() => FieldAround(hit));
         var before = field is null ? null : Soon(uia.Focused, 250);
-        Poster.Drive(events, (x, y) => Allowed(Win32.WindowFromPoint(new POINT { X = (int)Math.Floor(x), Y = (int)Math.Floor(y) })), Allowed);
+        void Send() => Poster.Drive(events, (x, y) => Allowed(Win32.WindowFromPoint(new POINT { X = (int)Math.Floor(x), Y = (int)Math.Floor(y) })), Allowed);
+        Send();
+        Astray(l, was, Send);
         if (l.Verb is not (Verb.Move or Verb.Scroll or Verb.Type) && !Edits(l)) _aim = null;
         if (field is not null) return Aimed(Changed(Via("hid-events"), on), field, before);
         return Arrived(Went(Changed(Via("hid-events"), on), l, keys ?? hit), l, keys, was);
@@ -534,11 +536,27 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         for (var i = 0; i < tries; i++)
         {
             if (i > 0) Thread.Sleep(40);
-            if (Soon(() => Uia.HasFocus(field) ? field : null, 250) is not null) return true;
+            // A page inside an app says that its field has the cursor also while the keys go to the frame around it. So on
+            // Windows it only counts together with what Windows says.
+            var says = Soon(() => Uia.HasFocus(field) ? field : null, 250) is not null;
+            if (says && Host.Mac) return true;
             at = Soon(uia.Focused, 250) ?? at;
-            if (at is not null && Mark(at) == Mark(field)) return true;
+            if (at is null ? says : Mark(at) == Mark(field) || says && TakesText(at)) return true;
         }
         return at is null ? null : false;
+    }
+
+    /// Gives the keyboard to this field. A page can lose it again at once, so it is looked a moment later, and done again.
+    bool? Put(UiNode field)
+    {
+        bool? there = false;
+        for (var i = 0; i < 3 && there != true; i++)
+        {
+            if (Soon(() => Uia.Focus(field) ? field : null, 600) is null) return i == 0 ? null : there;
+            Thread.Sleep(70);
+            there = CursorIn(field, 3, out _);
+        }
+        return there;
     }
 
     /// `before`: what had the keyboard before the click.
@@ -549,7 +567,7 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
         // A search box that opens a bigger one: the click did give the cursor to a field, only to a new one. When the
         // cursor stayed in the field where it was before, the click did not work.
         if (there == false && TakesText(at!) && Mark(at) != Mark(before)) (field, there) = (at!, true);
-        else if (there == false && Soon(() => Uia.Focus(field) ? field : null, 600) is not null) there = CursorIn(field, 6, out _);
+        else if (there == false) there = Put(field) ?? there;
         _aim = field.Password ? null : new(field, window, there == true, Environment.TickCount64);
         if (there != true) Log.Write($"cursor: {(there is null ? "nobody can tell whether it is" : "it is not")} in the field that was clicked");
         if (!field.Password) o["keys"] = there switch { true => $"{Say(field)} has the cursor now, ready to type", null => $"{Say(field)} was clicked", _ => $"{Say(field)} was clicked, but the cursor is not in it" };
@@ -569,8 +587,8 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
             if (Enters(l) && TakesNoText.Contains(at!.Role)) { _aim = null; return; }
             // It was in the field, and the page moved it on to the next one, as with the digits of a code.
             if (a.Was && TakesText(at!)) { _aim = at!.Password ? null : a with { Field = at }; return; }
-            if (Soon(() => Uia.Focus(a.Field) ? a.Field : null, 600) is null) { if (a.Was) { _aim = null; return; } } // the field is gone: the page knows better
-            else there = CursorIn(a.Field, 6, out _);
+            if (Put(a.Field) is { } now) there = now;
+            else if (a.Was) { _aim = null; return; } // the field is gone: the page knows better
         }
         if (there != false) { _aim = a with { Was = a.Was || there == true, At = Environment.TickCount64 }; return; }
         _aim = null;
@@ -580,7 +598,20 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
 
     /// macOS now and then swallows what is typed right behind a shortcut. So the field is read before and after, and a model
     /// hears it when nothing changed. It is not typed again by itself: some apps never show others what is in their fields.
-    static string? Before(Line l, UiNode? at) => Host.Mac && l.Verb == Verb.Type && at is { IsField: true, Password: false } ? Soon(() => Uia.ValueOf(at)) : null;
+    string? Before(Line l, UiNode? at) => (Host.Mac || _aim is not null) && l.Verb == Verb.Type && at is { IsField: true, Password: false } ? Soon(() => Uia.ValueOf(at)) : null;
+
+    /// A page can take the cursor away without Windows saying so in time. Then the text went nowhere: the field shows what it
+    /// showed before, and nothing has the cursor. Only when both are certain it is typed once more, into the field.
+    void Astray(Line l, string? was, Action again)
+    {
+        if (was is null || l.Verb != Verb.Type || _aim is not { } a) return;
+        for (var i = 0; i < 6; i++) { if (!Untouched(was, Soon(() => Uia.ValueOf(a.Field)), l.Text)) return; Thread.Sleep(60); }
+        if (CursorIn(a.Field, 1, out var at) != false || TakesText(at!) || TakesNoText.Contains(at!.Role) || Put(a.Field) != true) return;
+        Log.Write("typing: the page had taken the cursor away, so the text went nowhere. It is typed again, into the field");
+        again();
+        _aim = a with { Was = true, At = Environment.TickCount64 };
+    }
+
     static JsonObject Arrived(JsonObject o, Line l, UiNode? at, string? was)
     {
         if (was is null || at is null) return o;
@@ -605,7 +636,8 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
     {
         if (on is null) return o;
         Thread.Sleep(90);
-        if (Soon(() => uia.StateNow(on)) is { } state) o["element"] = new JsonObject { ["role"] = on.Role, ["title"] = on.Name, ["state"] = state };
+        // The chats in a list are opened, not selected. "Is now not selected" would sound as if the click had failed.
+        if (Soon(() => uia.StateNow(on)) is { } state && !(state == "not selected" && Uia.StateOf(on) == state)) o["element"] = new JsonObject { ["role"] = on.Role, ["title"] = on.Name, ["state"] = state };
         return o;
     }
 
@@ -683,7 +715,9 @@ public sealed class Executor(SessionConfig cfg, Uia uia, IOverlay overlay)
             else if (TypesPress(l)) GuardPress(c, Button);
             var at = KeysGoTo(l, () => Soon(uia.Focused, 250));
             var was = Before(l, at);
-            Poster.Drive(events, (_, _) => false, h => h != 0 && WindowList.OwnerOf(h).Pid == pid);
+            void Send() => Poster.Drive(events, (_, _) => false, h => h != 0 && WindowList.OwnerOf(h).Pid == pid);
+            Send();
+            Astray(l, was, Send);
             return Arrived(Went(Via("pid-events"), l, at), l, at, was);
         }
         var to = KeysGoTo(l, () => _field ?? _clicked);
