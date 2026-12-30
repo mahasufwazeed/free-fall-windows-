@@ -102,6 +102,8 @@ static class Watched
         Is("a form: what is written, not how", (p, _, h) => { h.Click(name); h.Type("Anna Berg"); h.Key("tab", "", () => p.Has = city); h.Type("Bonn"); h.Click(save); }, "open “Members”", "fill “Full name” with “Anna Berg”", "fill the field next to “City” with “Bonn”", "click “Save”");
         Is("what is corrected is written once", (p, _, h) => { h.Click(name); h.Type("Anan"); h.Click(save); h.Click(name); h.Instead("Anna"); }, "open “Members”", "fill “Full name” with “Anan”", "click “Save”", "fill “Full name” with “Anna”");
         Is("text behind what was there", (p, _, h) => { h.Click(notes); h.Type("Paid"); h.Click(save); }, "open “Members”", "add “Paid” to “Notes”", "click “Save”");
+        Is("the same words once more are meant as well", (p, _, h) => { p.Text[name] = "Anna Berg"; h.Click(name); h.Instead("Anna Berg"); h.Click(save); }, "open “Members”", "fill “Full name” with “Anna Berg”", "click “Save”");
+        Is("copying them out is no step", (p, _, h) => { p.Text[name] = "Anna Berg"; h.Click(name); h.Key("a", "ctrl"); h.Key("c", "ctrl"); h.Key("right"); h.Click(save); }, "open “Members”", "click “Save”");
         Is("a look into a field is no step", (_, _, h) => { h.Click(name); h.Click(save); }, "open “Members”", "click “Save”");
         Is("pasted text, too", (p, _, h) => { h.Click(name); h.Key("v", "ctrl", () => p.Text[name] = "Ben Ode"); h.Click(save); }, "open “Members”", "fill “Full name” with “Ben Ode”", "click “Save”");
         Is("Enter sends", (p, _, h) => { h.Click(name); h.Type("Anna"); h.Key("enter", "", () => p.Text[name] = ""); }, "open “Members”", "fill “Full name” with “Anna”", "press enter");

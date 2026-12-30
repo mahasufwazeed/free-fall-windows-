@@ -91,7 +91,10 @@ public sealed partial class AppState
                 return "I am watching. Do it once, then say “done”";
             case Do.Learned:
                 if (_pupil is null) throw new LineException("open_failed: nothing was being watched. Say “watch me” first");
-                return EndLesson("you") ?? throw new LineException("open_failed: I saw nothing that I could do again. Say “watch me”, then click and type as usual");
+                var learned = EndLesson("you") ?? throw new LineException("open_failed: I saw nothing that I could do again. Say “watch me”, then click and type as usual");
+                // Before it is done a hundred times, somebody should have seen it.
+                DeckWanted?.Invoke();
+                return learned;
             case Do.Unlearn:
                 ForgetLesson();
                 return "Forgotten";

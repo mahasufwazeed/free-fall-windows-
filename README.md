@@ -88,6 +88,10 @@ That window is the **deck**. It opens with a click on the raptor by the clock, o
 | "Tell me when the export is done, then shut down" | It keeps an eye on it, rings on the PC and on your phone, and does the rest |
 | "Set a timer for ten minutes", "what is 15 percent of 240?" | Answered without a model and without the internet |
 | "சென்னைக்கு அடுத்த ரயில் எப்போது?" | You ask in Tamil, it answers in Tamil. Hindi, Telugu, Malayalam, Kannada and others work, too |
+| "Watch me", you do it once, "do that for every row in Contacts" | It has learned it, asks once, and does it for each row of your table, without a model |
+| "Go through all invoices in Downloads and make a table" | Every file gets a helper of its own, many at the same time, and you get an Excel table |
+| "Show numbers", then "12" | Everything that can be pressed has a number, also icons without a name |
+| The same thing every morning | It notices, and offers to do it by itself |
 | "Seal the PC" | The display is blurred, keyboard and mouse are off, and you work on from your phone |
 
 With a Gemini or OpenAI key you can also just talk back and forth with it, live, and interrupt it.

@@ -88,6 +88,7 @@ public sealed class OnboardingWindow : Hull
         _back.Visibility = _step == First ? Visibility.Hidden : Visibility.Visible;
         _next.Content = _step switch { 1 => "I agree", 4 => "Finish", _ => "Continue" };
         _next.IsEnabled = true;
+        _next.Style = Ui.Style("Primary");
         _body.Children.Clear();
         if (_step is 3 or 4 && !_app.IsBusy) _app.DismissAnswer(); // these pages show what happens now, not an older answer or error
         switch (_step) { case Access: Allow(); break; case 0: Agent(); break; case 1: Sent(); break; case 2: Act(); break; case 3: Talk(); break; default: Try(); break; }
@@ -152,6 +153,7 @@ public sealed class OnboardingWindow : Hull
                 : Feel.Rights[gates.At].Dialog ? "macOS shows a small window. Choose Allow there." : "macOS lets nobody but you switch this on, not even Raptra itself. As soon as it is on, this page goes on by itself.";
             again.Visibility = gates.At >= 0 && Feel.Rights[gates.At].Restart ? Visibility.Visible : Visibility.Collapsed;
             _next.Content = _only ? "Done" : gates.Open ? "Continue" : "Continue without";
+            _next.Style = Ui.Style(gates.At < 0 ? "Primary" : "Ghost");
         }
         async void Watch()
         {

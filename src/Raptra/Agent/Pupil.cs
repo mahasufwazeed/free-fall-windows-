@@ -27,7 +27,7 @@ public sealed class Pupil : IDisposable
     public readonly record struct Seen(UserEventKind Kind, string Key, double X, double Y, int Button, string Mods, long At);
 
     sealed class Did { public string Line = ""; public UiNode? Node, On; public string How = ""; public bool Sure = true; public bool Press; }
-    sealed class Into { public required UiNode Node; public string Name = "", Was = "", Now = ""; public Lesson.Spot? Spot; public bool Typed, Told; }
+    sealed class Into { public required UiNode Node; public string Name = "", Was = "", Now = ""; public Lesson.Spot? Spot; public bool Typed, Wrote; }
 
     readonly ISight _see;
     readonly Func<string, bool> _mine;
@@ -189,7 +189,7 @@ public sealed class Pupil : IDisposable
         if (chord)
         {
             if (k.Length == 0 || k is "tab" || e.Mods.Contains("win")) return;
-            if (field && (Clipboard.Contains(k) || Moving.Contains(k) || k is "backspace" or "delete")) { if (_into is { } i) i.Typed = true; return; }
+            if (field && (Clipboard.Contains(k) || Moving.Contains(k) || k is "backspace" or "delete")) { if (_into is { } i) (i.Typed, i.Wrote) = (true, i.Wrote || k == "v"); return; }
             if (!field && k is "c" or "x") return;
             Leave();
             App(at);
@@ -206,7 +206,7 @@ public sealed class Pupil : IDisposable
             case var x when Moving.Contains(x) && !field: Note("The arrow keys"); break;
             case var x when x.Length is 2 or 3 && x[0] == 'f' && char.IsAsciiDigit(x[1]): Leave(); App(at); Add(new() { Line = Lesson.Keys(full) }); break;
             default:
-                if (_into is { } f) f.Typed = true;
+                if (_into is { } f) (f.Typed, f.Wrote) = (true, f.Wrote || k.Length <= 1 || k == "space");
                 else if (field) Note($"What you wrote into {(at.Name.Trim().Length > 0 ? $"“{Spots.Short(at.Name)}”" : "a field")}: it does not say what is in it");
                 break;
         }
@@ -258,13 +258,14 @@ public sealed class Pupil : IDisposable
         _into = null;
         if (!sampled && _see.Value(f.Node) is { } last && !(last.Length == 0 && f.Now.Length > 0 && !f.Typed)) f.Now = last;
         string was = Plain(f.Was), now = Plain(f.Now);
-        if (was == now || (f.Node.Role == "combobox" && !f.Typed)) return;
+        // The same words written once more are meant as well: the next row has others. Copying them out is not.
+        if (was == now && !(f.Wrote && now.Length > 0) || (f.Node.Role == "combobox" && !f.Typed)) return;
         var spot = f.Spot ?? (_scene is { } s ? Spots.Of(f.Node, s) : null) ?? (f.Name.Trim().Length > 0 ? new(Spots.Short(f.Name), "", true) : null);
         if (spot is null) { Note("What you wrote into a field that has no name"); return; }
         if (now.Length > Lesson.Longest && !(was.Length > 0 && now.StartsWith(was) && now.Length - was.Length <= Lesson.Longest)) { Note($"What you wrote into {spot}: it is too long"); return; }
         App(f.Node);
         // Written behind what was there, or in its place?
-        var line = was.Length > 0 && now.StartsWith(was) ? Lesson.Add(spot, now[was.Length..]) : Lesson.Fill(spot, now);
+        var line = was.Length > 0 && now.Length > was.Length && now.StartsWith(was) ? Lesson.Add(spot, now[was.Length..]) : Lesson.Fill(spot, now);
         lock (_did)
         {
             // The click that opened a list which was then typed into, and the same field once more.

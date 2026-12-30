@@ -2313,6 +2313,8 @@ static class EndToEnd
                     Hand("password"); Keys("hunter");
                     Hand("save");
                     t = Typed("done");
+                    // The deck opens by itself and shows it.
+                    Until(() => Texts("Raptra").Contains("What you showed me"), 5);
                     var card = Texts("Raptra");
                     var lines = card.Find(x => x.Contains("“Anna Berg”")) ?? "";
                     Check($"{mode}: it has seen what was done, and not how", t is { Landed: true } && lines.Contains("Fill “Name” with “Anna Berg”") && lines.Contains("Fill “City” with “Bonn”") && lines.Contains("Click “Save”") && Asked() == 0, $"{Say(t)} {string.Join(" / ", card)} {LogTail(4)}");
@@ -2346,7 +2348,7 @@ static class EndToEnd
 
                     fx.Mark();
                     Ordered("do that for every row in Others");
-                    Check($"{mode}: a table that has nothing to do with it is not guessed at", Until(() => Texts("Raptra").Exists(x => x.Contains("Nothing of what you showed me")), 6) && fx.New.Length == 0, string.Join(" / ", Texts("Raptra")) + LogTail(4));
+                    Check($"{mode}: a table that has nothing to do with it is not guessed at", Until(() => Read("Raptra").Exists(x => x.Contains("Nothing of what you showed me")), 6) && fx.New.Length == 0, string.Join(" / ", Texts("Raptra")) + LogTail(4));
 
                     t = Typed("call it New member");
                     fx.Mark(); n = Tasks().Count;
