@@ -6,7 +6,7 @@ const root = import.meta.dirname, out = join(root, 'out'), host = process.argv[2
 if (host && !/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/[\w/-]*)?$/i.test(host)) throw new Error(`Not an address: ${host}`)
 
 rmSync(out, { recursive: true, force: true }); mkdirSync(out)
-for (const f of ['404.html', 'LICENSE', 'robots.txt', 'site.css', 'manual.css', 'fonts', 'js', 'pictures']) cpSync(join(root, f), join(out, f), { recursive: true })
+for (const f of ['404.html', 'LICENSE', 'robots.txt', 'site.css', 'manual.css', 'films', 'fonts', 'js', 'pictures']) cpSync(join(root, f), join(out, f), { recursive: true })
 const at = `https://${host.replace(/\/$/, '')}`
 for (const [name, path] of [['index.html', '/'], ['manual.html', '/manual']]) {
   let page = readFileSync(join(root, name), 'utf8')

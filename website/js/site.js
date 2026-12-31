@@ -62,6 +62,18 @@ function scrolled() {
 new ResizeObserver(() => { measure(); calm.matches ? act(1) : scrolled() }).observe(desk)
 calm.addEventListener('change', () => location.reload())
 
+/* ---------- the two videos ---------- */
+// Nothing is loaded before the first press. From then on the browser's own controls are there. One plays at a time.
+const films = $$('.film video')
+films.forEach(v => {
+  const b = v.nextElementSibling, begin = () => { b.hidden = true; v.controls = true; v.focus({ preventScroll: true }); v.play().catch(() => {}) }
+  v.controls = false; b.hidden = false; b.onclick = begin; v.addEventListener('click', e => { if (!b.hidden) { e.preventDefault(); begin() } })
+  v.addEventListener('play', () => films.forEach(o => { if (o !== v) o.pause() })); for (const e of ['play', 'pause', 'ended']) v.addEventListener(e, aside)
+})
+// The button of the order bar never lies on the controls of a video that plays.
+const seen = new Set(), sight = new IntersectionObserver(l => { l.forEach(e => seen[e.isIntersecting ? 'add' : 'delete'](e.target)); aside() }, { threshold: .3 }); films.forEach(v => sight.observe(v))
+function aside() { $('#dock').classList.toggle('aside', films.some(v => !v.paused && seen.has(v))) }
+
 /* ---------- what you can send it after ---------- */
 const orders = $$('.orders ul > li')
 const choose = li => orders.forEach(o => { o.classList.toggle('on', o === li); $('button', o).setAttribute('aria-expanded', o === li) })

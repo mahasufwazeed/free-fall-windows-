@@ -16,6 +16,7 @@ and open http://localhost:8080. Only your own computer can reach it. Any static 
 | `js/crest.js` | The steel raptor (WebGL 2) and its wings |
 | `js/words.js` | What an order to this page means, in English and Tamil |
 | `js/order.js` | The bar at the bottom: the flight, the question, the microphone |
+| `films/` | The two videos. They are loaded only when somebody presses play. Their first pictures are `pictures/film-*.webp` |
 | `js/new.js` | The four scenes of "New in 1.4" |
 | `js/flows.js` | The workflows of a day |
 | `js/downloads.js` | Which device this is, and the newest version on GitHub |

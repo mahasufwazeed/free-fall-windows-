@@ -98,7 +98,7 @@ export function obey(bird, { mine }) {
       if (!globalThis.speechSynthesis) return tell(w.mute, 'trouble')
       const mid = innerHeight / 2, sec = [...document.querySelectorAll('main > section')].find(s => { const b = s.getBoundingClientRect(); return b.top <= mid && b.bottom >= mid }), u = new SpeechSynthesisUtterance([...sec.querySelectorAll('h1, h2, h3, p, li > button')].filter(x => x.offsetParent && x.offsetHeight > 4).map(x => x.innerText).join('. ').slice(0, 900)); u.lang = 'en'; u.onend = () => bird.loud(0); bird.loud(.5); speechSynthesis.speak(u); return tell(w.read, 'listening')
     }
-    if (o.do === 'stop') { ++turn; globalThis.speechSynthesis?.cancel(); bird.loud(0); return tell(w.bye, 'ready') }
+    if (o.do === 'stop') { ++turn; globalThis.speechSynthesis?.cancel(); document.querySelectorAll('video').forEach(v => v.pause()); bird.loud(0); return tell(w.bye, 'ready') }
     tell(o.help ? w.help : w.lost, o.help ? 'ready' : 'waiting'); rest(12000); open = keep = true; dock.classList.remove('tucked'); offer(true)
   }
 

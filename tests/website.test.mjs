@@ -20,6 +20,7 @@ const go = text => { const o = understand(text, what); return `${o.do}${o.id ? `
 test('orders to go somewhere', () => {
   const want = { 'take me to the downloads': 'go download', 'Show me the downloads': 'go download', 'go to the phone part': 'go phone', 'where is privacy': 'go privacy', 'show safety': 'go safety', questions: 'go questions', 'who made this': 'go maker', 'how it works': 'go strike', 'show me how it works': 'go strike', stances: 'go stances', 'டவுன்லோட் காட்டு': 'go download', 'go to the top': 'scroll top', 'scroll down': 'scroll down', 'scroll up': 'scroll up', 'கீழே போ': 'scroll down', 'go to the end': 'scroll end' }
   Object.assign(want, { 'show the workflows': 'go workflows', 'what is new': 'go new', 'show me the comparison': 'go compare', 'show the advantages': 'go why', 'take me to the manual': 'go first', 'show me how to use it': 'go first', 'show me the source code': 'go open', 'open source': 'go open', 'go to the pack': 'go pack', 'show numbers': 'go numbers' })
+  Object.assign(want, { 'show me the videos': 'go videos', 'play the video': 'go videos', 'watch the video': 'go videos', videos: 'go videos', 'watch me': 'go learn', 'see how it works': 'go strike' })
   for (const [say, is] of Object.entries(want)) assert.equal(go(say), is, say)
 })
 test('downloads ask first, unless told to do it now', () => {
@@ -66,11 +67,12 @@ test('everything the page points to is there', () => {
     for (const [, to] of page.matchAll(/(?:href|for|aria-controls|aria-labelledby|aria-describedby)="#?([^"]+)"/g)) if (!/[/.:]/.test(to)) assert.ok(ids.has(to), `#${to}`)
     for (const [, to] of page.matchAll(/href="manual\.html#([^"]+)"/g)) assert.ok(book.has(to), `manual #${to}`)
     for (const [, to] of page.matchAll(/href="\.\/#([^"]+)"/g)) assert.ok(home.has(to), `front page #${to}`)
-    for (const [, f] of page.matchAll(/(?:src|href|content)="((?:pictures|fonts|js)\/[^"]+|\w+\.css)"/g)) assert.ok(existsSync(join(root, f)), f)
+    for (const [, f] of page.matchAll(/(?:src|href|content|poster)="((?:pictures|films|fonts|js)\/[^"]+|\w+\.css)"/g)) assert.ok(existsSync(join(root, f)), f)
     for (const i of page.match(/<img [^>]*>/g)) assert.match(i, /class="still".*alt=""|alt="[^"]+"/, i.slice(0, 60))
     for (const a of page.matchAll(/href="(http[^"]+)"/g)) assert.match(a[1], /^https:/)
   }
   for (const f of readdirSync(join(root, 'pictures'))) assert.ok(`${html}${manual}${css}`.includes(`pictures/${f}`), `nobody shows ${f}`)
+  for (const f of readdirSync(join(root, 'films'))) assert.ok(html.includes(`films/${f}`), `nobody shows ${f}`)
   for (const [, f] of css.matchAll(/url\(([^)#]+)\)/g)) assert.ok(existsSync(join(root, f)), f)
   for (const js of readdirSync(join(root, 'js'))) for (const [, id] of readFileSync(join(root, 'js', js), 'utf8').matchAll(/\$\('#([\w-]+)/g)) assert.ok((js === 'manual.js' ? book : home).has(id), `${js}: #${id}`)
 })
@@ -88,16 +90,19 @@ test('only characters that the fonts have', () => {
   for (const [name, page] of [['index.html', html], ['manual.html', manual]]) for (const c of new Set(words(page.replace(/<(script|style)[\s\S]*?<\/\1>/g, '')))) assert.match(c, /[ -~\u00a0©·×ÄÖÜäöüßé–—‘’“”…€→↗−•°\u0b80-\u0bff\u200c\u200d]/, `${name}: ${c}`)
 })
 test('it is light', () => {
-  const all = d => readdirSync(join(root, d), { withFileTypes: true }).filter(e => e.name !== 'out').reduce((n, e) => n + (e.isDirectory() ? all(join(d, e.name)) : statSync(join(root, d, e.name)).size), 0)
+  const all = d => readdirSync(join(root, d), { withFileTypes: true }).filter(e => e.name !== 'out' && e.name !== 'films').reduce((n, e) => n + (e.isDirectory() ? all(join(d, e.name)) : statSync(join(root, d, e.name)).size), 0)
   assert.ok(all('.') < 1_000_000, `${all('.')} bytes`)
+  // The videos wait until somebody presses play, and start before they are there completely.
+  for (const v of html.match(/<video [^>]*>/g)) { assert.match(v, /preload="none"/); assert.match(v, /poster="/); assert.match(v, /aria-label="[^"]+"/); assert.doesNotMatch(v, /autoplay/) }
+  for (const f of readdirSync(join(root, 'films'))) { const b = readFileSync(join(root, 'films', f)); assert.ok(b.length < 12_000_000, `${f}: ${b.length} bytes`); assert.ok(b.indexOf('moov') > 0 && b.indexOf('moov') < b.indexOf('mdat'), `${f} cannot start early`) }
 })
 test('publishing takes only what visitors need, with the full address', () => {
   const out = join(root, 'out'), run = (...a) => execFileSync(process.execPath, [join(root, 'publish.mjs'), ...a], { encoding: 'utf8', stdio: 'pipe', env: { ...process.env, VERCEL_PROJECT_PRODUCTION_URL: '' } })
   try {
     run('raptra.vercel.app'); const page = readFileSync(join(out, 'index.html'), 'utf8')
     assert.ok(page.includes('<meta property="og:image" content="https://raptra.vercel.app/pictures/share.jpg">')); assert.ok(page.includes('<link rel="canonical" href="https://raptra.vercel.app/">'))
-    assert.deepEqual(readdirSync(out).sort(), ['404.html', 'LICENSE', 'fonts', 'index.html', 'js', 'manual.css', 'manual.html', 'pictures', 'robots.txt', 'site.css', 'sitemap.xml'])
-    for (const [, f] of page.matchAll(/(?:src|href)="((?:pictures|fonts|js)\/[^"]+|site\.css)"/g)) assert.ok(existsSync(join(out, f)), f)
+    assert.deepEqual(readdirSync(out).sort(), ['404.html', 'LICENSE', 'films', 'fonts', 'index.html', 'js', 'manual.css', 'manual.html', 'pictures', 'robots.txt', 'site.css', 'sitemap.xml'])
+    for (const [, f] of page.matchAll(/(?:src|href|poster)="((?:pictures|films|fonts|js)\/[^"]+|site\.css)"/g)) assert.ok(existsSync(join(out, f)), f)
     assert.ok(readFileSync(join(out, 'manual.html'), 'utf8').includes('<link rel="canonical" href="https://raptra.vercel.app/manual">')); assert.match(readFileSync(join(out, 'robots.txt'), 'utf8'), /Sitemap: https:\/\/raptra\.vercel\.app\/sitemap\.xml/)
     run(); assert.equal(readFileSync(join(out, 'index.html'), 'utf8'), html); assert.equal(readFileSync(join(out, 'manual.html'), 'utf8'), manual)
     assert.throws(() => run('"><script>'))
