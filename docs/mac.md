@@ -9,7 +9,9 @@ The same deck, the same stances, the same questions before anything risky, and t
 1. Unpack `Raptra-Mac-Apple.zip` (M1 or newer) or `Raptra-Mac-Intel.zip`, and move Raptra into *Applications*. Which one you have is in the Apple menu > *About This Mac*.
 2. Open it. macOS says that it cannot check who made it, because this app is not registered with Apple. Close that message.
 3. System Settings > *Privacy & Security* > scroll down > **Open Anyway**.
-4. Raptra shows what macOS keeps closed until you allow it: **Accessibility** (its hands), **Screen & System Audio Recording** (its eyes), **Microphone** and **Speech Recognition** (its ears). Each has a button that opens the right page.
+4. Raptra asks for what it needs, one after the other, before anything else. **Microphone** and **Speech Recognition** (its ears): choose *Allow*. **Accessibility** (its hands) and **Screen & System Audio Recording** (its eyes): macOS lets only you switch these on. Raptra opens the right list, you turn on the switch beside *Raptra*, and the page goes on by itself as soon as it is on.
+
+After an update macOS can ask for some of it again. Then Raptra shows this page once more.
 
 ## What is different from Windows
 

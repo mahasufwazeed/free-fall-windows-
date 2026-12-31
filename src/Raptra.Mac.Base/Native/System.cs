@@ -308,6 +308,8 @@ public static class SystemControl
         Log.Write($"power: {said.ToLowerInvariant()}{(Pretend ? " (pretended)" : "")}");
         return Pretend || act() ? said : throw No("macOS did not allow it");
     }
+    /// Takes Raptra itself off one list of what macOS allows, so that macOS asks for it anew. It can take away only, never give.
+    public static bool Forget(string what) => Tool("/usr/bin/tccutil", "reset", what, "app.raptra.mac");
     static bool Events(string what) => Tool("/usr/bin/osascript", "-e", $"tell application \"System Events\" to {what}");
     static bool Tool(string path, params string[] args)
     {

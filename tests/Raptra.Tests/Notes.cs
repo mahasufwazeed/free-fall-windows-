@@ -231,6 +231,12 @@ static class Notes
         Is("அடுத்த டேப் போ", "Keys:ctrl+tab", web); Is("புது டேப் ஓபன் பண்ணு", "Keys:ctrl+t", web); Is("பின்னாடி போ", "Keys:alt+left", web); Is("காப்பி பண்ணு", "Keys:ctrl+c"); Is("சேவ் பண்ணு", "Keys:ctrl+s");
         Is("யூடியூப்ல இளையராஜா பாட்டு தேடு", "Search:https://www.youtube.com/results?search_query=" + Uri.EscapeDataString("இளையராஜா பாட்டு")); Is("கூகுள்ல சென்னை வானிலை தேடு", "Search:https://www.google.com/search?q=" + Uri.EscapeDataString("சென்னை வானிலை"));
         Is("சேவ் பட்டனை கிளிக் பண்ணு", "Click:save"); Is("சென்ட் கிளிக் பண்ணு", "Click:send"); Is("நிறுத்து", "Stop");
+        // Shown once, and the numbers
+        var watching = plain with { Learning = true }; var learned = plain with { Lesson = true }; var numbered = plain with { Numbers = true };
+        Is("நான் செய்வதைப் பார்", "Learn"); Is("நான் பண்றதை பாரு", "Learn"); Is("naan panradha paaru", "Learn"); Is("முடிஞ்சுது", "Learned", watching); Is("முடிஞ்சுது", "model"); Is("mudinjidhu", "Learned", watching); Is("மறுபடியும் பண்ணு", "Again", learned); Is("marupadiyum pannu", "Again", learned);
+        Is("Contacts-ல ஒவ்வொரு வரிசைக்கும் இதை பண்ணு", "Again:Contacts 1", learned); Is("contacts la ovvoru varisaikkum idha pannu", "Again:contacts 1", learned); Is("உறுப்பினர்கள்ல இருக்க எல்லா வரிசைக்கும் அதே மாதிரி பண்ணு", "Again:உறுப்பினர்கள் 1", learned);
+        Is("ஒவ்வொரு வரிசைக்கும் இதை பண்ணு", "Again:this 1", learned); Is("இந்த டேபிள்ல ஒவ்வொரு வரிசைக்கும் இதை பண்ணு", "Again:this 1", learned); Is("Contacts-ல ஒவ்வொரு வரிசைக்கும் இதை பண்ணு", "model"); Is("இதுக்கு புது மெம்பர்னு பேர் வை", "Keep:புது மெம்பர்", learned);
+        Is("எண்களைக் காட்டு", "Numbers"); Is("நம்பர் காட்டு", "Numbers"); Is("எண்களை மறை", "NoNumbers"); Is("பன்னிரண்டு", "Number 12", numbered); Is("12 கிளிக் பண்ணு", "Number 12", numbered); Is("பன்னிரண்டு", "model");
         // In Latin letters
         Is("volume kammi pannu", "Quieter"); Is("notepad open pannu", "Open:Notepad"); Is("chrome close pannunga", "CloseApp:chrome"); Is("volume 30 vai", "Volume 30"); Is("keezha po", "Scroll 4");
         // The user's yes and no

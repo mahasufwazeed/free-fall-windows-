@@ -75,9 +75,13 @@ final class HomeTests: PhoneTest {
     }
     /// The button is somewhere else on each iOS: below, or inside •••, and further down in the sheet that opens.
     private func share() throws {
+        var astray = false
         for step in 1...24 {
             if let e = named("Add to Home Screen") { e.tap(); say("found after \(step) steps"); return }
-            if app.collectionViews.firstMatch.exists, app.otherElements["ActivityListView"].exists || app.navigationBars["UIActivityContentView"].exists { app.swipeUp(velocity: .slow) }
+            // The row of apps in the sheet has a "More" of its own, and the list behind it is the wrong one.
+            if app.navigationBars["Apps"].exists { app.navigationBars["Apps"].buttons["Done"].tap(); astray = true; say("left the list of apps") }
+            else if astray { app.swipeUp(velocity: .slow) }
+            else if app.collectionViews.firstMatch.exists, app.otherElements["ActivityListView"].exists || app.navigationBars["UIActivityContentView"].exists { app.swipeUp(velocity: .slow) }
             else if let e = named("ShareButton") ?? named("Share") { e.tap(); say("tapped Share") }
             else if let e = named("MoreMenuButton") ?? named("More") ?? named("Page Menu") { e.tap(); say("tapped More") }
             else { app.swipeDown(velocity: .slow) }

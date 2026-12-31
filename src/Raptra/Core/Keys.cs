@@ -16,6 +16,8 @@ public static class Keys
         ["shift"] = 0xA0, ["rightshift"] = 0xA1, ["control"] = 0xA2, ["ctrl"] = 0xA2, ["ctl"] = 0xA2, ["⌃"] = 0xA2, ["⇧"] = 0xA0, ["rightcontrol"] = 0xA3, ["rightctrl"] = 0xA3,
         ["option"] = 0xA4, ["alt"] = 0xA4, ["opt"] = 0xA4, ["⌥"] = 0xA4, ["rightoption"] = 0xA5, ["rightalt"] = 0xA5, ["mute"] = 0xAD, ["volumedown"] = 0xAE, ["volumeup"] = 0xAF,
     };
+    /// The keys that have a meaning by themselves, by one name each.
+    public static readonly string[] Telling = [.. "abcdefghijklmnopqrstuvwxyz0123456789".Select(c => c.ToString()), .. Enumerable.Range(1, 12).Select(n => $"f{n}"), "enter", "tab", "space", "backspace", "forwarddelete", "escape", "home", "end", "pageup", "pagedown", "left", "right", "up", "down"];
     static readonly HashSet<ushort> Extended = [0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2C, 0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0xA3, 0xA5, 0xAD, 0xAE, 0xAF];
 
     public static bool IsExtended(ushort vk) => Extended.Contains(vk);

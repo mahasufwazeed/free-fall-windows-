@@ -275,8 +275,9 @@ public sealed class Overlay : IOverlay
         Confirm = new(app);
         Wings = new(app);
         app.SettingsChanged += Affinity;
+        app.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(AppState.Numbers)) Number(); };
         Feel.DisplaysChanged(() => _ui.BeginInvoke(Again));
-        app.EscPressed += () => { if (_boards.Values.Any(b => b.Count > 0)) ClearDrawings(true); };
+        app.EscPressed += () => { app.HideNumbers(); if (_boards.Values.Any(b => b.Count > 0)) ClearDrawings(true); };
         Affinity();
     }
 
@@ -289,6 +290,18 @@ public sealed class Overlay : IOverlay
         foreach (var b in _boards.Values) b.SeenByModel(DrawingsSeen);
     }
     bool DrawingsSeen => _app.S.DrawingsVisible && !_app.S.PrivateMode;
+
+    readonly Dictionary<uint, NumberSheet> _numbers = [];
+    void Number()
+    {
+        var by = _app.Numbers.GroupBy(t => Displays.At(t.Rect.X + t.Rect.W / 2, t.Rect.Y + t.Rect.H / 2)).ToList();
+        foreach (var (id, sheet) in _numbers) if (by.All(g => g.Key.Id != id)) sheet.Put([]);
+        foreach (var g in by)
+        {
+            if (!_numbers.TryGetValue(g.Key.Id, out var sheet)) { _numbers[g.Key.Id] = sheet = new(g.Key); sheet.SeenByModel(false); }
+            sheet.Put([.. g]);
+        }
+    }
 
     // Raptra's own windows, when they cover what a step needs
 
@@ -350,6 +363,8 @@ public sealed class Overlay : IOverlay
     /// A display came, went or has another size. The new sheets hang before the old ones go.
     void Again()
     {
+        foreach (var n in _numbers.Values) n.Close();
+        _numbers.Clear();
         _sign?.Place();
         if (_curtain is not { } old) return;
         var (title, how) = _shade.Words();

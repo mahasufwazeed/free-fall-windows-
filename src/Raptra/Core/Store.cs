@@ -48,6 +48,10 @@ public sealed class Settings
 {
     public int Version { get; set; } = 1;
     public bool Onboarded { get; set; }
+    /// Mac: the build of Raptra that macOS was asked for last.
+    public string AllowedBuild { get; set; } = "";
+    /// Mac: the user went on without allowing all of it. They are not stopped by the same page at every start.
+    public bool FewerRights { get; set; }
     public Mode Mode { get; set; } = Mode.Background;
     public double Speed { get; set; } = 0.5;
     public bool ShowCompanion { get; set; } = true;
@@ -69,6 +73,11 @@ public sealed class Settings
     public bool ModelSeesRaptra { get; set; }
     public bool HidePasswordManagers { get; set; } = true;
     public bool MemoryOn { get; set; }
+    /// The same request at the same time on several days: offer to do it. Found in the history here, no model is asked.
+    public bool NoticeHabits { get; set; } = true;
+    public DateTime? HabitAsked { get; set; }
+    /// What the user does not want. Marks only, not the words.
+    public List<string> NotHabits { get; set; } = [];
     /// The deck offers the memory once to those who had Raptra before it was any good.
     public bool MemoryOffered { get; set; }
     /// The number, the address and the note of somebody go to the model when a request names them.
@@ -182,6 +191,8 @@ public sealed class TaskRecord
     public List<Turn>? Talk { get; set; }
     /// The steps of the plan that worked, when it had one.
     public List<string>? Plan { get; set; }
+    /// A direct command in Raptra's own words, whatever language it was said in. What was typed is not in them.
+    public List<string>? Does { get; set; }
     /// The words of a direct command, to make a workflow of it. They can hold typed text, so they are not written down.
     [JsonIgnore] public string? Asked { get; set; }
     [JsonIgnore] public double Seconds => ((Ended ?? DateTime.UtcNow) - Started).TotalSeconds;
@@ -277,6 +288,8 @@ public static partial class Log
         return KeyLike().Replace(s, "[redacted]");
     }
 
+    /// An error of Raptra's own: what it is and where it came from. No paths and no values.
+    public static string Fault(Exception e) => $"{e.GetType().Name}: {e.Message}{(System.Text.RegularExpressions.Regex.Matches(e.StackTrace ?? "", @"\bRaptra\.[\w.<>`+|]+") is { Count: > 0 } at ? $" in {string.Join(" < ", at.Take(3).Select(m => m.Value))}" : "")}";
     public static void Write(string line)
     {
         var s = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {Redact(line).ReplaceLineEndings(" ")}";

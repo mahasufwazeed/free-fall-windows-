@@ -15,6 +15,15 @@ public sealed class Hooks : IDisposable
     /// Counts the user's own keys, clicks and scrolls (typing stops when it changes).
     public static long UserInput => Interlocked.Read(ref _userInput);
 
+    static Dictionary<uint, string>? _names;
+    /// "" for a key that only writes, null for one that is held while another is pressed.
+    public static string? KeyName(uint vk)
+    {
+        if (vk is 0x10 or 0x11 or 0x12 or 0x14 || Keys.ModifierVks.Contains((ushort)vk)) return null;
+        _names ??= Keys.Telling.Select(k => (k, Keys.TryVk(k, out var v) ? v : 0)).DistinctBy(x => x.Item2).ToDictionary(x => (uint)x.Item2, x => x.k == "forwarddelete" ? "delete" : x.k);
+        return _names.GetValueOrDefault(vk, "");
+    }
+
     readonly HookProc _kb, _ms; // kept alive while the hooks are in
     readonly Thread _thread;
     uint _id;
@@ -117,8 +126,8 @@ public sealed class Hooks : IDisposable
             switch (w)
             {
                 case 0x200: Push(UserEventKind.MouseMove, tag); break;
-                case 0x201 or 0x204 or 0x207 or 0x20B: Push(UserEventKind.MouseDown, tag); break;
-                case 0x202 or 0x205 or 0x208 or 0x20C: Push(UserEventKind.MouseUp, tag); break;
+                case 0x201 or 0x204 or 0x207 or 0x20B: Push(UserEventKind.MouseDown, tag, button - 1); break;
+                case 0x202 or 0x205 or 0x208 or 0x20C: Push(UserEventKind.MouseUp, tag, button - 1); break;
                 case 0x20A or 0x20E: Push(UserEventKind.Wheel, tag); break;
             }
         }

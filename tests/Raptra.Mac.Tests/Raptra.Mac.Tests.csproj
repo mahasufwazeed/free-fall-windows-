@@ -10,7 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- The same tests as on Windows, without those of its windows and its controls. -->
-    <Compile Include="..\Raptra.Tests\Program.cs;..\Raptra.Tests\Clocks.cs;..\Raptra.Tests\Files.cs;..\Raptra.Tests\Commands.cs;..\Raptra.Tests\Live.cs;..\Raptra.Tests\Locking.cs;..\Raptra.Tests\ModelServer.cs;..\Raptra.Tests\Notes.cs;..\Raptra.Tests\People.cs;..\Raptra.Tests\Phones.cs;..\Raptra.Tests\Shortcuts.cs;..\Raptra.Tests\SlowLine.cs;..\Raptra.Tests\Tongues.cs;..\Raptra.Tests\Updating.cs;..\Raptra.Tests\Watches.cs" LinkBase="Shared" />
+    <Compile Include="..\Raptra.Tests\Program.cs;..\Raptra.Tests\Access.cs;..\Raptra.Tests\Packs.cs;..\Raptra.Tests\Numbering.cs;..\Raptra.Tests\Lessons.cs;..\Raptra.Tests\Watching.cs;..\Raptra.Tests\Habitual.cs;..\Raptra.Tests\Clocks.cs;..\Raptra.Tests\Files.cs;..\Raptra.Tests\Commands.cs;..\Raptra.Tests\Live.cs;..\Raptra.Tests\Locking.cs;..\Raptra.Tests\ModelServer.cs;..\Raptra.Tests\Notes.cs;..\Raptra.Tests\People.cs;..\Raptra.Tests\Phones.cs;..\Raptra.Tests\Shortcuts.cs;..\Raptra.Tests\SlowLine.cs;..\Raptra.Tests\Tongues.cs;..\Raptra.Tests\Updating.cs;..\Raptra.Tests\Watches.cs" LinkBase="Shared" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Raptra.Mac\Raptra.Mac.csproj" />

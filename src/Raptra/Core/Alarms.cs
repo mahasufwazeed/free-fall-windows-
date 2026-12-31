@@ -21,7 +21,7 @@ public sealed class Alarm
     public string Rings => Kind switch
     {
         "reminder" => $"Reminder: {Text}",
-        "watch" => Text,
+        "watch" or "pack" => Text,
         "alarm" => $"It is {At.ToString("t", CultureInfo.CurrentCulture)}",
         _ => $"{(Text.Length > 0 ? $"{char.ToUpperInvariant(Text[0])}{Text[1..]}" : "Timer")}: {Alarms.Span(Seconds)} {(Seconds is 1 or 60 or 3600 ? "is" : "are")} over",
     };

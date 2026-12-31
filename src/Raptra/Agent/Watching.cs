@@ -70,7 +70,7 @@ public sealed partial class AppState
         var where = S.PhoneOn && S.Phones.Count > 0 ? "here and on your phone" : "here";
         return made.Then.Length > 0 ? $"I keep watch: {made.What}. Then I do this: {made.Then}" : $"I keep watch: {made.What}. I will tell you {where}";
     }
-    public void Unwatch(string id) { _watched.Remove(id); if (Watchman.Forget(id)) Log.Write("watch: ended by the user"); }
+    public void Unwatch(string id) { if (id == "pack") { StopPack(); return; } _watched.Remove(id); if (Watchman.Forget(id)) Log.Write("watch: ended by the user"); }
 
     /// The screen as the model sees it for a task, and the window it is about when something lies over that.
     async System.Threading.Tasks.Task<(List<byte[]>?, string?)> LookFor(Vigil v)
@@ -114,7 +114,7 @@ public sealed partial class AppState
 
     void RingPhones(Alarm a, string text)
     {
-        var title = a.Kind switch { "timer" => "Timer", "alarm" => "Alarm", "reminder" => "Reminder", _ => "What you waited for" };
+        var title = a.Kind switch { "timer" => "Timer", "alarm" => "Alarm", "reminder" => "Reminder", "pack" => "The pack is back", _ => "What you waited for" };
         foreach (var d in BellsFor(null)) Bells.Ring(d, a.Kind, T(title), text, a.Kind is "timer" or "alarm" ? TimeSpan.FromMinutes(20) : TimeSpan.FromHours(24), Environment.TickCount64);
     }
 

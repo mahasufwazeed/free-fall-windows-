@@ -55,9 +55,11 @@ public static class Win32
     [DllImport(U)] public static extern bool SetForegroundWindow(nint h);
     [DllImport(U)] public static extern bool BringWindowToTop(nint h);
     [DllImport(U)] public static extern bool ShowWindow(nint h, int cmd);
+    [DllImport(U)] public static extern nint SetFocus(nint h);
     [DllImport(U)] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
     [DllImport(U)] public static extern nint WindowFromPoint(POINT p);
     [DllImport(U)] public static extern nint GetAncestor(nint h, uint flags);
+    [DllImport(U)] public static extern bool IsChild(nint parent, nint h);
     [DllImport(U)] public static extern bool ScreenToClient(nint h, ref POINT p);
     [DllImport(U)] public static extern bool GetCursorPos(out POINT p);
     [DllImport(U, SetLastError = true)] public static extern bool PostMessageW(nint h, uint m, nint w, nint l);

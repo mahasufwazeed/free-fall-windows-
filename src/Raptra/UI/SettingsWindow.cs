@@ -193,7 +193,7 @@ public sealed partial class SettingsWindow : Hull
         Toggle(w, "Let the model see its drawings", "On: the drawings are in the screenshots, so the model can check where it drew. Private mode never includes them.", S.DrawingsVisible, v => { S.DrawingsVisible = v; _app.Save(session: true); });
         if (Feel.Rights.Length > 0) { var m = Section("What macOS allows"); foreach (var x in Feel.Rights) Add(m, Row(x.Name, x.Why, Allow(x))); }
         var o = Section("First start");
-        Add(o, Row("The five steps again", "Your settings and what you agreed to stay as they are.", Ui.Button("Run it again", () => Onboard?.Invoke())));
+        Add(o, Row($"The {(Feel.Rights.Length > 0 ? "six" : "five")} steps again", "Your settings and what you agreed to stay as they are.", Ui.Button("Run it again", () => Onboard?.Invoke())));
     }
     static T Named<T>(T e, string name) where T : FrameworkElement { AutomationProperties.SetName(e, name); return e; }
 

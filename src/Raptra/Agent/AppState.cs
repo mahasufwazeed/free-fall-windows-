@@ -156,6 +156,12 @@ public sealed partial class AppState : Observable, ISessionHost
             On(() => said.TrySetResult(Watched(q, window, _viaPhone ? _orderFrom : null)));
             return said.Task.Wait(4000) ? said.Task.Result : throw new LineException("open_failed: Raptra was busy, try it again");
         };
+        PackOrder.Begin = q =>
+        {
+            var said = new System.Threading.Tasks.TaskCompletionSource<string>();
+            On(() => { try { said.TrySetResult(PackWanted(q)); } catch (LineException e) { said.TrySetException(e); } });
+            return said.Task.Wait(4000) ? said.Task.GetAwaiter().GetResult() : throw new LineException("open_failed: Raptra was busy, try it again");
+        };
         Carried.Out = (what, window) => Carry(what, window, _viaPhone ? _orderFrom : null);
         _tick.Start();
         if (S.Onboarded) Connect();
@@ -190,6 +196,7 @@ public sealed partial class AppState : Observable, ISessionHost
             case Decision.Interrupt: Log.Write("stopped: you used the mouse or keyboard while it was working"); s?.Stop("user-input"); On(() => { Finish(false, "You took over"); Say(Status.Paused, "Paused. You took over"); }); break;
         }
         if (kind == UserEventKind.Escape) On(() => EscPressed?.Invoke());
+        if (_pupil is { } pupil && tag != Arbiter.EventTag && kind is not (UserEventKind.MouseMove or UserEventKind.Wheel)) Show(pupil, kind, vk);
     }
     public event Action? EscPressed;
     volatile bool _asking;
@@ -214,7 +221,8 @@ public sealed partial class AppState : Observable, ISessionHost
             if (Ringing is not null) Hush("stop");
             if (Assist != Assist.Off) Rest();
             _overlay.ClearDrawings(true);
-            if (!was) return;
+            if (Learning) { EndLesson("stop"); if (!was) { Say(Status.Idle, "I stopped watching", 3); return; } }
+            if (!was) { StopPack(); return; }
             Finish(false, "Stopped by you");
             Say(Status.Paused, "Stopped", 2.5);
         });
@@ -287,6 +295,7 @@ public sealed partial class AppState : Observable, ISessionHost
         var s = _session;
         _session = null;
         s?.Dispose();
+        PackAsksAgain();
         _connecting?.Cancel();
         if (hadTask) Finish(false, "Lost the brain while working");
         Confirming = null;
@@ -652,7 +661,7 @@ public sealed partial class AppState : Observable, ISessionHost
         _before.Clear();
         EndPlan(t, landed);
         Learn(t, landed, problem);
-        History.Add(t);
+        History.Add(t); MayBeHabit();
         Confirming = null;
         Elapsed = Clock(t.Seconds);
         Changed(nameof(Recent), nameof(Task));
@@ -773,7 +782,7 @@ public sealed partial class AppState : Observable, ISessionHost
             if (talk.Title() is { } about) t.Title = $"Live{(t.Title.EndsWith("phone") ? " on the phone" : "")}: {about}";
         }
         if (t.Steps.Count > 0) t.Answer = $"{(t.Steps.Count == 1 ? "1 step" : $"{t.Steps.Count} steps")}, {(failed == 0 ? "all worked" : $"{failed} did not work")}";
-        History.Add(t);
+        History.Add(t); MayBeHabit();
         Changed(nameof(Recent));
     }
 
@@ -817,6 +826,10 @@ public sealed partial class AppState : Observable, ISessionHost
         Timed();
         LookAtClock();
         LookAtWatch();
+        LookAtPack();
+        LookAtNumbers();
+        LookAtLesson();
+        LookForHabits();
         LookAfterTalk();
         LookAfterCall();
         LookAfterLiveAnswer();

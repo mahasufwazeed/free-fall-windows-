@@ -1,0 +1,58 @@
+# Tries Raptra with a real mouse and keyboard on GitHub's Windows machines, so that nobody has to leave their PC for it. It publishes nothing.
+name: Windows, mouse and keyboard
+on:
+  workflow_dispatch:
+    inputs:
+      suites:
+        description: Only these groups, such as "chats flows"
+        default: ''
+  push: # when this file changes
+    paths: [.github/workflows/windows-hands.yml]
+permissions:
+  contents: read
+jobs:
+  hands:
+    strategy:
+      fail-fast: false
+      matrix: # each on a machine of its own: they need the front window
+        suites: [background covered, private guide flows enter, call sentences phone, tools, web, live asks closing direct, chats, chats drive, long workflows memory tamil, files vigil watch locks, pack numbers, lessons, habits]
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - name: The app and its tests
+        run: dotnet build tests/Raptra.Tests/Raptra.Tests.csproj --artifacts-path out --nologo -v q
+      - name: The brain, from the published setup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R ${{ github.repository }} -p RaptraSetup.exe -D out/setup
+          MSYS_NO_PATHCONV=1 out/setup/RaptraSetup.exe /S /FILESONLY "/D=$(cygpath -w "$PWD/out/last")"
+          for n in $(seq 1 60); do [ -f out/last/brain/python/python.exe ] && [ -f out/last/Uninstall.exe ] && break; sleep 2; done; sleep 5
+          app=out/bin/Raptra/debug; cp -r out/last/brain out/last/hear $app/; HEAR=$PWD/out/last/hear sh tools/speech.sh $app; ls $app
+      - name: A screen of the usual size
+        shell: powershell
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force; Get-DisplayResolution
+      - name: Mouse and keyboard
+        run: |
+          only="${{ inputs.suites }}"; mkdir -p out/seen out/work; bad=0
+          for s in ${{ matrix.suites }}; do
+            [ -z "$only" ] || case " $only " in *" $s "*) ;; *) continue;; esac
+            E2E_IDLE=3 E2E_QUIET=0 E2E_WAIT=60 timeout 900 out/bin/Raptra.Tests/debug/Raptra.Tests.exe e2e "$(cygpath -w $PWD/out/bin/Raptra/debug/Raptra.exe)" "$(cygpath -w $PWD/out/work)" $s > out/seen/$s.txt 2>&1 || true
+            cp out/work/e2e-data/raptra.log out/seen/$s.log 2>/dev/null || true
+            grep -a "FAIL\|passed\|STOPPED\|SKIPPED\|xception" out/seen/$s.txt | sed "s/^/$s: /"
+            grep -aq "[1-9][0-9]* passed, 0 failed" out/seen/$s.txt || { bad=1; tail -n 15 out/seen/$s.txt; }
+          done
+          exit $bad
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hands-${{ strategy.job-index }}
+          path: out/seen
+          retention-days: 7

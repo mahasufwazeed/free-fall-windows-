@@ -10,8 +10,8 @@
     <RootNamespace>Raptra</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\raptra.ico</ApplicationIcon>
-    <Version>1.3.0</Version>
-    <FileVersion>1.3.0.0</FileVersion>
+    <Version>1.4.0</Version>
+    <FileVersion>1.4.0.0</FileVersion>
     <Product>Raptra</Product>
     <AssemblyTitle>Raptra</AssemblyTitle>
     <Description>Talk. It clicks. Raptra.</Description>
@@ -31,6 +31,6 @@
     <Resource Include="Assets\*.png" />
     <Resource Include="Assets\*.ico" />
   </ItemGroup>
-  <ItemGroup><Content Include="raptra_windows.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_tongue.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_live.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_files.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_watch.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_agent.py" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup><Content Include="raptra_windows.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_tongue.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_live.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_files.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_watch.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_pack.py" CopyToOutputDirectory="PreserveNewest" /><Content Include="raptra_windows_agent.py" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="Raptra.Tests" /></ItemGroup>
 </Project>
