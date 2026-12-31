@@ -4,6 +4,7 @@
   "installCommand": "",
   "buildCommand": "node publish.mjs",
   "outputDirectory": "out",
+  "cleanUrls": true,
   "git": { "deploymentEnabled": { "**": false, "main": true } },
   "headers": [
     {

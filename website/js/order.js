@@ -4,11 +4,11 @@ import { understand } from './words.js'
 
 const $ = s => document.querySelector(s), nap = ms => new Promise(r => setTimeout(r, ms)), calm = matchMedia('(prefers-reduced-motion: reduce)')
 const SAY = {
-  en: { here: 'Here it is.', done: 'Done.', no: 'Left alone.', lost: 'That is an order for the real Raptra. This page knows these:', help: 'Try one of these:', listen: 'I am listening', deaf: 'I could not hear anything. Type it instead?', blocked: 'Your browser does not let this page use the microphone.', read: 'Listen.', mute: 'Your browser has no voice.', bye: 'Stopped.', load: 'The download starts.', cheer: 'Happy New Year! May your PC do the boring part.', ask: n => `Press “${n}”?`, yes: 'Do it now', nope: 'No' },
-  ta: { here: 'இதோ.', done: 'முடிந்தது.', no: 'அப்படியே விட்டுவிட்டேன்.', lost: 'இந்த ஆணை உண்மையான Raptra-வுக்கு. இந்தப் பக்கத்துக்கு இவை தெரியும்:', help: 'இவற்றில் ஒன்றைச் சொல்லிப் பாருங்கள்:', listen: 'கேட்கிறேன்', deaf: 'எதுவும் கேட்கவில்லை. தட்டச்சு செய்கிறீர்களா?', blocked: 'இந்தப் பக்கம் மைக்கைப் பயன்படுத்த உங்கள் உலாவி அனுமதிக்கவில்லை.', read: 'கேளுங்கள்.', mute: 'உங்கள் உலாவியில் குரல் இல்லை.', bye: 'நிறுத்திவிட்டேன்.', load: 'பதிவிறக்கம் தொடங்குகிறது.', cheer: 'இனிய புத்தாண்டு நல்வாழ்த்துகள்!', ask: n => `“${n}” அழுத்தவா?`, yes: 'இப்போதே செய்', nope: 'வேண்டாம்' },
+  en: { here: 'Here it is.', done: 'Done.', no: 'Left alone.', lost: 'That is an order for the real Raptra. This page knows these:', help: 'Try one of these:', listen: 'I am listening', deaf: 'I could not hear anything. Type it instead?', blocked: 'Your browser does not let this page use the microphone.', read: 'Listen.', mute: 'Your browser has no voice.', bye: 'Stopped.', load: 'The download starts.', scan: 'Point the camera of your iPhone at it.', cheer: 'Happy New Year! May your PC do the boring part.', ask: n => `Press “${n}”?`, yes: 'Do it now', nope: 'No' },
+  ta: { here: 'இதோ.', done: 'முடிந்தது.', no: 'அப்படியே விட்டுவிட்டேன்.', lost: 'இந்த ஆணை உண்மையான Raptra-வுக்கு. இந்தப் பக்கத்துக்கு இவை தெரியும்:', help: 'இவற்றில் ஒன்றைச் சொல்லிப் பாருங்கள்:', listen: 'கேட்கிறேன்', deaf: 'எதுவும் கேட்கவில்லை. தட்டச்சு செய்கிறீர்களா?', blocked: 'இந்தப் பக்கம் மைக்கைப் பயன்படுத்த உங்கள் உலாவி அனுமதிக்கவில்லை.', read: 'கேளுங்கள்.', mute: 'உங்கள் உலாவியில் குரல் இல்லை.', bye: 'நிறுத்திவிட்டேன்.', load: 'பதிவிறக்கம் தொடங்குகிறது.', scan: 'உங்கள் iPhone கேமராவை இதன் மேல் காட்டுங்கள்.', cheer: 'இனிய புத்தாண்டு நல்வாழ்த்துகள்!', ask: n => `“${n}” அழுத்தவா?`, yes: 'இப்போதே செய்', nope: 'வேண்டாம்' },
 }
 const day = new Date(), party = day.getMonth() === 11 && day.getDate() > 27 || day.getMonth() === 0 && day.getDate() < 8
-const HINTS = ['Take me to the downloads', 'Press Send', 'What is 15 percent of 240?', party ? 'Happy New Year' : 'Make the eyes blue', 'டவுன்லோட் காட்டு']
+const HINTS = ['Take me to the downloads', 'Show the workflows', 'Press Send', 'What is 15 percent of 240?', party ? 'Happy New Year' : 'Make the eyes blue', 'டவுன்லோட் காட்டு']
 
 export function obey(bird, { mine }) {
   const dock = $('#dock'), form = $('#order'), field = $('#say'), box = $('#answer'), line = $('#answer p'), row = $('#answer .row'), yes = $('#yes'), no = $('#no'), left = $('#answer .left'), hints = $('#hints'), mic = $('#mic'), lang = $('#lang')
@@ -23,11 +23,11 @@ export function obey(bird, { mine }) {
   const shown = e => e.offsetParent !== null || e.closest('.top')
   function things() {
     const all = new Map(), list = [], add = (kind, e, names, id) => { all.set(id, e); list.push({ kind, names: names.filter(Boolean), id }) }
-    document.querySelectorAll('[data-names]').forEach(e => add('part', e, [e.dataset.names, ...e.dataset.names.split(' '), e.querySelector('h1, h2')?.innerText], e.id || e.className.split(' ')[0]))
+    document.querySelectorAll('[data-names]').forEach(e => add('part', e, [e.dataset.names, ...e.dataset.names.split(' '), e.querySelector('h1, h2, h3')?.innerText], e.id || e.className.split(' ')[0]))
     document.querySelectorAll('.faq details').forEach((e, i) => add('question', e, [e.querySelector('summary').innerText, e.innerText], `faq-${i}`))
     document.querySelectorAll('main a, main button, main summary, .top a, footer a').forEach((e, i) => { const n = name(e); if (n && shown(e) && !e.closest('.faq')) add('button', e, [n], `b-${i}`) })
     const file = f => $(`a[data-file="${f}"]`)
-    all.set('get-mine', mine); all.set('get-windows', file('RaptraSetup.exe')); all.set('get-android', file('Raptra-Android.apk')); all.set('get-mac', file('Raptra-Mac-Apple.zip')); all.set('get-mac-intel', file('Raptra-Mac-Intel.zip')); all.set('get-ios', $('#ios-get'))
+    all.set('get-mine', mine); all.set('get-windows', file('RaptraSetup.exe')); all.set('get-android', file('Raptra-Android.apk')); all.set('get-mac', file('Raptra-Mac-Apple.zip')); all.set('get-mac-intel', file('Raptra-Mac-Intel.zip')); all.set('get-ios', $('#ios-get').hidden ? $('#ios-code') : $('#ios-get'))
     return { all, list }
   }
 
@@ -81,12 +81,12 @@ export function obey(bird, { mine }) {
     if (settle && /^(no|cancel|stop|வேண்டாம்|இல்லை)$/i.test(text)) { settle(false); field.value = ''; return }
     settle?.(false); hints.hidden = true; field.value = ''; field.blur(); open = keep = false; speechSynthesis?.cancel()
     const { all, list } = things(), o = understand(text, list), w = words = o.ta ? SAY.ta : SAY.en, e = all.get(o.id); state('thinking')
-    if (o.do === 'go') { const head = e.querySelector('h1, h2'); return strike(e, { ta: o.ta, look: head, say: w.here }) }
+    if (o.do === 'go') { const head = e.querySelector('h1, h2, h3'); return strike(e, { ta: o.ta, look: head, say: w.here }) }
     if (o.do === 'faq') return strike(e, { ta: o.ta, look: e.querySelector('summary'), say: w.here, done: () => { e.open = true } })
     if (o.do === 'ask' || o.do === 'press') {
-      const out = e.tagName === 'A' && !e.getAttribute('href').startsWith('#'), file = !!e.dataset.file || e === mine && /download\//.test(e.href)
+      const out = e.tagName === 'A' && /^https?:/.test(e.getAttribute('href')), file = !!e.dataset.file || e === mine && /download\//.test(e.href)
       if (e.id === 'send') { return strike(e, { ta: o.ta, risky: !o.now, done: () => { $('#sent').textContent = 'Sent. Well, almost: this mail is only drawn.' } }, o.now) }
-      return strike(e, { ta: o.ta, risky: out && e.id !== 'ios-get' || file, say: file ? w.load : w.done, done: () => e.click() }, o.now)
+      return strike(e, { ta: o.ta, risky: out && e.id !== 'ios-get' || file, say: file ? w.load : e.id === 'ios-code' ? w.scan : w.done, done: () => e.click() }, o.now)
     }
     if (o.do === 'say') return tell(o.time ? new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : o.text, 'done', true)
     if (o.do === 'eyes') { colour = o.colour === EYES.ready ? null : o.colour; bird.beat(); return tell(w.done, colour ?? 'ready') }

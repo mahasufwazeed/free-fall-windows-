@@ -6,12 +6,19 @@ const root = import.meta.dirname, out = join(root, 'out'), host = process.argv[2
 if (host && !/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/[\w/-]*)?$/i.test(host)) throw new Error(`Not an address: ${host}`)
 
 rmSync(out, { recursive: true, force: true }); mkdirSync(out)
-for (const f of ['404.html', 'LICENSE', 'robots.txt', 'site.css', 'fonts', 'js', 'pictures']) cpSync(join(root, f), join(out, f), { recursive: true })
-let page = readFileSync(join(root, 'index.html'), 'utf8')
-if (host) {
-  const at = `https://${host.replace(/\/$/, '')}`, picture = '<meta property="og:image" content="pictures/share.jpg">'
-  if (!page.includes(picture)) throw new Error('The line with og:image is not in index.html')
-  page = page.replace(picture, `<link rel="canonical" href="${at}/">\n<meta property="og:url" content="${at}/">\n<meta property="og:image" content="${at}/pictures/share.jpg">\n<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">`)
+for (const f of ['404.html', 'LICENSE', 'robots.txt', 'site.css', 'manual.css', 'fonts', 'js', 'pictures']) cpSync(join(root, f), join(out, f), { recursive: true })
+const at = `https://${host.replace(/\/$/, '')}`
+for (const [name, path] of [['index.html', '/'], ['manual.html', '/manual']]) {
+  let page = readFileSync(join(root, name), 'utf8')
+  if (host) {
+    const picture = '<meta property="og:image" content="pictures/share.jpg">'
+    if (!page.includes(picture)) throw new Error(`The line with og:image is not in ${name}`)
+    page = page.replace(picture, `<link rel="canonical" href="${at}${path}">\n<meta property="og:url" content="${at}${path}">\n<meta property="og:image" content="${at}/pictures/share.jpg">\n<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">`)
+  }
+  writeFileSync(join(out, name), page)
 }
-writeFileSync(join(out, 'index.html'), page)
+if (host) { // what search engines look for
+  writeFileSync(join(out, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${at}/</loc></url><url><loc>${at}/manual</loc></url></urlset>\n`)
+  writeFileSync(join(out, 'robots.txt'), `${readFileSync(join(root, 'robots.txt'), 'utf8').trim()}\nSitemap: ${at}/sitemap.xml\n`)
+}
 console.log(host ? `Ready in out/ for https://${host}` : 'Ready in out/. No address was given, so shared links show no picture.')

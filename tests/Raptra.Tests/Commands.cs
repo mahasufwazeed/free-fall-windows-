@@ -10,6 +10,8 @@ namespace Raptra.Tests;
 /// Direct commands: what counts as one, what must go to the model, and whether Windows really does it.
 static class Commands
 {
+    static string Here([System.Runtime.CompilerServices.CallerFilePath] string file = "") => file;
+
     public static void Run(Action<string, bool, object?> check)
     {
         string[] apps = ["notepad", "google chrome", "calculator", "file explorer", "microsoft word"];
@@ -53,6 +55,17 @@ static class Commands
         foreach (var (what, words) in Raptra.UI.SettingsWindow.Sayings)
             foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(words, "“(.+?)”"))
                 check($"Settings, {what}: {m.Groups[1].Value}", Quick.Parse(m.Groups[1].Value, all) is { Count: 1 }, null);
+
+        // And so does the website: which steps of its workflows the PC does alone, and what its manual says that it understands
+        var site = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Here())!, "..", "..", "website");
+        if (File.Exists(System.IO.Path.Combine(site, "index.html")))
+        {
+            var steps = System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(System.IO.Path.Combine(site, "index.html")), "<li data-by=\"(pc|model)\">(.+?)</li>");
+            check("The website shows workflows", steps.Count > 10, steps.Count);
+            foreach (System.Text.RegularExpressions.Match m in steps) check($"Website, workflows: {m.Groups[2].Value}: {m.Groups[1].Value}", Quick.Parse(m.Groups[2].Value, all) is { Count: > 0 } == (m.Groups[1].Value == "pc"), Read(m.Groups[2].Value, all));
+            var manual = File.ReadAllText(System.IO.Path.Combine(site, "manual.html")); var from = manual.IndexOf("id=\"words\""); var words = manual[from..manual.IndexOf("</table>", from)];
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(words, "“(.+?)”")) check($"Website, manual: {m.Groups[1].Value}", Quick.Parse(m.Groups[1].Value, all) is { Count: 1 }, Read(m.Groups[1].Value, all));
+        }
 
         // Needs understanding, so not for here
         foreach (var t in (string[])["write an email to my manager", "open the latest email from Anna", "close all the windows except the browser", "summarise this page", "what is this error about", "reply to Anna that I am late", "type a reply to Anna",

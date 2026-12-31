@@ -1,6 +1,8 @@
 import { crest } from './crest.js'
 import { obey } from './order.js'
 import { mine, newest } from './downloads.js'
+import { flows, tabs } from './flows.js'
+import { news } from './new.js'
 
 const $ = (s, at = document) => at.querySelector(s), $$ = (s, at = document) => [...at.querySelectorAll(s)]
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
@@ -61,39 +63,44 @@ new ResizeObserver(() => { measure(); calm.matches ? act(1) : scrolled() }).obse
 calm.addEventListener('change', () => location.reload())
 
 /* ---------- what you can send it after ---------- */
-const orders = $$('.orders li')
+const orders = $$('.orders ul > li')
 const choose = li => orders.forEach(o => { o.classList.toggle('on', o === li); $('button', o).setAttribute('aria-expanded', o === li) })
 orders.forEach(li => { $('button', li).onclick = () => choose(li) })
 
+/* ---------- what is new, and the workflows ---------- */
+news(page.ask); flows(page.ask)
+
+/* ---------- beside the others: a phone shows one of them at a time ---------- */
+$$('input[name=versus]').forEach(i => { i.onchange = () => { $('.compare table').dataset.show = i.value } })
+
 /* ---------- the phones ---------- */
 const picks = $$('.picks button'), phones = $$('.fan figure'), fan = $('.fan'); let front = 0
-function show(i, focus) {
-  front = (i + picks.length) % picks.length
-  picks.forEach((b, k) => { b.setAttribute('aria-selected', k === front); b.tabIndex = k === front ? 0 : -1 })
+const show = tabs($('.picks'), i => {
+  front = i
   phones.forEach((f, k) => { let d = k - front; const n = phones.length; if (d > n / 2) d -= n; if (d < -n / 2) d += n; const a = Math.abs(d); f.style.setProperty('--d', d); f.style.setProperty('--a', a); f.style.zIndex = 10 - a; f.style.opacity = a > 2 ? 0 : 1; f.style.pointerEvents = a > 2 ? 'none' : ''; f.setAttribute('aria-hidden', k !== front) })
-  $('.pick-text').textContent = picks[front].dataset.text; if (focus) picks[front].focus({ preventScroll: true })
-}
-picks.forEach((b, i) => { b.onclick = () => show(i) }); phones.forEach((f, i) => { f.onclick = () => show(i) })
-$('.picks').onkeydown = e => { const by = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (by) { e.preventDefault(); show(front + by, true) } }
+  $('.pick-text').textContent = picks[front].dataset.text
+})
+phones.forEach((f, i) => { f.onclick = () => show(i) })
 let from = null
 fan.addEventListener('touchstart', e => { from = e.touches[0] }, { passive: true })
 fan.addEventListener('touchend', e => { const t = e.changedTouches[0], dx = t.clientX - from.clientX; if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(t.clientY - from.clientY) * 1.4) show(front - Math.sign(dx)) }, { passive: true })
-show(0)
 
 /* ---------- what leaves the PC ---------- */
 const leaves = () => { const brain = $('input[name=brain]:checked').value; $$('.privacy td').forEach(td => { td.textContent = td.dataset.both ?? td.dataset[brain] }) }
 $$('input[name=brain]').forEach(i => { i.onchange = leaves }); leaves()
 
+/* ---------- open source ---------- */
+$('#copy').onclick = async e => { const b = e.currentTarget; try { await navigator.clipboard.writeText($('#clone').textContent); b.textContent = 'Copied' } catch { getSelection().selectAllChildren($('#clone')); b.textContent = 'Press Ctrl C' } setTimeout(() => { b.textContent = 'Copy' }, 2500) }
+
 /* ---------- downloads ---------- */
-const you = await mine(), list = $('#list'), get = $('#main-get'), iosGet = $('#ios-get'), iosCode = $('#ios-code')
-const yours = $(`article[data-os="${you.os}"]`); yours?.classList.add('yours'); if (yours) list.prepend(yours)
-if (you.os === 'mac' && you.intel) { const [a, b] = $$('.get .btn', yours); a.classList.add('line'); b.classList.remove('line') }
+const you = await mine(), list = $('#list'), get = $('#main-get'), iosGet = $('#ios-get')
+const yours = $(`article[data-os="${you.os}"]`); if (yours) { yours.classList.add('yours'); list.prepend(yours) }
+if (you.os === 'mac' && you.intel) { const [a, b] = $$('.btn', yours); a.classList.add('line'); b.classList.remove('line') }
 const mainFile = { windows: 'RaptraSetup.exe', android: 'Raptra-Android.apk', mac: you.intel ? 'Raptra-Mac-Intel.zip' : 'Raptra-Mac-Apple.zip' }[you.os], label = { windows: 'Download for Windows', android: 'Download for Android', mac: 'Download for Mac', ios: 'Get it on this iPhone' }[you.os]
 if (mainFile) get.href = $(`a[data-file="${mainFile}"]`).href; else if (you.os === 'ios') { get.href = iosGet.href; $('use', get).setAttribute('href', '#i-phone') } else get.href = '#download'
 $('span', get).textContent = label ?? 'See all downloads'
-// An iPhone opens the page at once. Everything else shows the code for its camera.
-if (you.os === 'ios') $('span', iosGet).textContent = 'Open it on this iPhone'
-else iosGet.onclick = e => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); iosCode.hidden = !iosCode.hidden; iosGet.setAttribute('aria-expanded', !iosCode.hidden) }
+// An iPhone cannot scan itself: it gets a button. Everything else shows the code.
+iosGet.hidden = you.os !== 'ios'
 newest().then(r => {
   if (!r) return
   $$('[data-version]').forEach(e => { e.textContent = r.version })

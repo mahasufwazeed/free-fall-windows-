@@ -7,18 +7,19 @@ import { join } from 'node:path'
 import { fits, sum, understand } from '../website/js/words.js'
 import { mine, newest } from '../website/js/downloads.js'
 
-const root = join(import.meta.dirname, '../website'), html = readFileSync(join(root, 'index.html'), 'utf8'), css = readFileSync(join(root, 'site.css'), 'utf8')
+const root = join(import.meta.dirname, '../website'), html = readFileSync(join(root, 'index.html'), 'utf8'), css = readFileSync(join(root, 'site.css'), 'utf8'), manual = readFileSync(join(root, 'manual.html'), 'utf8')
 const words = s => s.replace(/<[^>]+>/g, ' ').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
 
 // The same list the page makes of itself, read from its source.
 const what = []
-for (const m of html.matchAll(/<(?:section|div) class="([^"]+)"(?: id="([^"]+)")? data-names="([^"]+)"[^>]*>([\s\S]*?)<\/h[12]>/g)) what.push({ kind: 'part', id: m[2] ?? m[1].split(' ')[0], names: [m[3], ...m[3].split(' '), words(m[4].slice(m[4].lastIndexOf('<h')))] })
-let q = 0; for (const m of html.matchAll(/<details><summary>([^<]+)<\/summary><p>(.*?)<\/p>/g)) what.push({ kind: 'question', id: `faq-${q++}`, names: [m[1], `${m[1]} ${words(m[2])}`] })
-for (const name of ['How it works', 'Phone', 'GitHub', 'Get Raptra', 'All devices', 'Send', 'Download for Windows', 'Download for Android', 'Portfolio', 'LinkedIn', 'What is new in this version', 'All orders in the handbook', 'Contributing']) what.push({ kind: 'button', id: name, names: [name] })
+for (const m of html.matchAll(/<(?:section|div|article) class="([^"]+)"(?: id="([^"]+)")? data-names="([^"]+)"[^>]*>([\s\S]*?)<\/h[123]>/g)) what.push({ kind: 'part', id: m[2] ?? m[1].split(' ')[0], names: [m[3], ...m[3].split(' '), words(m[4].slice(m[4].lastIndexOf('<h')))] })
+let q = 0; for (const m of html.slice(html.indexOf('class="faq"')).matchAll(/<details><summary>([^<]+)<\/summary><p>(.*?)<\/p>/g)) what.push({ kind: 'question', id: `faq-${q++}`, names: [m[1], `${m[1]} ${words(m[2])}`] })
+for (const name of ['What is new', 'Workflows', 'Compare', 'Phone', 'Open source', 'Manual', 'Get Raptra', 'See the code', 'Take part', 'Open the manual', 'All devices', 'Send', 'Download for Windows', 'Download for Android', 'Portfolio', 'LinkedIn', 'What is new in this version', 'All orders in the handbook', 'Contributing']) what.push({ kind: 'button', id: name, names: [name] })
 const go = text => { const o = understand(text, what); return `${o.do}${o.id ? ` ${o.id}` : ''}${o.to ? ` ${o.to}` : ''}${o.now ? ' now' : ''}` }
 
 test('orders to go somewhere', () => {
   const want = { 'take me to the downloads': 'go download', 'Show me the downloads': 'go download', 'go to the phone part': 'go phone', 'where is privacy': 'go privacy', 'show safety': 'go safety', questions: 'go questions', 'who made this': 'go maker', 'how it works': 'go strike', 'show me how it works': 'go strike', stances: 'go stances', 'டவுன்லோட் காட்டு': 'go download', 'go to the top': 'scroll top', 'scroll down': 'scroll down', 'scroll up': 'scroll up', 'கீழே போ': 'scroll down', 'go to the end': 'scroll end' }
+  Object.assign(want, { 'show the workflows': 'go workflows', 'what is new': 'go new', 'show me the comparison': 'go compare', 'show the advantages': 'go why', 'take me to the manual': 'go first', 'show me how to use it': 'go first', 'show me the source code': 'go open', 'open source': 'go open', 'go to the pack': 'go pack', 'show numbers': 'go numbers' })
   for (const [say, is] of Object.entries(want)) assert.equal(go(say), is, say)
 })
 test('downloads ask first, unless told to do it now', () => {
@@ -60,32 +61,46 @@ test('takes only a clean answer from GitHub', async () => {
 })
 
 test('everything the page points to is there', () => {
-  const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1])); assert.equal(ids.size, [...html.matchAll(/\bid="/g)].length, 'an id is there twice')
-  for (const [, to] of html.matchAll(/(?:href|for|aria-controls)="#?([^"]+)"/g)) if (!/[/.:]/.test(to)) assert.ok(ids.has(to), `#${to}`)
-  for (const [, f] of html.matchAll(/(?:src|href|content)="((?:pictures|fonts|js)\/[^"]+|site\.css)"/g)) assert.ok(existsSync(join(root, f)), f)
+  const all = page => { const ids = new Set([...page.matchAll(/\bid="([^"]+)"/g)].map(m => m[1])); assert.equal(ids.size, [...page.matchAll(/\bid="/g)].length, 'an id is there twice'); return ids }, home = all(html), book = all(manual)
+  for (const [page, ids] of [[html, home], [manual, book]]) {
+    for (const [, to] of page.matchAll(/(?:href|for|aria-controls|aria-labelledby|aria-describedby)="#?([^"]+)"/g)) if (!/[/.:]/.test(to)) assert.ok(ids.has(to), `#${to}`)
+    for (const [, to] of page.matchAll(/href="manual\.html#([^"]+)"/g)) assert.ok(book.has(to), `manual #${to}`)
+    for (const [, to] of page.matchAll(/href="\.\/#([^"]+)"/g)) assert.ok(home.has(to), `front page #${to}`)
+    for (const [, f] of page.matchAll(/(?:src|href|content)="((?:pictures|fonts|js)\/[^"]+|\w+\.css)"/g)) assert.ok(existsSync(join(root, f)), f)
+    for (const i of page.match(/<img [^>]*>/g)) assert.match(i, /class="still".*alt=""|alt="[^"]+"/, i.slice(0, 60))
+    for (const a of page.matchAll(/href="(http[^"]+)"/g)) assert.match(a[1], /^https:/)
+  }
+  for (const f of readdirSync(join(root, 'pictures'))) assert.ok(`${html}${manual}${css}`.includes(`pictures/${f}`), `nobody shows ${f}`)
   for (const [, f] of css.matchAll(/url\(([^)#]+)\)/g)) assert.ok(existsSync(join(root, f)), f)
-  for (const js of readdirSync(join(root, 'js'))) for (const [, id] of readFileSync(join(root, 'js', js), 'utf8').matchAll(/\$\('#([\w-]+)/g)) assert.ok(ids.has(id), `${js}: #${id}`)
-  for (const i of html.match(/<img [^>]*>/g)) assert.match(i, /class="still".*alt=""|alt="[^"]+"/, i.slice(0, 60))
-  for (const a of html.matchAll(/href="(http[^"]+)"/g)) assert.match(a[1], /^https:/)
+  for (const js of readdirSync(join(root, 'js'))) for (const [, id] of readFileSync(join(root, 'js', js), 'utf8').matchAll(/\$\('#([\w-]+)/g)) assert.ok((js === 'manual.js' ? book : home).has(id), `${js}: #${id}`)
 })
 test('each download has its file name, size and fingerprint', () => {
   for (const f of ['RaptraSetup.exe', 'Raptra-Android.apk', 'Raptra-Mac-Apple.zip', 'Raptra-Mac-Intel.zip']) {
-    assert.ok(html.includes(`href="https://github.com/mahasufwazeed/raptra/releases/latest/download/${f}"`), f); assert.match(html, new RegExp(`data-size="${f}">\\d+ MB<`)); assert.match(html, new RegExp(`data-sum="${f}">[0-9a-f]{64}<`))
+    assert.ok(html.includes(`href="https://github.com/mahasufwazeed/raptra/releases/latest/download/${f}"`), f); assert.match(html, new RegExp(`data-size="${f}">\\d+ MB<`)); assert.match(html, new RegExp(`data-sum="${f}">[0-9a-f]{64}<`)); assert.ok(manual.includes(`releases/latest/download/${f}"`), `manual: ${f}`)
   }
+  // Both pages are made for the same version.
+  const of = page => [/data-version>([\d.]+)</.exec(page)[1], /data-sum="RaptraSetup\.exe">([0-9a-f]+)</.exec(page)[1]]; assert.deepEqual(of(html), of(manual))
+  // An iPhone gets its code without a click.
+  assert.match(html, /<figure class="code" id="ios-code"><img src="pictures\/iphone-code\.svg"/)
+})
+test('only characters that the fonts have', () => {
+  // As in the subsets that were made of Roboto Flex and Noto Sans Tamil.
+  for (const [name, page] of [['index.html', html], ['manual.html', manual]]) for (const c of new Set(words(page.replace(/<(script|style)[\s\S]*?<\/\1>/g, '')))) assert.match(c, /[ -~\u00a0©·×ÄÖÜäöüßé–—‘’“”…€→↗−•°\u0b80-\u0bff\u200c\u200d]/, `${name}: ${c}`)
 })
 test('it is light', () => {
   const all = d => readdirSync(join(root, d), { withFileTypes: true }).filter(e => e.name !== 'out').reduce((n, e) => n + (e.isDirectory() ? all(join(d, e.name)) : statSync(join(root, d, e.name)).size), 0)
-  assert.ok(all('.') < 900_000, `${all('.')} bytes`)
+  assert.ok(all('.') < 1_000_000, `${all('.')} bytes`)
 })
 test('publishing takes only what visitors need, with the full address', () => {
   const out = join(root, 'out'), run = (...a) => execFileSync(process.execPath, [join(root, 'publish.mjs'), ...a], { encoding: 'utf8', stdio: 'pipe', env: { ...process.env, VERCEL_PROJECT_PRODUCTION_URL: '' } })
   try {
     run('raptra.vercel.app'); const page = readFileSync(join(out, 'index.html'), 'utf8')
     assert.ok(page.includes('<meta property="og:image" content="https://raptra.vercel.app/pictures/share.jpg">')); assert.ok(page.includes('<link rel="canonical" href="https://raptra.vercel.app/">'))
-    assert.deepEqual(readdirSync(out).sort(), ['404.html', 'LICENSE', 'fonts', 'index.html', 'js', 'pictures', 'robots.txt', 'site.css'])
+    assert.deepEqual(readdirSync(out).sort(), ['404.html', 'LICENSE', 'fonts', 'index.html', 'js', 'manual.css', 'manual.html', 'pictures', 'robots.txt', 'site.css', 'sitemap.xml'])
     for (const [, f] of page.matchAll(/(?:src|href)="((?:pictures|fonts|js)\/[^"]+|site\.css)"/g)) assert.ok(existsSync(join(out, f)), f)
-    run(); assert.equal(readFileSync(join(out, 'index.html'), 'utf8'), html)
+    assert.ok(readFileSync(join(out, 'manual.html'), 'utf8').includes('<link rel="canonical" href="https://raptra.vercel.app/manual">')); assert.match(readFileSync(join(out, 'robots.txt'), 'utf8'), /Sitemap: https:\/\/raptra\.vercel\.app\/sitemap\.xml/)
+    run(); assert.equal(readFileSync(join(out, 'index.html'), 'utf8'), html); assert.equal(readFileSync(join(out, 'manual.html'), 'utf8'), manual)
     assert.throws(() => run('"><script>'))
   } finally { rmSync(out, { recursive: true, force: true }) }
-  const v = JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8')); assert.deepEqual(v.git.deploymentEnabled, { '**': false, main: true }); assert.equal(v.outputDirectory, 'out')
+  const v = JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8')); assert.deepEqual(v.git.deploymentEnabled, { '**': false, main: true }); assert.equal(v.outputDirectory, 'out'); assert.equal(v.cleanUrls, true)
 })
