@@ -32,6 +32,7 @@ main kbd { background: var(--ink); color: var(--bone); border-color: var(--ink);
 @media (max-width: 600px) {
   .beside, .shown, .picks-of div { grid-template-columns: 1fr; } .shown > i { rotate: 90deg; width: 26px; justify-self: center; } .phones { grid-template-columns: 1fr 1fr; } main th, main td { display: block; width: 100%; } main th { padding: 13px 0 2px; } main td { border: 0; padding: 0 0 13px; } main tr:last-child th { border-bottom: 0; } .blue { min-height: 0; } .toc { font-size: .96rem; }
 }
+@media (max-width: 359px) { .eyes { grid-template-columns: minmax(0, 1fr); } }
 @media print {
   :root { color-scheme: light; background: #fff; }
   @page { margin: 16mm 15mm; } .book, .cover { background: #fff; color: #000; } .top, .toc, .find, #found, footer, .skip { display: none !important; } .pages { display: block; padding: 0; } .wide { width: 100%; } .cover .wide { padding: 0; } .cover h1 { font-size: 44pt; } .cover .lead { margin: 8px 0 0; }
