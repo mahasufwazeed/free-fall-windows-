@@ -120,17 +120,26 @@ It speaks with the voice of your phone. In the settings of the app: only when yo
 
 ## What it needs
 
-- The PC is on, awake and unlocked, and Raptra is running. *Keep this PC awake* is in Settings > Phone. A locked PC does only what needs no screen, such as "mute".
-- Both are on the internet, each on whatever network it likes. Where a network lets only web pages through, as in some companies, hotels and mobile networks, the two meet over port 443.
+- The PC is on and somebody is signed in, and Raptra is running. With the first phone Raptra switches on *Start with Windows*, so it is there again after a restart, as soon as you have signed in. Plugged in, the PC does not fall asleep either. Both are in Settings > Phone, under *Found from anywhere*, and can be switched off.
+- A locked PC can be reached, but does only what needs no screen, such as "mute". *Never sleep or lock by itself* keeps it open.
+- Both are on the internet, each on whatever network it likes: another Wi-Fi, a hotspot, mobile data, another country. Where a network lets only web pages through, as in some companies, hotels and mobile networks, the two meet over port 443. Where it does not answer names, as happens with hotspots, they find the relays by the addresses that worked before, or ask elsewhere.
 - The PC needs a network that stays with it. A PC that is online through your phone's hotspot is offline as soon as you leave with the phone, and nothing can reach it then. Settings > Phone says so when it looks like that.
 - Your voice becomes text with the speech service of the phone. With Google's, that can happen at Google. In the live view only sentences go there, not the silence in between (Android 13 or newer; older phones beep now and then, and pause after a minute of silence).
 - With the Live model your voice goes from the phone, encrypted, to your PC, and from there to Google (Gemini) or OpenAI, together with one picture of the screen a second, as when you talk at the PC. That costs what Live costs there. Only the answer to a question of the PC is heard by the speech service of the phone.
 - The camera is only for the code. The app reads it on the phone, keeps no picture and sends nobody statistics. Without the camera you can paste the code.
+
+## When the PC is not there
+
+The phone then says why, since when, and what to do, usually within a few seconds: it was shut down or restarted, went to sleep, Raptra was closed, is being updated, or phones were switched off there. If the PC lost its power or its internet, it could not say so; then the phone knows since about when it has been out of reach. As soon as the PC is back, the two link again by themselves.
+
+For a PC or a Mac with Raptra 1.4.1 or newer, and the app 2.3.1 or newer.
 
 ## How they find each other
 
 The two meet at a relay on the internet, so nothing has to be changed in your router. Without a setting these are two free public ones, `broker.emqx.io` and `broker.hivemq.com` (port 8883, or 8084 and 8884 where that is blocked). The PC also listens at `public.cloud.shiftr.io` and `demo.tbmq.io`, which can be reached on port 443; a phone goes there when it does not find its PC within a few seconds. Nobody guarantees that they are always there; one of the four is enough. You can use your own MQTT relay instead (Settings > Phone > Your own relay), such as `user:password@relay.example.com:8883`.
 
 - Everything is encrypted on the phone and on the PC (P-256, AES-256-GCM, new keys for each connection). A relay sees that something is sent, how much, when and from which address, never what.
+- So that the phone can say why a PC is not there, the PC leaves a note at the relays: that it is there, or sleeps, was shut down or closed, and when. Only your phone can read it. It is written anew every two and a half minutes, and **Remove** deletes it.
+- The relays are found by their names, as everything on the internet. When your network does not know them, or what it says leads nowhere, Raptra asks Cloudflare (1.1.1.1) or Google (8.8.8.8) where these four free relays are. They see that somebody asks for them, and from which address. Nobody is asked about a relay of your own. Whoever answers has to show the certificate of the relay.
 - The code on the PC is good for five minutes and one phone. After that the phone has a secret of its own, in the Android Keystore; the PC keeps its copy in Windows Credential Manager.
 - A phone that is connected can ask for anything you can ask for at the PC. If you lose it, choose **Remove** in Settings > Phone.

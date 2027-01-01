@@ -10,8 +10,8 @@
     <RootNamespace>Raptra</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\raptra.ico</ApplicationIcon>
-    <Version>1.4.0</Version>
-    <FileVersion>1.4.0.0</FileVersion>
+    <Version>1.4.1</Version>
+    <FileVersion>1.4.1.0</FileVersion>
     <Product>Raptra</Product>
     <AssemblyTitle>Raptra</AssemblyTitle>
     <Description>Talk. It clicks. Raptra.</Description>

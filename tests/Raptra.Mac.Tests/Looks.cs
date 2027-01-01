@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Raptra.Agent;
 using Raptra.Core;
+using Raptra.Native;
 using Raptra.UI;
 
 namespace Raptra.Mac.Tests;
@@ -110,6 +111,10 @@ static class Looks
             Settle(500);
             Shoot(set, "settings-Phone-code");
             app.Phones.StopPairing();
+            app.S.Phones.Add(new PhoneDevice { Id = "looks", Name = "Pixel 9", Seen = DateTime.UtcNow });
+            set.Go("General"); set.Go("Phone");
+            Shoot(set, "settings-Phone-linked");
+            app.S.Phones.Clear();
             set.Close();
             var his = new HistoryWindow(app);
             his.Fill();
