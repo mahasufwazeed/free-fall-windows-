@@ -260,6 +260,7 @@ const keepShortcuts = now => { if (JSON.stringify(now) !== JSON.stringify(store.
 let late = 0, quietly = 0
 function opened(words, ok) { ui.opening = null; clearTimeout(late); ui.said = { words, ok }; clearTimeout(quietly); if (ok) quietly = setTimeout(() => { ui.said = null; changed() }, 5000) }
 function openApp(a) {
+  letGo()
   if (ui.opening) return
   ui.said = ui.problem = null
   ui.opening = a[0]
@@ -529,10 +530,12 @@ function sealPage(back) {
     act(both ? 'Unlock both' : any ? 'Unlock' : 'Lock display, keyboard and mouse', () => lock(any ? { display: false, input: false } : { display: true, input: true }), any ? '.high' : '.main.high', { disabled: !!ui.locking }), part('Only one of them'),
     choice('Display', 'Blurred at the PC. Here you see it clearly.', shown.display, v => lock({ ...shown, display: v })), choice('Keyboard and mouse', `They do nothing at the PC. This ${apple ? phone : 'phone'} works on.`, shown.input, v => lock({ ...shown, input: v })), note('Without the phone, signing in again at the PC ends both.')), ui.problem && note(ui.problem, 'bad')))
 }
+// A finger that stays on an app. Kept out of the drawing: the page can be drawn anew between the finger's coming and its going.
+let held = 0
+const letGo = () => clearTimeout(held)
 function shortcuts() {
   const chosen = store.shortcuts
-  let held = 0
-  const hold = { oncontextmenu: e => { e.preventDefault(); choose() }, onpointerdown: () => { held = setTimeout(choose, 600) }, onpointerup: () => clearTimeout(held), onpointerleave: () => clearTimeout(held), onpointercancel: () => clearTimeout(held) }
+  const hold = { oncontextmenu: e => { e.preventDefault(); choose() }, onpointerdown: () => { letGo(); held = setTimeout(choose, 600) }, onpointerup: letGo, onpointerleave: letGo, onpointercancel: letGo }
   return h('div', { key: 'apps' }, h('div.space', { css: { 'min-height': '44px' } }, part('Apps of the PC'), chosen.length > 0 && say('Change', choose, '.soft')),
     !chosen.length ? [note('Open them from here with one tap.'), h('div', { css: { height: '10px' } }), h('div.col', {}, act('Add apps', choose, '', {}, 'add'))]
       : [h('div.plates', {}, chosen.map(a => h('button.plate.cut' + (ui.opening === a[0] ? '.lit' : ''), { key: a[0], type: 'button', 'aria-label': `Open ${a[1]}`, disabled: !!ui.opening && ui.opening !== a[0], onclick: () => openApp(a), ...hold }, icon(a, LARGE), h('span', {}, a[1]), ui.opening === a[0] && hunt(22))), h('button.plate.cut', { key: 'add', type: 'button', 'aria-label': 'Add apps', onclick: choose }, h('span.icon.accent', {}, sign('add', 26)), h('span', {}, 'Add'))),

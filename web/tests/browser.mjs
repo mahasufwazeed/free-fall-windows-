@@ -66,6 +66,15 @@ export async function type(words) {
   await send('Input.insertText', { text: words })
   await wait(60)
 }
+/** A finger that stays down for a while, and what happens meanwhile. */
+export async function press(name, meanwhile, ms) {
+  const at = await until(`“${name}”`, () => run(name => { const b = [...document.querySelectorAll('button')].find(b => !b.closest('[inert]') && !b.disabled && b.getAttribute('aria-label') === name); if (!b) return null; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } }, name))
+  const mouse = type => send('Input.dispatchMouseEvent', { type, ...at, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 })
+  await mouse('mousePressed')
+  await meanwhile?.()
+  await wait(ms)
+  await mouse('mouseReleased')
+}
 export const enter = () => send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
 /** What an iPhone's keyboard says when it names no key. */
 export const onlyBreak = () => run(() => { document.activeElement.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertLineBreak', bubbles: true, cancelable: true })) })
