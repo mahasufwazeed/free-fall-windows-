@@ -17,6 +17,7 @@ if (args is ["fixture", ..]) return Raptra.Tests.Fixture.Run(args[1..]);
 if (args is ["select", var place2]) return Raptra.Tests.Lists.Select(place2);
 if (args is ["chat", var place3]) return Raptra.Tests.Chats.Read(place3);
 if (args is ["lists", ..]) return Raptra.Tests.Lists.Run(args[1..]);
+if (args is ["found", var exe, var work]) return Raptra.Tests.EndToEnd.Found(exe, work);
 if (args is ["e2e", ..]) return Raptra.Tests.EndToEnd.Run(args[1..]);
 if (args is ["press", var place]) return Raptra.Tests.Pictures.Press(place);
 if (args is ["looks", var album]) return Raptra.Tests.Looks.Run(album);
