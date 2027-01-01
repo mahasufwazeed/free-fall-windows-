@@ -870,6 +870,7 @@ public sealed partial class AppState : Observable, ISessionHost
     {
         _tick.Stop();
         LeaveLocked();
+        _phones?.Farewell(LastEnd.Word);
         _phones?.Dispose();
         Memory.Dispose();
         _session?.Dispose();

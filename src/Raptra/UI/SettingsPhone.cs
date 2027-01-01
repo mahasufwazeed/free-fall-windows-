@@ -76,7 +76,12 @@ public sealed partial class SettingsWindow
             Toggle(m, "Show it the screen", "When you look at it on the phone, also live. Password fields and password managers stay black.", S.PhoneSees, x => { S.PhoneSees = x; S.Save(); });
             Toggle(m, "Take files from it", "Photos, films and papers that you send with the + on the phone. They are kept in Downloads > Raptra, and Raptra reads those that an order is about.", S.PhoneFiles, x => { S.PhoneFiles = x; S.Save(); _app.TellPhones(true); });
             if (System.IO.Directory.Exists(FileNames.FromPhone())) Add(m, Row("What came from your phone", null, Named(Ui.Button("Open the folder", () => Opener.Shell(FileNames.FromPhone())), "Open the folder with what came from your phone")));
-            Toggle(m, "Keep this PC awake", "A PC that sleeps or is locked cannot be used from afar. With this on it does neither by itself, so whoever is at the desk can use it, too.", S.PhoneAwake, x => { S.PhoneAwake = x; S.Save(); _app.UsePhones(); });
+            var r = Section("Found from anywhere");
+            var (up, any) = (p.Lines.Any(x => x.Up), p.Lines.Count > 0);
+            Add(r, Row(!S.PhoneOn ? "Switched off" : up ? "Your phone finds this PC now" : any ? "This PC is not online" : "Not in use", !S.PhoneOn ? null : up ? "From any Wi-Fi, hotspot or mobile network, however far away it is." : "No relay can be reached from here. Raptra keeps trying, and is there again as soon as the internet is.", null));
+            Toggle(r, "Start with Windows", $"After a restart your phone finds this PC again as soon as you are signed in. Otherwise Raptra has to be opened here first.{(Startup.Barred ? " Right now it is switched off in Windows, under Settings > Apps > Startup." : "")}", Startup.On, _app.StartWithPc);
+            Toggle(r, "Stay awake while plugged in", "A PC that sleeps is offline, and nobody finds it. The display may still go dark and lock. On battery, or with the lid closed, it sleeps as Windows is set.", S.PhoneMains, x => { S.PhoneMains = x; S.Save(); _app.UsePhones(); });
+            Toggle(r, "Never sleep or lock by itself", "A locked PC can be reached, but nobody can click on it from afar. With this on it stays open, also for whoever is at the desk.", S.PhoneAwake, x => { S.PhoneAwake = x; S.Save(); _app.UsePhones(); });
         }
 
         var k = Section("Seal this PC");

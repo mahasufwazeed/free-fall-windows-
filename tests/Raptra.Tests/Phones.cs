@@ -24,6 +24,8 @@ sealed class FakeRelay : IDisposable
     /// Like the free relay of EMQX: so many messages of one client in a second, and what is more is gone without a word.
     public volatile int PerSecond;
     public int Joined;
+    /// What it keeps for whoever comes later, as the real ones do.
+    public readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> Kept = new();
     public int Clients { get { lock (_all) return _all.Count; } }
 
     public FakeRelay(int port = 0)
@@ -57,8 +59,10 @@ sealed class FakeRelay : IDisposable
                         var now = Environment.TickCount64 / 1000;
                         if (now != second) (second, count) = (now, 0);
                         if (PerSecond > 0 && ++count > PerSecond) break;
-                        var (topic, rest) = Split(body, 0); Post(topic, rest, kind); break;
-                    case 8: lock (_all) { me.Topics.Add(Split(body, 2).Item1); s.Write([0x90, 3, body[0], body[1], 0]); } break;
+                        var (topic, rest) = Split(body, 0);
+                        if ((kind & 1) != 0) { if (rest.Length == 0) Kept.TryRemove(topic, out byte[]? _); else Kept[topic] = rest; }
+                        Post(topic, rest, (byte)(kind & 0xFE)); break;
+                    case 8: lock (_all) { var to = Split(body, 2).Item1; me.Topics.Add(to); s.Write([0x90, 3, body[0], body[1], 0]); if (Kept.TryGetValue(to, out var kept)) s.Write(Framed(to, kept, 0x31)); } break;
                     case 10: lock (_all) { me.Topics.Remove(Split(body, 2).Item1); s.Write([0xB0, 2, body[0], body[1]]); } break;
                     case 12: if (!Deaf) lock (_all) s.Write([0xD0, 0]); break;
                     case 14: return;
@@ -88,12 +92,17 @@ sealed class FakeRelay : IDisposable
         {
             Seen.Add((topic, body));
             if (Deaf) return;
-            var t = Encoding.UTF8.GetBytes(topic);
-            byte[] all = [(byte)(t.Length >> 8), (byte)t.Length, .. t, .. body];
-            var head = new List<byte> { kind };
-            for (var n = all.Length; ;) { var d = n % 128; n /= 128; head.Add((byte)(n > 0 ? d | 128 : d)); if (n == 0) break; }
-            foreach (var (_, to, topics) in _all) if (topics.Contains(topic)) try { to.Write([.. head, .. all]); } catch (Exception e) when (e is IOException or InvalidOperationException or System.Net.WebSockets.WebSocketException) { }
+            var packet = Framed(topic, body, kind);
+            foreach (var (_, to, topics) in _all) if (topics.Contains(topic)) try { to.Write(packet); } catch (Exception e) when (e is IOException or InvalidOperationException or System.Net.WebSockets.WebSocketException) { }
         }
+    }
+    static byte[] Framed(string topic, byte[] body, byte kind)
+    {
+        var t = Encoding.UTF8.GetBytes(topic);
+        byte[] all = [(byte)(t.Length >> 8), (byte)t.Length, .. t, .. body];
+        var head = new List<byte> { kind };
+        for (var n = all.Length; ;) { var d = n % 128; n /= 128; head.Add((byte)(n > 0 ? d | 128 : d)); if (n == 0) break; }
+        return [.. head, .. all];
     }
     /// The line breaks for everybody.
     public void Break() { lock (_all) foreach (var (c, _, _) in _all) c.Close(); }
@@ -109,6 +118,8 @@ sealed class CodePhone : IDisposable
     readonly byte[] _hello;
     public PhoneSession? Session;
     public readonly List<JsonElement> Got = [];
+    /// What the PC left at the relay.
+    public readonly List<JsonElement> Notes = [];
     public readonly List<byte[]> Pictures = [];
     /// The pieces of the live view, and when they came. It says at once that it shows them, like the app.
     public readonly List<(byte[] Packet, long At)> Film = [];
@@ -128,6 +139,8 @@ sealed class CodePhone : IDisposable
         _relay.Listen(["freefall/" + PhoneCrypto.Topic(secret, "phone")]);
         _relay.Got += (_, b) =>
         {
+            if (b.Length == 0) return;
+            if (b[0] == PhoneCrypto.Note) { if (PhoneCrypto.ReadNote(_secret, b) is { } note) lock (Got) Notes.Add(JsonDocument.Parse(note).RootElement.Clone()); return; }
             if (b[0] == PhoneCrypto.Welcome) { if (Session is null && PhoneCrypto.Welcomed(_secret, _key, b) is { } w) Session = w.Session; return; }
             if (Session?.Unpack(b) is not { } plain) return;
             if (plain[0] == 2) { lock (Got) Film.Add((plain, Environment.TickCount64)); Say(new() { ["t"] = "seen", ["n"] = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(plain.AsSpan(1)) }); return; }
@@ -650,6 +663,7 @@ static class Phones
 
         void Check(string name, bool ok, object? got = null) => check("phone: " + name, ok, got);
         Ways(Check);
+        Found.Run(check);
         byte[] secret = RandomNumberGenerator.GetBytes(32), other = RandomNumberGenerator.GetBytes(32);
 
         // Encryption

@@ -30,6 +30,7 @@ if (args is ["curtain", ..]) return Raptra.Tests.Curtains.Run(args[1..]);
 if (args is ["qr", var words, var to]) return Raptra.Tests.Phones.Code(words, to);
 if (args is ["relay", var number]) return Raptra.Tests.Phones.Serve(int.Parse(number));
 if (args is ["far", var word, var minutes]) return Raptra.Tests.Phones.Far(word, double.Parse(minutes, System.Globalization.CultureInfo.InvariantCulture));
+if (args is ["names"]) return Raptra.Tests.Found.Live();
 if (args is ["host", ..]) return Raptra.Tests.Phones.Host(args.ElementAtOrDefault(1) ?? "", args.ElementAtOrDefault(2));
 if (args is ["livespeed"]) return Raptra.Tests.Live.Speed();
 #if !MAC
