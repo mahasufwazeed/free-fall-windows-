@@ -437,7 +437,7 @@ export class Link {
     this.told.word?.(w)
     // It is there again, or just went away: nobody waits for the next round.
     if (w.why === 'on' && old?.why !== 'on') this.#helloAt = 0
-    if (w.why !== 'on' && this.#session && (old?.why === 'on' || Math.abs(Date.now() - w.at) < 60_000)) { this.#heard = Math.min(this.#heard, Date.now() - GONE); this.#helloAt = 0 }
+    if (w.why !== 'on' && this.#session && (old?.why === 'on' || Math.abs(Date.now() - w.at) < 60_000)) { this.#heard = Math.min(this.#heard, Date.now() - GONE); this.#helloAt = this.#pingAt = Date.now() } // not at once: it may still answer while it leaves
     this.#look()
   }
   async #welcome(p) {

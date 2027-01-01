@@ -231,7 +231,7 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
         told.word(w)
         // It is there again, or just went away: nobody waits for the next round.
         if (!w.gone && (old == null || old.gone)) helloAt = 0
-        if (w.gone && session != null && (old?.gone == false || Math.abs(System.currentTimeMillis() - w.at) < 60_000)) { heard = minOf(heard, now() - GONE); helloAt = 0 }
+        if (w.gone && session != null && (old?.gone == false || Math.abs(System.currentTimeMillis() - w.at) < 60_000)) { heard = minOf(heard, now() - GONE); helloAt = now(); pingAt = now() } // not at once: it may still answer while it leaves
         look()
     }
 

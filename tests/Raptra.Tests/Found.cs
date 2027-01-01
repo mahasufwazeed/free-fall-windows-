@@ -131,6 +131,15 @@ static class Found
             var clock = System.Diagnostics.Stopwatch.StartNew();
             host.Farewell("sleep");
             check("it goes to sleep: known at once, over both", clock.ElapsedMilliseconds < 900 && Finds(one).Why == "sleep" && Finds(two).Why == "sleep", $"{clock.ElapsedMilliseconds} ms {Finds(one)} {Finds(two)}");
+            using (var asks = new CodePhone(one.Address, secret, "Pixel"))
+            {
+                check("who asks while it leaves gets no answer", !asks.Join(0.7), null);
+                var quiet = PhoneHost.LeavesFor;
+                PhoneHost.LeavesFor = 0;
+                check("who asks later does, and it says that it is there", asks.Join(3) && CodePhone.Until(() => Finds(one).Why == "on", 3), Finds(one));
+                PhoneHost.LeavesFor = quiet;
+                host.Farewell("sleep");
+            }
             one.Break();
             check("a line that comes back during that does not say it is there", CodePhone.Until(() => host.Lines.Count(l => l.Up) == 2, 6) && Finds(one).Why == "sleep", Finds(one));
             host.Back();
