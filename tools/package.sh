@@ -14,6 +14,9 @@ stage="$work/stage"
 [ -f "$HEAR/sentence.onnx" ] && [ -f "$HEAR/name-encoder.onnx" ] || { echo "Set HEAR to the folder that tools/hear.sh made"; exit 1; }
 export HEAR
 [ -n "$RT" ] || { echo "No .NET 11 desktop runtime found"; exit 1; }
+# Windows shows the version of the setup in its list of apps, so it has to be the one of the app.
+app="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' "$here/src/Raptra/Raptra.csproj")"
+[ "$(grep -c "\"$app\.0\"\|Version = \"$app\"" "$here/setup/Setup.cs")" = 3 ] || { echo "setup/Setup.cs does not say $app in all three places"; exit 1; }
 rm -rf "${work:?}/stage"; mkdir -p "$stage/runtime/host/fxr" "$stage/runtime/shared/Microsoft.NETCore.App" "$stage/runtime/shared/Microsoft.WindowsDesktop.App" "$out"
 
 cd "$here"
