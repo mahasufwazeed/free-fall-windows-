@@ -93,7 +93,7 @@ public sealed class PhoneHost : IDisposable
             var wanted = on ? phones.ToList() : [];
             // Who looks for this PC from afar reads that it was switched off here.
             if (!on && _peers.Any(p => p.Device is not null)) Note("no");
-            else if (on && _why == "no") _why = "on";
+            else if (on && _why == "no") (_why, _noted) = ("on", 0); // said by the next look, over the lines that are open by then
             _peers.RemoveAll(p => p.Device is { } d && !wanted.Any(w => w.Id == d.Id));
             foreach (var d in wanted.Where(w => !_peers.Any(p => p.Device?.Id == w.Id)))
                 if (KeyVault.Read($"phone-{d.Id}") is { } kept && Convert.TryFromBase64String(kept, new byte[PhoneCrypto.SecretBytes], out var n) && n == PhoneCrypto.SecretBytes)
@@ -142,7 +142,7 @@ public sealed class PhoneHost : IDisposable
     /// What a phone finds at the relays when this PC is not there: since when, and why. "on" while it runs, said again now and
     /// then, so that after a power cut or without internet the phone still knows when it was there last.
     string _why = "on";
-    long _noted;
+    long _noted, _since;
     const int NoteAgain = 150_000;
     /// What else a phone should know: whether Raptra comes back by itself, and whether this PC is online through a phone.
     public Func<(bool Starts, bool Hotspot)> About { get; init; } = () => default;
@@ -150,7 +150,7 @@ public sealed class PhoneHost : IDisposable
     void Leave(Relay? only = null)
     {
         var (starts, hotspot) = About();
-        var said = JsonSerializer.SerializeToUtf8Bytes(new { v = 1, why = _why, at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), starts, hotspot });
+        var said = JsonSerializer.SerializeToUtf8Bytes(new { v = 1, why = _why, at = _why == "on" ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : _since, starts, hotspot, mac = Host.Mac });
         foreach (var p in _peers.Where(p => p.Device is not null))
         {
             var packet = PhoneCrypto.SayNote(p.Secret, said);
@@ -158,7 +158,7 @@ public sealed class PhoneHost : IDisposable
         }
         if (only is null) _noted = Environment.TickCount64;
     }
-    void Note(string why) { _why = why; Leave(); }
+    void Note(string why) { (_why, _since) = (why, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); Leave(); }
     /// Something of what the phones should know is different now.
     public void Say() { lock (_gate) Leave(); }
 
@@ -223,6 +223,8 @@ public sealed class PhoneHost : IDisposable
                 if (!Keep(d, secret)) return null;
                 _peers.Add(New(secret, d));
                 _joining = (d, secret);
+                if (_why == "no") _why = "on";
+                Leave(); // from now on this one, too, knows when the PC goes
                 Pairing = Pair.Joined;
                 // It fetches the rest with its next words, as often as it needs to. Then the code ends.
                 _pairUntil = DateTime.UtcNow + TimeSpan.FromSeconds(60);

@@ -409,6 +409,7 @@ static class Phones
                 {
                     var (what, rest) = lines[done].Trim().Split(' ', 2) is [var x, var y] ? (x, y) : (lines[done].Trim(), "");
                     Log($"does {what}");
+                    PhoneDevice Mine() => JsonSerializer.Deserialize<PhoneDevice>(File.ReadAllText(known))!;
                     void Words() => host.Post(old!, new() { ["t"] = "words", ["round"] = call.Round, ["you"] = call.You, ["it"] = call.It });
                     switch (what)
                     {
@@ -421,6 +422,9 @@ static class Phones
                         case "end": HangUp(rest); break;
                         case "sees": lock (watched) if (watched.Count > 0) watched[0]!["seen"] = rest; Watch(); break;
                         case "happens": lock (watched) if (watched.Count > 0) watched.RemoveAt(0); Watch(); lock (bells) bells.Ring(last!, "watch", "What you waited for", rest, TimeSpan.FromHours(1), Environment.TickCount64); break;
+                        // As the real one when Windows shuts down, sleeps, or Raptra is closed: a last word, and nobody is there. And back.
+                        case "leaves": host.Farewell(rest); host.Use([Mine()], true, "tcp://127.0.0.1:1"); break;
+                        case "returns": host.Back(); host.Use([Mine()], true, relays); break;
                         case "ask": askedAt = Environment.TickCount64; Set(s => { s["line"] = "Waiting for you"; s["question"] = new JsonObject { ["id"] = "q" + Guid.NewGuid().ToString("N")[..6], ["ask"] = "Press “Delete account”?", ["why"] = "This cannot be undone.", ["hands"] = false, ["left"] = 60, ["again"] = 0 }; }); break;
                     }
                 }
@@ -735,6 +739,7 @@ static class Phones
         Check("nothing is done before the user allows it", wants.Count == 0);
         Check("a second phone with the same code gets nothing", thief.Last("wait") is null && host.AskingName == "Pixel 8");
         var dev = host.Allow(true);
+        Check("and from now on it finds the PC's last word", CodePhone.Until(() => r1.Kept.Count == 1 && r2.Kept.Count == 1), $"{r1.Kept.Count} {r2.Kept.Count}");
         Check("allowed: the phone gets a secret of its own", dev is not null && CodePhone.Until(() => ph.Last("paired") is not null) && !PairCode.Bytes(ph.Last("paired")!.Value.Text("secret"))!.SequenceEqual(first));
         using var ph2 = new CodePhone(r2.Address, PairCode.Bytes(ph.Last("paired")!.Value.Text("secret"))!, "Pixel 8");
         Check("connected, through the other relay", ph2.Join() && CodePhone.Until(() => host.Connected(dev!)));

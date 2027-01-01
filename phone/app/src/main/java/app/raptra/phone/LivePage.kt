@@ -185,7 +185,7 @@ internal fun Live(app: App, close: () -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 Note(if (agent) when {
                     !a.on -> "Tap the microphone to talk with ${a.name}"
-                    !here -> "Finding the PC"
+                    !here -> if (app.line == Link.Line.Silent || app.line == Link.Line.NoNet) "The PC is not there right now" else "Finding the PC"
                     !a.live -> "Starting ${a.name}"
                     a.speaking -> "Talk or tap to interrupt"
                     a.silent -> "Type here. Tap the microphone to talk, too"
@@ -194,7 +194,7 @@ internal fun Live(app: App, close: () -> Unit) {
                 } else when {
                     Talk.speaking -> "Tap to interrupt"
                     !talk.on -> "Tap the microphone to talk"
-                    !here -> "Finding the PC"
+                    !here -> if (app.line == Link.Line.Silent || app.line == Link.Line.NoNet) "The PC is not there right now" else "Finding the PC"
                     asks(s) -> "Say your answer"
                     busy -> "Say “stop”, or what comes next"
                     else -> if (writes) "Just talk, or type" else "Just talk"
