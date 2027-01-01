@@ -165,7 +165,8 @@ sealed class CodePhone : IDisposable
     public void Again() { Session = null; _relay.Send(Out, _hello); Until(() => Session is not null, 2); if (Session is not null) Ping(); }
     public void Sound(SoundPiece p) { for (var i = 0; i < 2; i++) _relay.Send(Out, Session!.Pack(p.ToBytes())); }
     public void Parcel(byte[] piece) => _relay.Send(Out, Session!.Pack(piece));
-    public void Ping() => Say(new() { ["t"] = "ping" });
+    /// While nobody has answered the hello yet, there is nobody to ask.
+    public void Ping() { if (Session is not null) Say(new() { ["t"] = "ping" }); }
     public byte[] Say(JsonObject o) { var p = Session!.Pack([0, .. Encoding.UTF8.GetBytes(o.ToJsonString())]); _relay.Send(Out, p); return p; }
     public string Do(string text, bool spoken = true) { var id = Guid.NewGuid().ToString("N"); Say(new() { ["t"] = "do", ["id"] = id, ["text"] = text, ["spoken"] = spoken }); return id; }
     public JsonElement? Last(string t) { lock (Got) return Got.Where(g => g.Text("t") == t).Select(g => (JsonElement?)g).LastOrDefault(); }

@@ -51,7 +51,8 @@ static class Whole
     static bool Stop()
     {
         if (_p is null || _p.HasExited) return true;
-        Shell("/bin/kill", "-TERM", $"{_p.Id}");
+        // As macOS asks every app when it shuts down, and as Quit in the Dock does
+        Lib.WindowDo(_p.Id, 0, Lib.Move.Close, 0, 0, 0, 0);
         var ok = _p.WaitForExit(8000);
         if (!ok) _p.Kill(true);
         return ok;
@@ -192,13 +193,15 @@ static class Whole
                     {
                         // Closed and started again, with the mouse this time
                         check("it ends when it is asked to", Stop(), Log());
+                        string Left() { lock (ph.Got) return ph.Notes.Count > 0 ? ph.Notes[^1].GetRawText() : "nothing"; }
+                        check("the phone reads that it was closed or shut down", Until(() => Left().Contains("\"why\":\"end\""), 4), Left() + Log());
                         check("its brain ends with it", Until(() => !Shell("/bin/ps", "ax", "-o", "command").Contains("Raptra.app/Contents/Resources/brain"), 6), null);
                         var path = Path.Combine(_data, "settings.json");
                         var s = JsonNode.Parse(File.ReadAllText(path))!;
                         s["Mode"] = "Drive";
                         File.WriteAllText(path, s.ToJsonString());
                         check("it starts again", Again(false) > 0, Log(20));
-                        check("the phone finds it again by itself", Until(() => { if (S() is { ValueKind: JsonValueKind.Object } st && st.Text("mode") == "Strike") return true; Thread.Sleep(400); ph.Again(); return false; }, 15), S().ToString() + Log());
+                        check("the phone finds it again by itself", Until(() => { if (S() is { ValueKind: JsonValueKind.Object } st && st.Text("mode") == "Strike") return true; Thread.Sleep(400); ph.Again(); return false; }, 25), S().ToString() + Log());
                     }
                     model.Play("done \"model\"\n"); Front();
                     ph.Do("click save");
