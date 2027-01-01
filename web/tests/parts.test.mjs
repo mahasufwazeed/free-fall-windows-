@@ -85,6 +85,51 @@ test('a network that lets only web pages through: they meet at the other relays'
   } finally { await link.end(); await new Promise(r => setTimeout(r, 350)); globalThis.WebSocket = real }
 })
 
+/** Made by the PC's own code, see Found.cs there. */
+const note = unhex('04574ceee6c88e46088eef5979c1cf313fed56f09c791dd75baf2823c4dd0119f13ac68e13f2249945cf33579ad5ce6b677a3c4ac6f4f788ee8cde1979d77960db4d1a17067a23efa71fbf92e8c5ca062cd0bbaa6f17fafd8f12a251ea28f8e87b')
+
+test('the last word of the PC: only this phone reads it, and then says so soon', async () => {
+  const s = await wire.Secret.of(known), other = await wire.Secret.of(new Uint8Array(32))
+  assert.deepEqual(await wire.readNote(s, note), { v: 1, why: 'off', at: 1798772914801, starts: true, hotspot: false })
+  for (const [who, p] of [[other, note], [s, note.slice(0, 20)], [s, new Uint8Array(0)], [s, Uint8Array.from(note, (b, i) => i === 40 ? b ^ 1 : b)]]) assert.equal(await wire.readNote(who, p), null)
+  const real = globalThis.WebSocket
+  // A relay that keeps the note, and gives it before its yes.
+  globalThis.WebSocket = class {
+    constructor() { setTimeout(() => this.onopen?.(), 5) }
+    send(p) {
+      const k = p[0] >> 4, say = b => setTimeout(() => this.onmessage?.({ data: Uint8Array.from(b).buffer }), 5)
+      if (k === 1) say([0x20, 2, 0, 0])
+      if (k === 8) { const topic = p.slice(4, p.length - 1), n = topic.length + note.length; say([0x31, n & 127 | 128, n >> 7, ...topic, ...note]); say([0x90, 3, 0, 1, 0]) }
+    }
+    close() { }
+  }
+  const lines = [], words = [], link = new wire.Link({ secret: s, relays: 'wss://one.test/mqtt' }, 'a phone', { line: l => lines.push(l), word: w => words.push(w.why) })
+  try {
+    await new Promise(r => setTimeout(r, 4000))
+    assert.deepEqual([lines.at(-1), words], ['silent', ['off']])
+  } finally { await link.end(); await new Promise(r => setTimeout(r, 350)); globalThis.WebSocket = real }
+})
+
+test('what the phone says when nobody answers: the same as the Android app', () => {
+  const now = 1798790000000, two = n => `${n}`.padStart(2, '0'), clock = t => `${two(new Date(t).getHours())}:${two(new Date(t).getMinutes())}`
+  const says = (why, ago, more = {}) => wire.says({ why, at: now - ago, starts: false, hotspot: false, ...more }, now), t = clock(now - 60_000)
+  assert.equal(says('off', 60_000, { starts: true }), `Your PC was shut down or restarted at ${t}. Sign in there, and it links by itself.`)
+  assert.equal(says('off', 60_000), `Your PC was shut down or restarted at ${t}. Sign in and open Raptra there, and it links by itself.`)
+  assert.equal(says('sleep', 60_000, { mac: true }), `Your Mac went to sleep at ${t}. Wake it up, and it links by itself.`)
+  assert.equal(says('quit', 60_000), `Raptra was closed there at ${t}. Open it again, and it links by itself.`)
+  assert.equal(says('update', 60_000), 'Raptra is being updated there. That takes a minute or two.')
+  assert.equal(says('on', 60_000), 'Your PC is on, but its answer does not come through. Raptra keeps trying.')
+  assert.equal(says('on', 900_000), `Your PC has been out of reach since about ${clock(now - 900_000)}: asleep, switched off or without internet.`)
+  assert.ok(says('on', 900_000, { hotspot: true }).endsWith("It was on a phone's hotspot, which may be gone."))
+  assert.ok(says('quit', 24 * 3_600_000).startsWith('Raptra was closed there yesterday at '))
+  const d = new Date(now - 5 * 86_400_000)
+  assert.equal(says('quit', 5 * 86_400_000), `Raptra was closed there on ${d.getDate()} ${d.toLocaleString('en', { month: 'long' })} at ${clock(+d)}. Open it again, and it links by itself.`)
+  assert.equal(wire.says(null), says('something newer', 0))
+  // Every sentence here stands in the Android app, too.
+  const kt = readFileSync(new URL('../../phone/app/src/main/java/app/raptra/phone/Word.kt', import.meta.url), 'utf8').replaceAll('$it', '').replaceAll('$then', '')
+  for (const part of ['Wake it up, and it links by itself.', 'was shut down or restarted', 'Somebody signed out there', 'and has not come back. Open it there.', 'Phones are switched off there. Switch them on in Raptra, Settings, Phone.', 'asleep, switched off or without internet.', 'but its answer does not come through. Raptra keeps trying.', 'Is it on and awake, and is Raptra open there?']) assert.ok(kt.includes(part), part)
+})
+
 test('the outbox: no faster than the relay takes it, sound first, only the newest state', () => {
   const o = new wire.Outbox(8), went = []
   for (let i = 0; i < 20; i++) o.add(`p${i}`, 0)

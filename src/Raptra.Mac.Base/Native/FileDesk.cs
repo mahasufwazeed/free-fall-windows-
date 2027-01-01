@@ -37,6 +37,10 @@ public static class FileDesk
     public static List<string> Selected(nint window) => !Processes.Name(WindowList.OwnerOf(window).Pid).Equals("Finder", StringComparison.OrdinalIgnoreCase) ? []
         : Lines(Said("/usr/bin/osascript", "-e", "set o to \"\"", "-e", "tell application \"Finder\" to set s to selection as alias list", "-e", "repeat with f in s", "-e", "set o to o & POSIX path of f & linefeed", "-e", "end repeat", "-e", "o"));
 
+    /// The folder that is open in front in the Finder. Null: another app is in front, or no folder is open.
+    public static string? Folder(nint window) => !Processes.Name(WindowList.OwnerOf(window).Pid).Equals("Finder", StringComparison.OrdinalIgnoreCase) ? null
+        : Lines(Said("/usr/bin/osascript", "-e", "tell application \"Finder\" to POSIX path of (target of front window as alias)")).Find(Directory.Exists);
+
     /// What is on the clipboard, as files: those that were copied, or a text. New ones are put into `folder`.
     public static List<string> Copied(string folder)
     {

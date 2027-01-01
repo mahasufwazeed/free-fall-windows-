@@ -48,6 +48,10 @@ public sealed class Settings
 {
     public int Version { get; set; } = 1;
     public bool Onboarded { get; set; }
+    /// Mac: the build of Raptra that macOS was asked for last.
+    public string AllowedBuild { get; set; } = "";
+    /// Mac: the user went on without allowing all of it. They are not stopped by the same page at every start.
+    public bool FewerRights { get; set; }
     public Mode Mode { get; set; } = Mode.Background;
     public double Speed { get; set; } = 0.5;
     public bool ShowCompanion { get; set; } = true;
@@ -69,6 +73,11 @@ public sealed class Settings
     public bool ModelSeesRaptra { get; set; }
     public bool HidePasswordManagers { get; set; } = true;
     public bool MemoryOn { get; set; }
+    /// The same request at the same time on several days: offer to do it. Found in the history here, no model is asked.
+    public bool NoticeHabits { get; set; } = true;
+    public DateTime? HabitAsked { get; set; }
+    /// What the user does not want. Marks only, not the words.
+    public List<string> NotHabits { get; set; } = [];
     /// The deck offers the memory once to those who had Raptra before it was any good.
     public bool MemoryOffered { get; set; }
     /// The number, the address and the note of somebody go to the model when a request names them.
@@ -110,6 +119,10 @@ public sealed class Settings
     /// Files may come from the phone.
     public bool PhoneFiles { get; set; } = true;
     public bool PhoneAwake { get; set; }
+    /// Plugged in, the PC does not fall asleep while a phone is connected with it. The display may go dark.
+    public bool PhoneMains { get; set; } = true;
+    /// Whether Raptra starts with the PC was decided: by the user, or once by the first phone.
+    public bool StartDecided { get; set; }
 
     [JsonIgnore] public string Model
     {
@@ -182,6 +195,8 @@ public sealed class TaskRecord
     public List<Turn>? Talk { get; set; }
     /// The steps of the plan that worked, when it had one.
     public List<string>? Plan { get; set; }
+    /// A direct command in Raptra's own words, whatever language it was said in. What was typed is not in them.
+    public List<string>? Does { get; set; }
     /// The words of a direct command, to make a workflow of it. They can hold typed text, so they are not written down.
     [JsonIgnore] public string? Asked { get; set; }
     [JsonIgnore] public double Seconds => ((Ended ?? DateTime.UtcNow) - Started).TotalSeconds;
@@ -225,6 +240,10 @@ public sealed class History
 public static class LastEnd
 {
     static string Note => Paths.File("running.txt");
+    /// Why it ends, as it was said first.
+    public static string? Why { get; private set; }
+    /// The same in one word, for the phones: off, out, update, quit, end (macOS does not say which of the two).
+    public static string Word => Why switch { null => "quit", var w when w.Contains("or Quit") => "end", var w when w.Contains("shutting down") => "off", var w when w.Contains("signed out") => "out", var w when w.Contains("pdate") || w.Contains("installer") => "update", _ => "quit" };
     static int _said;
     /// How it ended the time before, when that was not simply Quit.
     public static string? Before { get; private set; }
@@ -252,6 +271,7 @@ public static class LastEnd
     public static void Say(string why)
     {
         if (Interlocked.Exchange(ref _said, 1) != 0) return;
+        Why = why;
         Log.Write($"closing: {why}");
         try { File.Delete(Note); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
@@ -277,6 +297,8 @@ public static partial class Log
         return KeyLike().Replace(s, "[redacted]");
     }
 
+    /// An error of Raptra's own: what it is and where it came from. No paths and no values.
+    public static string Fault(Exception e) => $"{e.GetType().Name}: {e.Message}{(System.Text.RegularExpressions.Regex.Matches(e.StackTrace ?? "", @"\bRaptra\.[\w.<>`+|]+") is { Count: > 0 } at ? $" in {string.Join(" < ", at.Take(3).Select(m => m.Value))}" : "")}";
     public static void Write(string line)
     {
         var s = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {Redact(line).ReplaceLineEndings(" ")}";

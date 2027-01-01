@@ -15,6 +15,9 @@ namespace Raptra.Native;
 /// has to be opened, and it comes back by itself after a break.
 public sealed class Relay : IDisposable
 {
+    /// A network often comes back without telling: the Wi-Fi was there all the time, and only now the phone behind it has
+    /// internet again. So nobody waits longer than this for the next try, in seconds.
+    const int Longest = 12;
     const int MaxPacket = 512 * 1024, Alive = 40;
     readonly CancellationTokenSource _end = new();
     readonly Outbox _out;
@@ -29,6 +32,13 @@ public sealed class Relay : IDisposable
     /// The door that opened last time, and the address of this computer that the line goes out from.
     (int Port, string? Web)? _door;
     volatile IPAddress? _own;
+    /// Addresses where somebody took the call and then said nothing, and when: the others first. One of the free relays has
+    /// several computers, and on 1 January 2027 one of them was like that for hours.
+    readonly System.Collections.Concurrent.ConcurrentDictionary<IPAddress, long> _mute = new();
+    const int MuteFor = 15 * 60_000;
+    /// Where the network said this relay is, nobody was: the next time others are asked, too.
+    bool _doubt;
+    volatile bool _writes;
     long _heard;
     /// For tests: a network that swallows what goes to a port.
     public static Func<string, int, bool>? Swallowed;
@@ -52,7 +62,7 @@ public sealed class Relay : IDisposable
             if (_news.CurrentCount == 0) _news.Release();
         }
     }
-    (byte[]? Packet, int Wait) Take() { lock (_outGate) return _out.Next(Environment.TickCount64); }
+    (byte[]? Packet, int Wait) Take() { lock (_outGate) { var n = _out.Next(Environment.TickCount64); _writes = n.Packet is not null; return n; } }
 
     public void Listen(IEnumerable<string> topics)
     {
@@ -67,8 +77,12 @@ public sealed class Relay : IDisposable
             foreach (var t in less) Put(Packet(0xA2, [0, 2, .. Text(t)]), true);
         }
     }
-    /// `first`: sound, which cannot wait. `key`: only the newest of this kind counts.
-    public void Send(string topic, byte[] body, bool first = false, string? key = null, bool last = false) { if (Up) Put(Packet(0x30, [.. Text(topic), .. body]), first, key is null ? null : $"{topic} {key}", last); }
+    /// `first`: sound, which cannot wait. `key`: only the newest of this kind counts. `keep`: the relay keeps it for whoever
+    /// comes later. Nothing at all in it: what it kept is thrown away.
+    public void Send(string topic, byte[] body, bool first = false, string? key = null, bool last = false, bool keep = false) { if (Up) Put(Packet((byte)(keep ? 0x31 : 0x30), [.. Text(topic), .. body]), first, key is null ? null : $"{topic} {key}", last); }
+
+    /// Everything that waited is on its way.
+    public bool Idle { get { lock (_outGate) return !Up || _out.Count == 0 && !_writes; } }
 
     /// After sleep or on another network the old line is dead, and waiting would only take longer. But not every change of the
     /// network concerns this line: one that may still work is asked for a sign of life, and only cut when it gives none.
@@ -118,19 +132,20 @@ public sealed class Relay : IDisposable
             catch (Exception e) when (e is IOException or SocketException or System.Security.Authentication.AuthenticationException or OperationCanceledException or InvalidDataException or InvalidOperationException or WebSocketException or HttpRequestException)
             {
                 asked = e is OperationCanceledException;
-                Trouble = e switch { System.Security.Authentication.AuthenticationException => "its certificate is not valid", InvalidDataException => e.Message, OperationCanceledException => "no answer in time", _ => "not reachable" };
+                if (!Up) _doubt = !_doubt;
+                Trouble = e switch { System.Security.Authentication.AuthenticationException => "its certificate is not valid", InvalidDataException => e.Message, OperationCanceledException => "no answer in time", SocketException { SocketErrorCode: SocketError.HostNotFound or SocketError.TryAgain or SocketError.NoData } => "this network does not find its name", _ => "not reachable" };
             }
             if (Up) { tries = 0; Up = false; }
             Changed?.Invoke();
             if (_end.IsCancellationRequested || _closing) return;
-            var wait = asked && tries < 2 ? 0.3 : Math.Min(30, Math.Pow(2, Math.Min(tries, 5))) * (0.75 + Random.Shared.NextDouble() / 2);
+            var wait = asked && tries < 2 ? 0.3 : Math.Min(Longest, Math.Pow(2, Math.Min(tries, 5))) * (0.75 + Random.Shared.NextDouble() / 2);
             using var rest = CancellationTokenSource.CreateLinkedTokenSource(_end.Token);
             _rest = rest;
             try { if (!_soon) await Task.Delay(TimeSpan.FromSeconds(wait), rest.Token); } catch (OperationCanceledException) { }
             _rest = null;
             if (!_soon) continue;
             // The network is there again: not after the pause that grew while it was gone.
-            (_soon, tries) = (false, -1);
+            (_soon, _doubt, tries) = (false, false, -1);
             try { await Task.Delay(300, _end.Token); } catch (OperationCanceledException) { return; }
         }
     }
@@ -174,55 +189,103 @@ public sealed class Relay : IDisposable
         }
     }
 
-    /// The door that opened last time first. A network that blocks a port mostly swallows it without a word, so after a moment
-    /// the next door is tried beside it.
+    /// Where the network says it is. When nobody is there after a moment, also where others say it is: some networks answer
+    /// every name with an address of their own. `turn`: begins with another one of its addresses each time.
+    async Task<Socket> Arrive(string host, int port, bool doubt, int turn, CancellationToken end)
+    {
+        using var enough = CancellationTokenSource.CreateLinkedTokenSource(end);
+        async Task<Socket> By(bool other)
+        {
+            var at = (await Names.Of(host, other, enough.Token)).ToList();
+            if (at.Count > 1) at = [.. at.Skip(turn % at.Count), .. at.Take(turn % at.Count)];
+            return await Reach([.. at.OrderBy(a => _mute.TryGetValue(a, out var when) && Environment.TickCount64 - when < MuteFor ? 1 : 0)], port, enough.Token);
+        }
+        var ways = new List<Task<Socket>> { By(doubt) };
+        try
+        {
+            if (!doubt && await Task.WhenAny(ways[0], Task.Delay(2500, enough.Token)) != ways[0] && Names.Others(host)) ways.Add(By(true));
+            while (true)
+            {
+                var done = await Task.WhenAny(ways);
+                ways.Remove(done);
+                if (done.IsCompletedSuccessfully || ways.Count == 0) return await done;
+                _ = done.Exception;
+            }
+        }
+        finally
+        {
+            enough.Cancel();
+            foreach (var w in ways) _ = w.ContinueWith(x => { if (x.IsCompletedSuccessfully) x.Result.Dispose(); else _ = x.Exception; }, TaskScheduler.Default);
+        }
+    }
+
+    /// One try to get in: through which door, where it got to, and whether it let us in.
+    sealed class Way { public (int Port, string? Web) Door; public IPAddress? Own, There; public Task<Stream> In = null!; }
+
+    /// The door that opened last time first. A network that blocks a port mostly swallows it without a word, and a relay that
+    /// is not well takes the call and then says nothing. So after a moment the next door is tried beside it, at another of
+    /// its addresses. Only who answers as a relay counts.
     async Task<Stream> Enter(CancellationToken end)
     {
         var doors = Address.Doors.OrderBy(d => d == _door ? 0 : 1).ToList();
+        // First every door once, then again from another address.
+        var turns = Enumerable.Range(0, doors.Count * 2).Select(i => (Door: doors[i % doors.Count], Turn: i % doors.Count + i / doors.Count)).ToList();
         using var enough = CancellationTokenSource.CreateLinkedTokenSource(end);
-        var (tries, next, why) = (new List<(Task<(Stream S, IPAddress? Own)> Way, (int, string?) Door)>(), 0, default(Exception));
+        var (tries, next, why) = (new List<Way>(), 0, default(Exception));
         try
         {
             while (true)
             {
-                if (next < doors.Count) { tries.Add((Through(doors[next], enough.Token), doors[next])); next++; }
+                if (next < turns.Count) { var w = new Way { Door = turns[next].Door }; w.In = Through(w, turns[next].Turn, enough.Token); tries.Add(w); next++; }
                 else if (tries.Count == 0) throw why!;
-                var soon = Task.Delay(next < doors.Count ? 2500 : Timeout.Infinite, enough.Token);
+                var soon = Task.Delay(next < turns.Count ? 2500 : Timeout.Infinite, enough.Token);
                 while (tries.Count > 0)
                 {
-                    var done = await Task.WhenAny([.. tries.Select(t => (Task)t.Way), soon]);
+                    var done = await Task.WhenAny([.. tries.Select(t => (Task)t.In), soon]);
                     if (done == soon) { await soon; break; }
-                    var one = tries.First(t => t.Way == done);
+                    var one = tries.First(t => t.In == done);
                     tries.Remove(one);
-                    if (one.Way.IsCompletedSuccessfully) { (_door, _own) = (one.Door, one.Way.Result.Own); return one.Way.Result.S; }
-                    why = one.Way.Exception?.InnerException ?? new OperationCanceledException(end);
-                    if (next < doors.Count) break; // this one said no: the next at once
+                    if (one.In.IsCompletedSuccessfully)
+                    {
+                        (_door, _own) = (one.Door, one.Own);
+                        // It showed its certificate, so this is where it is.
+                        if (one.There is { } at) { _mute.TryRemove(at, out _); if (Address.Tls) Names.Worked(Address.Host, at); }
+                        foreach (var t in tries) if (t.There is { } mute && !mute.Equals(one.There)) _mute[mute] = Environment.TickCount64;
+                        return one.In.Result;
+                    }
+                    why = one.In.Exception?.InnerException ?? new OperationCanceledException(end);
+                    if (why is InvalidDataException) throw why; // it answered, and does not want us
+                    if (one.There is { } no) _mute[no] = Environment.TickCount64;
+                    if (why is SocketException { SocketErrorCode: SocketError.HostNotFound }) next = turns.Count; // through no door, then
+                    if (next < turns.Count) break; // this one said no: the next at once
                 }
             }
         }
         finally
         {
             enough.Cancel();
-            foreach (var t in tries) _ = t.Way.ContinueWith(x => { if (x.IsCompletedSuccessfully) x.Result.S.Dispose(); else _ = x.Exception; }, TaskScheduler.Default);
+            foreach (var t in tries) _ = t.In.ContinueWith(x => { if (x.IsCompletedSuccessfully) x.Result.Dispose(); else _ = x.Exception; }, TaskScheduler.Default);
         }
     }
 
-    async Task<(Stream, IPAddress?)> Through((int Port, string? Web) door, CancellationToken end)
+    async Task<Stream> Through(Way way, int turn, CancellationToken end)
     {
+        var door = way.Door;
         if (Swallowed?.Invoke(Address.Host, door.Port) == true) await Task.Delay(Timeout.Infinite, end);
-        IPAddress? own = null;
         async Task<Stream> Wire(string host, int port, CancellationToken t)
         {
-            var s = await Reach([.. await Dns.GetHostAddressesAsync(host, t)], port, t);
-            own = (s.LocalEndPoint as IPEndPoint)?.Address is { IsIPv4MappedToIPv6: true } a ? a.MapToIPv4() : (s.LocalEndPoint as IPEndPoint)?.Address;
+            var s = await Arrive(host, port, _doubt, turn, t);
+            way.Own = (s.LocalEndPoint as IPEndPoint)?.Address is { IsIPv4MappedToIPv6: true } a ? a.MapToIPv4() : (s.LocalEndPoint as IPEndPoint)?.Address;
+            if (host == Address.Host) way.There = (s.RemoteEndPoint as IPEndPoint)?.Address; // and not a proxy on the way
             return new NetworkStream(s, true);
         }
         if (door.Web is null)
         {
             var s = await Wire(Address.Host, door.Port, end);
-            if (!Address.Tls) return (s, own);
+            if (!Address.Tls) return await Login(s, end);
             var ssl = new SslStream(s);
-            try { await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = Address.Host }, end); return (ssl, own); } catch { ssl.Dispose(); throw; }
+            try { await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = Address.Host }, end); } catch { ssl.Dispose(); throw; }
+            return await Login(ssl, end);
         }
         // As a web page does it. Through the proxy that is set in Windows, if a company has one.
         var web = new ClientWebSocket();
@@ -232,9 +295,25 @@ public sealed class Relay : IDisposable
             web.Options.KeepAliveInterval = Timeout.InfiniteTimeSpan;
             var ways = new SocketsHttpHandler { ConnectCallback = async (c, t) => await Wire(c.DnsEndPoint.Host, c.DnsEndPoint.Port, t) };
             await web.ConnectAsync(new UriBuilder(Address.Tls ? "wss" : "ws", Address.Host, door.Port, door.Web).Uri, new HttpMessageInvoker(ways), end);
-            return (WebSocketStream.Create(web, WebSocketMessageType.Binary, TimeSpan.FromSeconds(1)), own);
         }
         catch { web.Dispose(); throw; }
+        return await Login(WebSocketStream.Create(web, WebSocketMessageType.Binary, TimeSpan.FromSeconds(1)), end);
+    }
+
+    /// Who we are, and its yes.
+    async Task<Stream> Login(Stream s, CancellationToken end)
+    {
+        try
+        {
+            var flags = (byte)(2 | (Address.User is null ? 0 : 0x80) | (Address.Password is null ? 0 : 0x40));
+            await s.WriteAsync(Packet(0x10, [.. Text("MQTT"), 4, flags, 0, Alive, .. Text("f" + RandomNumberGenerator.GetHexString(20, true)), .. Address.User is { } u ? Text(u) : [], .. Address.Password is { } p ? Text(p) : []]), end);
+            await s.FlushAsync(end);
+            var (kind, body) = await Read(s, end);
+            if (kind != 0x20 || body.Length < 2) throw new InvalidDataException("it is not an MQTT relay");
+            if (body[1] != 0) throw new InvalidDataException(body[1] is 4 or 5 ? "it refused the user name or password" : "it refused the connection");
+            return s;
+        }
+        catch { await s.DisposeAsync(); throw; }
     }
 
     async Task Line(CancellationTokenSource line)
@@ -244,12 +323,7 @@ public sealed class Relay : IDisposable
         _slow = slow;
         var s = await Enter(slow.Token);
         await using var _ = s;
-        var flags = (byte)(2 | (Address.User is null ? 0 : 0x80) | (Address.Password is null ? 0 : 0x40));
-        await s.WriteAsync(Packet(0x10, [.. Text("MQTT"), 4, flags, 0, Alive, .. Text("f" + RandomNumberGenerator.GetHexString(20, true)), .. Address.User is { } u ? Text(u) : [], .. Address.Password is { } p ? Text(p) : []]), slow.Token);
-        await s.FlushAsync(slow.Token);
-        var (kind, body) = await Read(s, slow.Token);
-        if (kind != 0x20 || body.Length < 2) throw new InvalidDataException("it is not an MQTT relay");
-        if (body[1] != 0) throw new InvalidDataException(body[1] is 4 or 5 ? "it refused the user name or password" : "it refused the connection");
+        _doubt = false;
         lock (_outGate) _out.Clear();
         lock (_gate) { Up = true; Trouble = null; foreach (var t in _topics) Put(Subscribe(t), true); }
         Changed?.Invoke();
@@ -280,7 +354,7 @@ public sealed class Relay : IDisposable
         {
             while (true)
             {
-                (kind, body) = await Read(s, line.Token);
+                var (kind, body) = await Read(s, line.Token);
                 Volatile.Write(ref _heard, Environment.TickCount64);
                 if (kind >> 4 != 3 || body.Length < 2) continue;
                 var n = body[0] << 8 | body[1];

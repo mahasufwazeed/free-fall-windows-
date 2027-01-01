@@ -39,6 +39,8 @@ class App : Application() {
     var line by mutableStateOf(Link.Line.Looking)
     var state by mutableStateOf<JsonObject?>(null)
     var stateAt by mutableLongStateOf(0L)
+    /** What the PC left at the relays, for when it does not answer. */
+    var word by mutableStateOf<Word?>(null)
     /** Asked for, and not confirmed by the PC yet. */
     var sending by mutableStateOf<Pair<String, String>?>(null)
     var problem by mutableStateOf<String?>(null)
@@ -56,6 +58,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Tongue.load(assets.open("tongues.txt").bufferedReader().readLines())
+        Names.file = java.io.File(filesDir, "relays.json")
         pc = store.pc
         Watch.channels(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
@@ -84,6 +87,7 @@ class App : Application() {
         mine = Link(p, phoneName, object : Link.Told {
             fun on(f: () -> Unit) { main.post { if (link === mine) f() } }
             override fun line(now: Link.Line) = on { val back = now == Link.Line.Here && line != now; line = now; Watch.look(this@App); if (back && watching) watch(true) }.also { val there = now == Link.Line.Here; if (link === mine) { val back = there && !luggage.there; luggage.there = there; if (back) luggage.parcels.anew() } }
+            override fun word(w: Word) = on { word = w }
             override fun said(o: JsonObject) { if (o.text("t").startsWith("file")) { if (link === mine) luggage.parcels.said(o) } else on { hear(o) } }
             override fun piece(p: ByteArray) { if (link === mine) luggage.parcels.got(p) }
             override fun picture(jpeg: ByteArray) { film.show(jpeg); on { pictureProblem = null } }
@@ -94,7 +98,7 @@ class App : Application() {
                 if (sending?.first == what.text("id")) sending = null
                 if ("files" in what) luggage.lost()?.let { if (it.isNotEmpty()) draft = it }
                 when (what.text("t")) {
-                    "do" -> problem = "Not sent: ${p.name} did not answer. Is it on, and is Raptra running there?"
+                    "do" -> problem = "Not sent: ${p.name} did not answer."
                     // Known only half a minute later. By then a newer request may have brought the picture.
                     "screen", "live" -> if (watching && !film.now) pictureProblem = "${p.name} did not answer."
                     "talk" -> if (what.on("on")) agent.end("${p.name} did not answer.")
@@ -110,11 +114,21 @@ class App : Application() {
         link = mine
     }
 
+    /** The internet is there, as far as Android knows. Then it is the network that lets Raptra through to nobody. */
+    private val online get() = getSystemService(ConnectivityManager::class.java).run { getNetworkCapabilities(activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true }
+    /** Why the PC cannot be reached, and what to do. Null while it can, or while it is still being looked for. */
+    fun trouble(): String? = when (line) {
+        Link.Line.NoNet -> if (online) "This network lets Raptra through to none of its relays. Try mobile data, or another Wi-Fi." else "This phone has no internet right now."
+        Link.Line.Silent -> word?.says(System.currentTimeMillis()) ?: Word.NOTHING
+        else -> null
+    }
+    fun again() { link?.again(); line = Link.Line.Looking }
+
     fun close() { link?.end(); link = null; luggage.there = false; if (!watching) film.end() }
 
     private fun hear(o: JsonObject) {
         when (o.text("t")) {
-            "state" -> { if (locking != null && (Locks.of(o) == locking || Locks.of(o) != locks || !o.part("lock")?.text("note").isNullOrEmpty())) locking = null; state = o; store.hotspot = o.on("hotspot"); stateAt = android.os.SystemClock.elapsedRealtime(); Talk.look(this); if (!Watch.on && visible && Vigil.waits(o)) Watch.begin(this); Watch.look(this); agent.look() }
+            "state" -> { if (locking != null && (Locks.of(o) == locking || Locks.of(o) != locks || !o.part("lock")?.text("note").isNullOrEmpty())) locking = null; state = o; stateAt = android.os.SystemClock.elapsedRealtime(); Talk.look(this); if (!Watch.on && visible && Vigil.waits(o)) Watch.begin(this); Watch.look(this); agent.look() }
             "bell" -> bells.heard(o)
             "words" -> agent.words(o)
             "apps", "icons", "opened" -> shortcuts.heard(o)
@@ -226,7 +240,7 @@ class App : Application() {
         lateinit var mine: Link
         mine = Link(p, phoneName, object : Link.Told {
             fun on(f: () -> Unit) { main.post { if (pairing === mine) f() } }
-            override fun line(now: Link.Line) = on { joinProblem = when (now) { Link.Line.NoNet -> "This phone reaches none of the relays. Is it online?"; Link.Line.Silent -> "The PC does not answer. Is it online? The code may also be too old: make a new one."; else -> null } }
+            override fun line(now: Link.Line) = on { joinProblem = when (now) { Link.Line.NoNet -> if (online) "This network lets Raptra through to none of its relays. Try mobile data, or another Wi-Fi." else "This phone has no internet right now."; Link.Line.Silent -> "The PC does not answer. Is it online? The code may also be too old: make a new one."; else -> null } }
             override fun digits(four: String) = on { digits = four }
             override fun said(o: JsonObject) = on {
                 when (o.text("t")) {
@@ -238,6 +252,7 @@ class App : Application() {
                             cancel()
                             close()
                             state = null
+                            word = null
                             pc = own
                             open()
                         }
@@ -257,6 +272,7 @@ class App : Application() {
         store.pc = null
         pc = null
         state = null
+        word = null
         locking = null
         shortcuts.forget()
         luggage.forget()

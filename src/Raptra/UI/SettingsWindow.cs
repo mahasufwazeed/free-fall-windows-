@@ -181,7 +181,7 @@ public sealed partial class SettingsWindow : Hull
         var b = Section("Behaviour");
         Add(b, Row("Stance", _app.ModeNote, Tray(Segments(((Mode[])[Mode.DryRun, Mode.Background, Mode.Drive, Mode.Guide]).Select(m => (m.Title(), S.Mode == m, (Action)(() => { _app.SetMode(m); Fill(); }))), 330))));
         Add(b, Row("Speed", "Careful sends sharper screenshots. Fast sends smaller ones and answers sooner.", Ui.Row(Ui.Text("Careful", "Tiny", new(0, 5, 8, 0)), Named(Slide(S.Speed, 0, 1, 0.5, v => { S.Speed = v; _app.Save(session: true); }), "Speed"), Ui.Text("Fast", "Tiny", new(8, 5, 0, 0)))));
-        Toggle(b, "Start with Windows", "Waits quietly by the clock until you need it.", Startup.On, Startup.Set);
+        Toggle(b, "Start with Windows", "Waits quietly by the clock until you need it.", Startup.On, _app.StartWithPc);
         Add(b, Row("Theme", null, Tray(Segments(((string[])["System", "Light", "Dark"]).Select(t => (t, S.Theme == t, (Action)(() => { S.Theme = t; _app.Save(); Skin.Apply(t); }))), 220))));
         Add(b, Row("Longest task", "A task with several parts is planned, done part by part, and checked. After this time it stops and waits for you.", Combo([("10 minutes", "10"), ("20 minutes", "20"), ("40 minutes", "40"), ("90 minutes", "90")], S.TaskMinutes.ToString(), x => { S.TaskMinutes = int.Parse(x); _app.Save(brain: true); }, 150)));
         var d = Section("Companion");
@@ -193,7 +193,7 @@ public sealed partial class SettingsWindow : Hull
         Toggle(w, "Let the model see its drawings", "On: the drawings are in the screenshots, so the model can check where it drew. Private mode never includes them.", S.DrawingsVisible, v => { S.DrawingsVisible = v; _app.Save(session: true); });
         if (Feel.Rights.Length > 0) { var m = Section("What macOS allows"); foreach (var x in Feel.Rights) Add(m, Row(x.Name, x.Why, Allow(x))); }
         var o = Section("First start");
-        Add(o, Row("The five steps again", "Your settings and what you agreed to stay as they are.", Ui.Button("Run it again", () => Onboard?.Invoke())));
+        Add(o, Row($"The {(Feel.Rights.Length > 0 ? "six" : "five")} steps again", "Your settings and what you agreed to stay as they are.", Ui.Button("Run it again", () => Onboard?.Invoke())));
     }
     static T Named<T>(T e, string name) where T : FrameworkElement { AutomationProperties.SetName(e, name); return e; }
 

@@ -10,22 +10,27 @@ using Raptra.Native;
 namespace Raptra.UI;
 
 /// Five short steps: who thinks, what is sent, what it may do, how to talk to it, a first try without risk. On the left the
-/// raptor and the way through them, on the right one step at a time.
+/// raptor and the way through them, on the right one step at a time. A Mac has one more in front: what macOS has to allow.
 public sealed class OnboardingWindow : Hull
 {
-    static readonly (string Name, string What)[] Way = [("Mind", "Who does the thinking"), ("Data", "What leaves this PC"), ("Reach", "What it may do"), ("Voice", "How you talk to it"), ("First strike", "A try without risk")];
+    /// The step before the first one, on a system that asks.
+    const int Access = -1;
+    static readonly int First = Feel.Rights.Length > 0 ? Access : 0;
+    static readonly (string Name, string What)[] Way = [.. First == Access ? new[] { ("Access", "What macOS opens for it") } : [], ("Mind", "Who does the thinking"), ("Data", "What leaves this PC"), ("Reach", "What it may do"), ("Voice", "How you talk to it"), ("First strike", "A try without risk")];
     readonly AppState _app;
     readonly Action _done;
     readonly StackPanel _body = new() { Margin = new(0, 0, 14, 0) }, _way = new() { Margin = new(34, 40, 20, 0) };
     readonly RaptorMark _face = new() { Width = 128, Height = 128, Themed = true, Badge = false, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(30, 30, 0, 0) };
     readonly Button _next, _back;
     readonly TextBlock _title = Ui.Text("", "Title", new(0, 0, 0, 6)), _lead = Ui.Text("", "Note", new(0, 0, 0, 20));
+    readonly bool _only;
     int _step;
     Settings S => _app.S;
 
-    public OnboardingWindow(AppState app, Action done) : base("Welcome to Raptra", "First start", 980, 720, fixedSize: true)
+    /// `only`: nothing but what the system has to allow, for someone who has been through the rest.
+    public OnboardingWindow(AppState app, Action done, bool only = false) : base(only ? "Raptra needs your permission" : "Welcome to Raptra", only ? "Access" : "First start", 980, 720, fixedSize: true)
     {
-        (_app, _done) = (app, done);
+        (_app, _done, _only) = (app, done, only);
         _title.FontSize = 30;
         _lead.FontSize = 14;
         _lead.LineHeight = 20;
@@ -48,8 +53,9 @@ public sealed class OnboardingWindow : Hull
         Body = new DockPanel { Children = { side, right } };
         Skin.Changed += _face.InvalidateVisual;
         app.PropertyChanged += Changed;
-        Closed += (_, _) => { app.PropertyChanged -= Changed; Skin.Changed -= _face.InvalidateVisual; };
-        Go(0);
+        Closed += (_, _) => { _step = int.MaxValue; app.PropertyChanged -= Changed; Skin.Changed -= _face.InvalidateVisual; };
+        // Allowed already, such as after the start that macOS asks for: straight on.
+        Go(!_only && Feel.Rights.All(x => x.Has()) ? 0 : First);
     }
 
     void Changed(object? s, System.ComponentModel.PropertyChangedEventArgs e)
@@ -62,12 +68,13 @@ public sealed class OnboardingWindow : Hull
 
     void Go(int step)
     {
-        _step = Math.Clamp(step, 0, 4);
+        _step = Math.Clamp(step, First, 4);
         _live = () => { };
         _way.Children.Clear();
-        for (var i = 0; i < Way.Length; i++)
+        var at = _step - First;
+        for (var i = 0; i < (_only ? 1 : Way.Length); i++)
         {
-            var (here, past) = (i == _step, i < _step);
+            var (here, past) = (i == at, i < at);
             var node = new Path { Data = Geometry.Parse("M8 0 L16 8 L8 16 L0 8 Z"), Width = 16, Height = 16, StrokeThickness = 2, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 2, 16, 0) };
             node.SetResourceReference(Shape.StrokeProperty, here || past ? "Mark" : "Ink3");
             if (here || past) node.SetResourceReference(Shape.FillProperty, "Mark");
@@ -77,17 +84,19 @@ public sealed class OnboardingWindow : Hull
             name.SetResourceReference(TextBlock.ForegroundProperty, here ? "Ink" : "Ink3");
             _way.Children.Add(new DockPanel { Margin = new(0, 0, 0, 16), Children = { node, Ui.Column(name, Ui.Text(Way[i].What, "Tiny", new(0, 1, 0, 0))) } });
         }
-        AutomationProperties.SetName(_way, $"Step {_step + 1} of 5: {Way[_step].Name}");
-        _back.Visibility = _step == 0 ? Visibility.Hidden : Visibility.Visible;
+        AutomationProperties.SetName(_way, _only ? Way[at].Name : $"Step {at + 1} of {Way.Length}: {Way[at].Name}");
+        _back.Visibility = _step == First ? Visibility.Hidden : Visibility.Visible;
         _next.Content = _step switch { 1 => "I agree", 4 => "Finish", _ => "Continue" };
         _next.IsEnabled = true;
+        _next.Style = Ui.Style("Primary");
         _body.Children.Clear();
         if (_step is 3 or 4 && !_app.IsBusy) _app.DismissAnswer(); // these pages show what happens now, not an older answer or error
-        switch (_step) { case 0: Agent(); break; case 1: Sent(); break; case 2: Act(); break; case 3: Talk(); break; default: Try(); break; }
+        switch (_step) { case Access: Allow(); break; case 0: Agent(); break; case 1: Sent(); break; case 2: Act(); break; case 3: Talk(); break; default: Try(); break; }
     }
 
     void Next()
     {
+        if (_step == Access) { S.FewerRights = !Feel.Rights.All(x => x.Has()); S.Save(); }
         if (_step == 1)
         {
             S.Accept(_app.AskedRecipients);
@@ -95,7 +104,7 @@ public sealed class OnboardingWindow : Hull
             S.Save();
             _app.Reconnect(true);
         }
-        if (_step == 4) { _done(); Close(); return; }
+        if (_step == 4 || _only) { _done(); Close(); return; }
         Go(_step + 1);
     }
 
@@ -108,6 +117,50 @@ public sealed class OnboardingWindow : Hull
     }
 
     void Say(string title, string lead) { _title.Text = Host.Here(title); _lead.Text = Host.Here(lead); }
+
+    /// What the system has to allow. It is asked for by itself, one after the other: the page is there, and the first question comes.
+    void Allow()
+    {
+        Say(_only ? "Raptra needs your permission" : "Let Raptra in", _only ? "Something it needs is closed. After an update macOS asks for it again." : "macOS asks you about four things, one after the other. The first question comes by itself.");
+        var gates = new Gates([.. Feel.Rights.Select(x => new Gates.Gate(x.Name, x.Dialog, x.State, x.First))]);
+        var cards = Feel.Rights.Select(_ => new ContentControl { Focusable = false, Margin = new(0, 0, 0, 10) }).ToArray();
+        foreach (var c in cards) _body.Children.Add(c);
+        var note = Ui.Text("", "Note", new(2, 8, 0, 0));
+        _body.Children.Add(note);
+        var again = Ui.Button("It is on: start Raptra again", Feel.StartAgain, "Ghost", new(0, 10, 0, 0));
+        again.HorizontalAlignment = HorizontalAlignment.Left;
+        _body.Children.Add(again);
+        Draw();
+        Watch();
+
+        void Draw()
+        {
+            for (var i = 0; i < cards.Length; i++)
+            {
+                var (x, on, now) = (Feel.Rights[i], gates.Allowed(i), i == gates.At);
+                var mark = new Path { Data = Geometry.Parse("M8 0 L16 8 L8 16 L0 8 Z"), Width = 16, Height = 16, StrokeThickness = 2, VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 16, 0), Opacity = on || now ? 1 : 0.6 };
+                mark.SetResourceReference(Shape.StrokeProperty, on || now ? "Mark" : "Ink3");
+                if (on) mark.SetResourceReference(Shape.FillProperty, "Mark");
+                DockPanel.SetDock(mark, Dock.Left);
+                FrameworkElement side = on ? Ui.Text("Allowed", "Note") : Ui.Button(now && !x.Dialog ? "Open the list" : "Allow…", x.Ask, now ? "Primary" : "ButtonBase");
+                if (!on) AutomationProperties.SetName(side, $"Allow {x.Name}");
+                (side.VerticalAlignment, side.Margin) = (VerticalAlignment.Center, new(16, 0, 0, 0));
+                DockPanel.SetDock(side, Dock.Right);
+                cards[i].Content = Ui.Card(new DockPanel { Children = { mark, side, Ui.Column(Ui.Text(x.Name, "Strong"), Ui.Text(now && !x.Dialog ? $"{x.Why} In the list that opens, switch Raptra on." : x.Why, "Note")) } });
+            }
+            note.Text = gates.Open ? "Everything is open. You can close it again at any time in System Settings > Privacy & Security."
+                : gates.At < 0 ? "Raptra works without these, but it can do less. The buttons ask again whenever you like."
+                : Feel.Rights[gates.At].Dialog ? "macOS shows a small window. Choose Allow there." : "macOS lets nobody but you switch this on, not even Raptra itself. As soon as it is on, this page goes on by itself.";
+            again.Visibility = gates.At >= 0 && Feel.Rights[gates.At].Restart ? Visibility.Visible : Visibility.Collapsed;
+            _next.Content = _only ? "Done" : gates.Open ? "Continue" : "Continue without";
+            _next.Style = Ui.Style(gates.At < 0 ? "Primary" : "Ghost");
+        }
+        async void Watch()
+        {
+            await System.Threading.Tasks.Task.Delay(900); // the page first, then the question
+            while (_step == Access) { if (gates.Step()) Draw(); await System.Threading.Tasks.Task.Delay(700); }
+        }
+    }
 
     void Agent()
     {
@@ -195,23 +248,9 @@ public sealed class OnboardingWindow : Hull
 
     void Act()
     {
-        if (Feel.Rights.Length > 0)
-        {
-            Say("How far it reaches", "macOS keeps these closed until you open them. Each button leads to the right place.");
-            foreach (var x in Feel.Rights)
-            {
-                var ask = SettingsWindow.Allow(x);
-                (ask.VerticalAlignment, ask.Margin) = (VerticalAlignment.Center, new(16, 0, 0, 0));
-                DockPanel.SetDock(ask, Dock.Right);
-                _body.Children.Add(Ui.Card(new DockPanel { Children = { ask, Ui.Column(Ui.Text(x.Name, "Strong"), Ui.Text(x.Why, "Note")) } }, new(0, 0, 0, 8)));
-            }
-        }
-        else
-        {
-            Say("How far it reaches", "Windows asks for no permissions here, so Raptra sets limits of its own.");
-            _body.Children.Add(Point("\uE7B3", "See", "It takes screenshots only while it works for you."));
-            _body.Children.Add(Point("\uE720", "Hear", "The microphone is open only while you hold the talk keys, or while Live is on. Hands free is off until you turn it on."));
-        }
+        Say("How far it reaches", First == Access ? "What you have allowed is one thing. Within it, Raptra sets limits of its own." : "Windows asks for no permissions here, so Raptra sets limits of its own.");
+        _body.Children.Add(Point("\uE7B3", "See", "It takes screenshots only while it works for you."));
+        _body.Children.Add(Point("\uE720", "Hear", "The microphone is open only while you hold the talk keys, or while Live is on. Hands free is off until you turn it on."));
         _body.Children.Add(Point("\uE962", "Act", "In Shadow it works inside apps and leaves your mouse alone. It asks before sending, deleting or paying."));
         _body.Children.Add(Point("\uE71A", "Stop", "Press Esc twice, any time, in any app. Everything stops."));
         var allow = new CheckBox { IsChecked = S.DriveAllowed };

@@ -270,9 +270,8 @@ private fun Remote(app: App) {
             Column(Modifier.weight(1f)) {
                 Title(pc.name, 20.sp, lines = 1)
                 Note(when {
-                    app.line == Link.Line.NoNet -> "No connection. Is the phone online?"
-                    app.line == Link.Line.Silent && app.store.hotspot -> "No answer from the PC. It was on a phone's hotspot, which may be gone."
-                    app.line == Link.Line.Silent -> "The PC does not answer. Is it on, awake and online?"
+                    app.line == Link.Line.NoNet -> "No connection"
+                    app.line == Link.Line.Silent -> "Not there right now"
                     !here -> "Finding it"
                     s?.on("locked") == true -> "Linked. The PC is locked"
                     s?.on("ready") == false -> "Linked. Raptra is starting there"
@@ -294,6 +293,7 @@ private fun Remote(app: App) {
         LaunchedEffect(question?.text("id")) { if (question != null) page.animateScrollTo(0) }
         Column(place.verticalScroll(page).padding(horizontal = 16.dp, vertical = 14.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             app.problem?.let { Card(spark = c.bad) { Note(it, color = c.ink) } }
+            Away(app)
             s?.text("note")?.takeIf { it.isNotEmpty() }?.let { Card(spark = c.wait) { Note(it, color = c.ink) } }
             // Somebody waits for the answer: nothing stands above it.
             if (question != null) Question(question, app) { voice.cancel() }
@@ -558,5 +558,19 @@ private fun Ideas(app: App, left: String, pick: (String) -> Unit) {
     } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (t in listOf("What is on the screen?", "Pause the music", "Volume 40", "Battery") + (if ((app.state?.number("files") ?: 0.0) > 0) listOf("Send me a screenshot") else emptyList()) + (if (app.state?.containsKey("watch") == true) listOf("Tell me when the download is finished") else emptyList()))
             Box(Modifier.heightIn(min = 44.dp).clip(Medium).background(c.raised).border(1.dp, c.edge, Medium).clickable(role = Role.Button) { pick(t) }.padding(horizontal = 16.dp), Alignment.Center) { Text(t, fontFamily = Narrow, fontWeight = FontWeight.Medium, fontSize = 16.sp) }
+    }
+}
+
+/** Why the PC is not there, since when, and what to do about it. */
+@Composable
+internal fun Away(app: App) {
+    // It gets older while somebody looks at it.
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(app.line) { while (app.line == Link.Line.Silent) { delay(20_000); tick++ } }
+    val why = remember(app.line, app.word, tick) { app.trouble() } ?: return
+    Card(spark = LocalPaint.current.wait) {
+        Note(why, color = LocalPaint.current.ink)
+        Spacer(Modifier.height(12.dp))
+        Act("Try again", { app.again() }, high = 46.dp)
     }
 }

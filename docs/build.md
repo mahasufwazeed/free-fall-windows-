@@ -49,6 +49,8 @@ Raptra.Tests e2e <Raptra.exe> <folder> android    the real Raptra for the Androi
 Raptra.Tests host [relays] [picture.jpg]            a PC without a Raptra, to try the Android app with
 Raptra.Tests far <word> <minutes>                    the same for a phone anywhere in the world: FarTest.kt with the word in RAPTRA_FAR
 Raptra.Tests relay <port>                           a small relay on this PC
+Raptra.Tests names                                  the four free relays, reached as from networks that answer no names, or wrong ones
+Raptra.Tests found <Raptra.exe> <folder>            what a phone finds when Windows shuts down, sleeps or starts again; needs no screen
 python -B tests/live_search.py <folder with the freefall package>
 python -B tests/long_tasks.py <folder with the freefall package>
 python -B tests/phone_files.py <folder with the freefall package>

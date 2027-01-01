@@ -42,6 +42,8 @@ public interface ISessionHost
     void StepStarted(string cmdId, string line);
     void StepFinished(string cmdId, bool ok, string? error);
     void Aim(double x, double y);
+    /// What the model said to a question of the pack, or why not. `busy`: later it may.
+    void Packed(string id, JsonObject? said, string? error, bool busy);
     void Live(bool on, string? error);
     void Transcript(string role, string text, bool final);
     /// The Live model asks for something only the app knows or does. Answered with `OwnAnswer`.
@@ -252,6 +254,7 @@ public sealed class Session : IDisposable
             case "live.transcript": _host.Transcript(d.Str("role"), d.Str("text"), d.Flag("final")); break;
             case "own.ask": _host.Own(d.Str("query_id"), d.Str("what"), d.Str("name"), d.Str("text")); break;
             case "watch.saw": _host.Saw(d.Str("id"), d.Str("word"), d.Str("text"), d.StrOrNull("error")); break;
+            case "pack.said": _host.Packed(d.Str("id"), d.Obj("said") is { } got ? JsonNode.Parse(got.GetRawText()) as JsonObject : null, d.StrOrNull("error"), d.Flag("busy")); break;
             case "live.activity": _host.LiveActivity(d.Str("who"), d.Flag("active")); break;
         }
     }
@@ -386,6 +389,8 @@ public sealed class Session : IDisposable
     }
     /// The names of what can be pressed in the window in front, for the recogniser.
     public Task<List<string>> Names() => Task.Run(_exec.Names);
+    public Task<List<Numbered.Tag>> Tags() => Task.Run(_exec.Tags);
+    public List<UiNode> Scene() => _exec.Scene();
     public nint Worked() => _exec.Worked();
     public bool Asleep => _exec.Asleep;
 
@@ -526,6 +531,8 @@ public sealed class Session : IDisposable
             try { o.Add(cap.App(b).Jpeg); } catch (CaptureException) { } // it was closed, or lies minimised
         return o;
     }
+    public void Pack(string id, string what, JsonObject about) => Send("pack.ask", new() { ["id"] = id, ["what"] = what, ["about"] = about });
+    public void EndPack() => Send("pack.stop", new());
     public void Look(string id, string what, string seen, List<byte[]> pictures) => Send("watch.look", new() { ["id"] = id, ["what"] = what, ["seen"] = seen, ["pictures"] = new JsonArray([.. pictures.Select(p => (JsonNode)Convert.ToBase64String(p))]) });
 
     /// The same, again and again, for a phone that looks on. To be called on one thread only.

@@ -13,7 +13,8 @@ On a Mac the brain has the line for `open` already. There it only learns what el
 
 What Live and the brain's questions need is in raptra_windows_live.py, long tasks are in
 raptra_windows_agent.py. The user is answered in the language they ask in: raptra_windows_tongue.py. What the user sends
-from the phone is read in raptra_windows_files.py, and raptra_windows_watch.py looks for what the user waits for.
+from the phone is read in raptra_windows_files.py, and raptra_windows_watch.py looks for what the user waits for, and
+raptra_windows_pack.py lets many helpers read files at once.
 """
 
 import importlib.util
@@ -25,6 +26,7 @@ OPEN_LINES = """- To open an app, a folder or a website, or to switch to an app,
 - The PC's own controls work the same way: open "system volume 40", "system mute", "system brightness 70", "system play", "system pause", "system minimise", "system maximise", "system snap left", "system close window", "system show desktop", "system screenshot", "system battery", "system settings bluetooth", "system lock", "system sleep", "system restart", "system shut down". Raptra asks the user itself where that is needed.
 - To put a file on the user's own phone: open "system send budget.xlsx to my phone" (its name or whole path), "system send the selected file to my phone" for what is selected in the file manager, "system send a screenshot to my phone", "system send the clipboard to my phone". It needs no email, no cable and no other app.
 - When the user wants to be told later that something has happened ("tell me when the export is done"), do not wait for it yourself: open "system tell me when the export is done", then done. Raptra keeps watch and tells the user on the PC and on the phone.
+- When the order is about what is written in many files of one folder (a table of all invoices, which contract ends when), do not open them one by one: open "system pack through Downloads/Invoices: company, date and total of each invoice", then done. A pack of helpers reads them all at once and the user gets an Excel table and an answer. Name the folder as the user did, and after the colon the whole order.
 - Prefer keyboard shortcuts inside an app: ctrl+l focuses a browser address bar, ctrl+t opens a new tab, ctrl+n a new window or document.
 - To pick several items of a list: click the first, then hold ctrl, click each other one, release ctrl.
 - Look at a tick box before you click it, and click only when its state must change. The note after a click says its new state ("Agree" is now checked): then it is done, do not click it again."""
@@ -160,17 +162,21 @@ def patient():
 
 def own_phone():
     """“send” is a risky word, and rightly so. But a file for the phone that the user linked themselves goes to nobody else,
-    and the app sends it nowhere else: that needs no question."""
+    and the app sends it nowhere else: that needs no question. A pack needs one, and the app asks it itself: it knows how many
+    files there are and who gets to read them. The brain knows only that the word “bill” was in the order."""
     import re
 
     from freefall.safety import gate
 
     assess = gate.SafetyGate.assess
     ours = re.compile(r"system send [^\r\n]{1,600} to (?:my|the) phone", re.IGNORECASE)
+    pack = re.compile(r"system pack through [^\r\n]{1,600}", re.IGNORECASE)
 
     async def assessed(self, cmd, *args, **kw):
         if cmd.verb == "open" and any(isinstance(v, str) and ours.fullmatch(v.strip()) for v in cmd.args.values()):
             return gate.Verdict("allow", "to the user's own phone")
+        if cmd.verb == "open" and any(isinstance(v, str) and pack.fullmatch(v.strip()) for v in cmd.args.values()):
+            return gate.Verdict("allow", "the app asks for a pack itself")
         return await assess(self, cmd, *args, **kw)
 
     gate.SafetyGate.assess = assessed
@@ -221,7 +227,7 @@ def teach_more(name):
 
 
 if __name__ == "__main__":
-    for what, lesson in (("name", own_name), ("instructions", lambda: teach(on_this_pc(sys.argv))), ("patience", patient), ("own phone", own_phone), ("orders to the PC itself", no_window), ("answers in the user's language", lambda: teach_more("raptra_windows_tongue")), ("live tools", lambda: teach_more("raptra_windows_live")), ("long tasks", lambda: teach_more("raptra_windows_agent")), ("files from the phone", lambda: teach_more("raptra_windows_files")), ("keeping watch", lambda: teach_more("raptra_windows_watch"))):
+    for what, lesson in (("name", own_name), ("instructions", lambda: teach(on_this_pc(sys.argv))), ("patience", patient), ("own phone", own_phone), ("orders to the PC itself", no_window), ("answers in the user's language", lambda: teach_more("raptra_windows_tongue")), ("live tools", lambda: teach_more("raptra_windows_live")), ("long tasks", lambda: teach_more("raptra_windows_agent")), ("files from the phone", lambda: teach_more("raptra_windows_files")), ("keeping watch", lambda: teach_more("raptra_windows_watch")), ("many files at once", lambda: teach_more("raptra_windows_pack"))):
         try:
             lesson()
         except (ImportError, AttributeError, OSError) as e:

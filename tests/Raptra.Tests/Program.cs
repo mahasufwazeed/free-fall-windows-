@@ -17,6 +17,7 @@ if (args is ["fixture", ..]) return Raptra.Tests.Fixture.Run(args[1..]);
 if (args is ["select", var place2]) return Raptra.Tests.Lists.Select(place2);
 if (args is ["chat", var place3]) return Raptra.Tests.Chats.Read(place3);
 if (args is ["lists", ..]) return Raptra.Tests.Lists.Run(args[1..]);
+if (args is ["found", var exe, var work]) return Raptra.Tests.EndToEnd.Found(exe, work);
 if (args is ["e2e", ..]) return Raptra.Tests.EndToEnd.Run(args[1..]);
 if (args is ["press", var place]) return Raptra.Tests.Pictures.Press(place);
 if (args is ["looks", var album]) return Raptra.Tests.Looks.Run(album);
@@ -30,6 +31,7 @@ if (args is ["curtain", ..]) return Raptra.Tests.Curtains.Run(args[1..]);
 if (args is ["qr", var words, var to]) return Raptra.Tests.Phones.Code(words, to);
 if (args is ["relay", var number]) return Raptra.Tests.Phones.Serve(int.Parse(number));
 if (args is ["far", var word, var minutes]) return Raptra.Tests.Phones.Far(word, double.Parse(minutes, System.Globalization.CultureInfo.InvariantCulture));
+if (args is ["names"]) return Raptra.Tests.Found.Live();
 if (args is ["host", ..]) return Raptra.Tests.Phones.Host(args.ElementAtOrDefault(1) ?? "", args.ElementAtOrDefault(2));
 if (args is ["livespeed"]) return Raptra.Tests.Live.Speed();
 #if !MAC
@@ -51,7 +53,7 @@ bool Refuses(string line) { try { LineParser.Parse(line); return false; } catch 
 
 // `part logic|phone|files|watch|sound|clock|update|live|slow`: these do not depend on each other and can run at the same time
 var part = args is ["part", var one] ? one : null;
-if (part is "phone" or "files" or "watch" or "live" or "slow" or "sound" or "clock" or "update") return End();
+if (part is "phone" or "files" or "watch" or "live" or "slow" or "sound" or "clock" or "update" or "helpers") return End();
 if (part is not null) args = [];
 
 // Command lines
@@ -312,8 +314,13 @@ int End()
     if (part is null or "update") Raptra.Tests.Updating.Run(Check);
     if (part is null or "live") Raptra.Tests.Live.Run(Check);
     if (part is null or "slow") Raptra.Tests.SlowLine.Run(Check);
+    if (part is null or "helpers") { Raptra.Tests.Access.Run(Check); Raptra.Tests.Packs.Run(Check); Raptra.Tests.Numbers.Run(Check); Raptra.Tests.Lessons.Run(Check); Raptra.Tests.Watched.Run(Check); Raptra.Tests.Habitual.Run(Check); }
     try { Directory.Delete(Paths.Data, true); } catch (IOException) { }
     Console.WriteLine($"{part ?? "all"}: {passed} passed, {failed} failed");
+#if !MAC
+    Console.Out.Flush();
+    Raptra.Native.FileDesk.EndIfDrawn(failed == 0 ? 0 : 1);
+#endif
     return failed == 0 ? 0 : 1;
 }
 return End();

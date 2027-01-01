@@ -103,7 +103,7 @@ public static class Disclosure
     public static List<string> Recipients(string provider, string model, string? live, params string?[] brainSpecs)
     {
         var o = new List<string>();
-        foreach (var s in (string?[])[Providers.Spec(provider, model), live, .. brainSpecs])
+        foreach (var s in (string?[])[Providers.Spec(provider, model), live, .. brainSpecs ?? []])
             if (Recipient(s) is { } r && !o.Contains(r)) o.Add(r);
         return o;
     }

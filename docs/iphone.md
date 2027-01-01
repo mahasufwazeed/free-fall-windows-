@@ -38,8 +38,8 @@ This needs Raptra on the home screen; a page in Safari may not do it. The messag
 ## What it needs
 
 - iOS 16.4 or newer.
-- The PC is on, awake and unlocked, and Raptra is running. *Keep this PC awake* is in Settings > Phone.
-- Both are on the internet, each on whatever network it likes. The iPhone uses the ports 8084 and 8884, and 443 where a network blocks them. A PC that is online through your phone's hotspot is offline as soon as you leave with the phone.
+- The PC is on and signed in, and Raptra is running there. With the first phone it starts with Windows from then on, and does not sleep while plugged in; both are in Settings > Phone. When the PC is not there, the page says [why and since when](phone.md#when-the-pc-is-not-there).
+- Both are on the internet, each on whatever network it likes. The iPhone uses the ports 8084 and 8884, and 443 where a network blocks them. Names are looked up by the iPhone itself: in a network that answers none, no web page opens, and this one cannot link either. Then mobile data helps. A PC that is online through your phone's hotspot is offline as soon as you leave with the phone.
 
 ## What leaves the phone
 

@@ -2,7 +2,7 @@
 
 What you can ask Raptra for, and how it goes about it. [Back to the front page](../README.md)
 
-**On this page:** [Clear orders](#clear-orders) / [Keep watch](#keep-watch) / [Files and your phone](#files-and-your-phone) / [Long tasks](#long-tasks) / [Memory](#memory) / [Workflows](#workflows) / [Your language](#your-language) / [Stances](#stances) / [Brains](#brains) / [Live](#live)
+**On this page:** [Clear orders](#clear-orders) / [Numbers](#numbers) / [Show it once](#show-it-once) / [The pack](#the-pack) / [Habits](#habits) / [Keep watch](#keep-watch) / [Files and your phone](#files-and-your-phone) / [Long tasks](#long-tasks) / [Memory](#memory) / [Workflows](#workflows) / [Your language](#your-language) / [Stances](#stances) / [Brains](#brains) / [Live](#live)
 
 ## Clear orders
 
@@ -23,6 +23,52 @@ These need no model and no internet. Your PC understands them itself, and Raptra
 - **In Tamil as well**: "நோட்பேட் ஓபன் பண்ணு", "வால்யூம் 40 வை", "யூடியூப்ல இளையராஜா பாட்டு தேடு", or in Latin letters, "volume kammi pannu".
 - **It asks first** before it closes a window or an app, sends, deletes, restarts, shuts down or signs out. "Do it now" or "yes" goes ahead, "no" leaves it. "Restart the computer, do it now" skips the question.
 - **Passwords, signing in and payments need your click.** A spoken yes is not enough, because anyone in the room could say it.
+
+## Numbers
+
+"Show numbers." Everything in the window in front that can be pressed gets a number, icons without a name as well. Say or type "12", "click twelve" or "right click 30".
+
+- The numbers stay and follow the window until you say **"hide numbers"** or press `Esc`.
+- It works without a model and without the internet, and it does not need a mouse.
+- A number is no way around the questions: the number on *Delete* asks first, too.
+
+## Show it once
+
+Do something once while Raptra looks on. After that it does it for you, also a hundred times.
+
+1. Say **"watch me"**, then click and type as usual, in any app.
+2. Say **"done"**. The deck shows the steps as Raptra understood them: `Click “New member”`, `Fill “Name” with “Anna Berg”`, `Click “Save”`.
+3. Say **"do it again"**, or **"do that for every row in Contacts"** with the name of an Excel or CSV file.
+
+For a table, show it with the values of one of its rows. Raptra finds out by itself which value came from which column, asks once with the number of rows and the steps, and then goes through the others. When one of the steps sends or deletes something, the question says so. Payments and signing in are asked for each time.
+
+- **When a row does not work**, it stops at that row and says why. You go on with it, leave it out, or end it there. `Esc` `Esc` stops it, "go on" continues.
+- **To keep it**: "call it New member". Then "run new member" or "run new member for every row in Contacts".
+- **Passwords, card numbers and signing in are never written down.** What was left out stands under the steps. So does what it cannot do again, such as dragging.
+- **No model is involved.** What you show and what the table says stay on your PC, and neither is in the log. What you did not give a name is forgotten when Raptra ends.
+
+## The pack
+
+*Needs a model*
+
+"Go through all invoices in Downloads and make a table with company, date and total." Every file gets a helper of its own, and many of them work at the same time. At the end you get one answer, and an Excel table when you asked for one.
+
+| Say this | |
+| --- | --- |
+| "Go through all PDFs in Contracts and tell me which end this year" | One question to many files |
+| "Make a table of all receipts in this folder" | The folder that is open in the Explorer |
+| "How is the pack?", "stop the pack" | It works in the background, you go on with something else |
+
+- **It asks first**, with the number of files and who gets to read them. Each helper sees its one file and nothing else, and cannot click anything.
+- Up to 1,000 files in one go: PDF, Word, Excel, PowerPoint, text and pictures. How many helpers there are at a time depends on your provider, up to 32. A model on your own PC gets one after the other.
+- **It costs** one call to your model for each file, more for a long one, and one for the answer.
+- A file that could not be read is named and not guessed.
+
+## Habits
+
+When you ask for the same thing at about the same time on at least three days, the deck offers to do it by itself: "Open Outlook, then Open Teams. From now on: at 08:55, Monday to Friday". With a yes it becomes a [workflow](#workflows) that you can change. With a no it never asks about that again.
+
+It finds this in the history on your PC and asks no model. It offers one thing a day at the most, and nothing that sends, deletes, pays or signs in. *Settings > Memory > Notice habits* turns it off.
 
 ## Keep watch
 

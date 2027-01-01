@@ -21,6 +21,16 @@ static class Tongues
     /// What the PC says by itself. All of it must be known in Tamil.
     static readonly string[] Own =
     [
+        "I am watching. Do it once, then say “done”", "nothing was being watched. Say “watch me” first", "I saw nothing that I could do again", "I stopped watching",
+        "Forgotten", "Which table? Say it with its name, such as “do that for every row in Contacts”.", "The table could not be opened. Is it open in another program?", "Row 2 of 40",
+        "Done for 1 row", "Done for 40 rows.", "3 of 40 rows done, then it was stopped", "3 of 40 rows done. Row 5 of the table did not work: it is not there (Click “Save”)",
+        "there is already a workflow called “New member”. Pick another name", "Kept. Say “run New member”, or “run New member for every row in …”", "Learned: 1 step. Say “do it again”, or “do that for every row in …”", "Watching: 4 steps. Say “done”",
+        "I found no table called “Contacts” in your folders. It has to be an Excel or a CSV file.", "There are 2 tables like that: “a.xlsx” in Docs, “a.csv” in Work. Select the right one in the file manager and say “do it for every row”.", "Nothing of what you showed me is in “Contacts”. Show it with one of its rows, and I know which value belongs where.", "There is no other row in “Contacts”.",
+        "Do it for 3 rows of “Members”?", "Do it for 1 row of “Members”?", "For each: Fill “Name” with ‹Who›, Click “Save”.", "For each: Click “Send”. Raptra asks only this once, also before: Click “Send”.", "For each: Click “Save”. 2 rows are left out: something is missing in them.",
+        "Do it again", "Learn it", "Watch what you do", "Write into “Name”",
+        "Show the numbers", "The numbers are gone", "86 numbers. Say or type one, such as “12”", "Click number 12",
+        "Let the pack read 47 files?", "The pack is out: 47 files in “Invoices”, a helper for each. I tell you when it is back", "The pack read 46 of 47 files", "No pack is out",
+        "The pack is called back", "the pack needs a model, and none is connected. Open Settings > Models", "In “Invoices”. What is in them goes to OpenRouter, one question for each file or a few more.", "there is nothing in “Old” that the pack can read",
         "Volume 40%", "Sound off", "Sound on", "Brightness 70%", "Play", "Pause", "Next track", "Previous track", "Notepad closed", "Chrome minimised", "Chrome on the left", "It is 14:05", "Today is Friday 25 December 2026",
         "Battery 80%, plugged in", "Battery 100%, full", "Battery 55%, about 2 h 5 min left", "Battery 55%, about 40 min left", "Battery 55%", "Connected over Wi-Fi", "Opened Notepad", "Clicked “Save”", "Typed 12 characters", "Pressed Ctrl+S",
         "Press “Delete account”?", "Shut down the PC?", "Go ahead?", "Open Bluetooth settings", "I will remember that", "Everything is forgotten", "Stopped", "You took over", "That did not work", "Cancelled", "Say yes, no or do it now",

@@ -91,6 +91,9 @@ public sealed class PhoneHost : IDisposable
         lock (_gate)
         {
             var wanted = on ? phones.ToList() : [];
+            // Who looks for this PC from afar reads that it was switched off here.
+            if (!on && _peers.Any(p => p.Device is not null)) Note("no");
+            else if (on && _why == "no") (_why, _noted) = ("on", 0); // said by the next look, over the lines that are open by then
             _peers.RemoveAll(p => p.Device is { } d && !wanted.Any(w => w.Id == d.Id));
             foreach (var d in wanted.Where(w => !_peers.Any(p => p.Device?.Id == w.Id)))
                 if (KeyVault.Read($"phone-{d.Id}") is { } kept && Convert.TryFromBase64String(kept, new byte[PhoneCrypto.SecretBytes], out var n) && n == PhoneCrypto.SecretBytes)
@@ -110,7 +113,7 @@ public sealed class PhoneHost : IDisposable
         {
             var r = new Relay(a, PerSecond);
             r.Got += (topic, body) => Got(r, topic, body);
-            r.Changed += () => { Reach(); Changed?.Invoke(); };
+            r.Changed += () => { Reach(); if (r.Up) lock (_gate) Leave(r); Changed?.Invoke(); };
             _relays.Add(r);
         }
         foreach (var r in _relays) r.Listen(_peers.Select(p => p.In));
@@ -133,6 +136,50 @@ public sealed class PhoneHost : IDisposable
             else { _gone = Environment.TickCount64; Log.Write($"phone: this PC reaches no relay any more ({string.Join(", ", _relays.Select(r => r.Trouble).OfType<string>().Distinct())}), so no phone can find it"); }
         }
     }
+
+    // The last word
+
+    /// What a phone finds at the relays when this PC is not there: since when, and why. "on" while it runs, said again now and
+    /// then, so that after a power cut or without internet the phone still knows when it was there last.
+    string _why = "on";
+    long _noted, _since;
+    const int NoteAgain = 150_000;
+    /// What else a phone should know: whether Raptra comes back by itself, and whether this PC is online through a phone.
+    public Func<(bool Starts, bool Hotspot)> About { get; init; } = () => default;
+
+    void Leave(Relay? only = null)
+    {
+        var (starts, hotspot) = About();
+        var said = JsonSerializer.SerializeToUtf8Bytes(new { v = 1, why = _why, at = _why == "on" ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : _since, starts, hotspot, mac = Host.Mac });
+        foreach (var p in _peers.Where(p => p.Device is not null))
+        {
+            var packet = PhoneCrypto.SayNote(p.Secret, said);
+            foreach (var r in _relays) if (only is null || r == only) r.Send(p.Out, packet, true, "note", keep: true);
+        }
+        if (only is null) _noted = Environment.TickCount64;
+    }
+    void Note(string why) { (_why, _since) = (why, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); Leave(); }
+    /// Something of what the phones should know is different now.
+    public void Say() { lock (_gate) Leave(); }
+
+    /// Raptra ends, or the PC goes to sleep: the phones hear it, and whoever comes later reads it. Waits until it is on its
+    /// way, but not long: Windows gives a program two seconds.
+    public void Farewell(string why, int most = 1500)
+    {
+        List<Relay> to;
+        lock (_gate)
+        {
+            if (_why == why || !_peers.Any(p => p.Device is not null)) return;
+            Note(why);
+            to = [.. _relays];
+        }
+        Log.Write($"phone: left word for whoever looks for this PC ({why})");
+        var end = Environment.TickCount64 + most;
+        while (Environment.TickCount64 < end && to.Exists(r => !r.Idle)) Thread.Sleep(20);
+        Thread.Sleep(60); // it has left here, but not this PC yet
+    }
+    /// It is there again after all.
+    public void Back() { lock (_gate) if (_why != "on") Note("on"); }
 
     // Connecting a phone
 
@@ -176,6 +223,8 @@ public sealed class PhoneHost : IDisposable
                 if (!Keep(d, secret)) return null;
                 _peers.Add(New(secret, d));
                 _joining = (d, secret);
+                if (_why == "no") _why = "on";
+                Leave(); // from now on this one, too, knows when the PC goes
                 Pairing = Pair.Joined;
                 // It fetches the rest with its next words, as often as it needs to. Then the code ends.
                 _pairUntil = DateTime.UtcNow + TimeSpan.FromSeconds(60);
@@ -193,6 +242,7 @@ public sealed class PhoneHost : IDisposable
     /// Once a second or so: ends a code that nobody used.
     public void Look()
     {
+        if (_why == "on" && Environment.TickCount64 - _noted > NoteAgain) lock (_gate) Leave();
         if (_pairing is null || DateTime.UtcNow < _pairUntil) return;
         StopPairing(Pairing == Pair.Joined ? Pair.Joined : Pair.Late);
     }
@@ -366,6 +416,7 @@ public sealed class PhoneHost : IDisposable
     public void Remove(PhoneDevice d)
     {
         Post(d, new() { ["t"] = "gone" });
+        lock (_gate) if (_peers.FirstOrDefault(p => p.Device?.Id == d.Id) is { } p) foreach (var r in _relays) r.Send(p.Out, [], key: "note", keep: true); // nothing stays behind at the relays
         KeyVault.Delete($"phone-{d.Id}");
     }
 

@@ -101,6 +101,24 @@ test('opened again: still linked, without any code', { skip }, async () => {
   await sees(/Linked · /)
 })
 
+test('the PC leaves and comes back: why, since when, and then linked again by itself', { skip }, async () => {
+  await sees(/Linked · /)
+  const began = Date.now()
+  await tell('leaves quit')
+  const [, at] = await sees(/Not there right now[\s\S]*Raptra was closed there at (\d\d:\d\d)\. Open it again, and it links by itself\./)
+  assert.ok(Date.now() - began < 8000, `known after ${Date.now() - began} ms`)
+  assert.equal(at, new Date(began).toTimeString().slice(0, 5))
+  await shot('away')
+  await tap('Try again')
+  await sees(/Finding it/)
+  await sees(/Not there right now/)
+  const back = Date.now()
+  await tell('returns')
+  await sees(/Linked · /)
+  assert.ok(Date.now() - back < 9000, `back after ${Date.now() - back} ms`)
+  assert.ok(!/Try again/i.test(await text()))
+})
+
 test('apps, the seal and the settings', { skip }, async () => {
   await tap('Add apps')
   const first = await until('the list', () => run(() => document.querySelector('button.app > span.grow')?.textContent.trim()), 15_000)

@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Raptra.Agent;
 using Raptra.Core;
+using Raptra.Native;
 using Raptra.UI;
 
 namespace Raptra.Mac.Tests;
@@ -110,22 +111,39 @@ static class Looks
             Settle(500);
             Shoot(set, "settings-Phone-code");
             app.Phones.StopPairing();
+            app.S.Phones.Add(new PhoneDevice { Id = "looks", Name = "Pixel 9", Seen = DateTime.UtcNow });
+            set.Go("General"); set.Go("Phone");
+            Shoot(set, "settings-Phone-linked");
+            app.S.Phones.Clear();
             set.Close();
             var his = new HistoryWindow(app);
             his.Fill();
             Shoot(his, "history");
             his.Close();
             app.S.Onboarded = false;
+            // What macOS has to allow, at different moments: just opened, waiting for a switch, all of it open.
+            var real = Feel.Rights;
+            int[] state = [-1, -1, 0, 0];
+            Feel.Rights = [.. real.Select((x, i) => x with { State = () => state[i], First = () => { } })];
+            var again = new OnboardingWindow(app, () => { }, only: true);
+            Shoot(again, "access-1-first-question", 1400);
+            (state[0], state[1]) = (1, 0);
+            Shoot(again, "access-2-switch", 1000);
+            (state[1], state[2]) = (1, 1);
+            Shoot(again, "access-3-restart", 1000);
+            again.Close();
             var first = new OnboardingWindow(app, () => { });
-            for (var i = 0; i < 5; i++)
+            state[3] = 1;
+            for (var i = 0; i < 6; i++)
             {
-                Shoot(first, $"onboarding-{i + 1}");
-                if (i == 4) break; // here the button starts a first try
+                Shoot(first, $"onboarding-{i}", i == 0 ? 1200 : 200);
+                if (i == 5) break; // here the button starts a first try
                 if (first.GetVisualDescendants().OfType<Button>().LastOrDefault(b => b.IsVisible && b.IsEnabled && b.Theme == Ui.Style("Primary")) is not { } next) break;
                 next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Settle(100);
             }
             first.Close();
+            Feel.Rights = real;
             app.S.Onboarded = true;
         }
         Console.WriteLine($"looks: {bad} failed");

@@ -88,6 +88,10 @@ That window is the **deck**. It opens with a click on the raptor by the clock, o
 | "Tell me when the export is done, then shut down" | It keeps an eye on it, rings on the PC and on your phone, and does the rest |
 | "Set a timer for ten minutes", "what is 15 percent of 240?" | Answered without a model and without the internet |
 | "சென்னைக்கு அடுத்த ரயில் எப்போது?" | You ask in Tamil, it answers in Tamil. Hindi, Telugu, Malayalam, Kannada and others work, too |
+| "Watch me", you do it once, "do that for every row in Contacts" | It has learned it, asks once, and does it for each row of your table, without a model |
+| "Go through all invoices in Downloads and make a table" | Every file gets a helper of its own, many at the same time, and you get an Excel table |
+| "Show numbers", then "12" | Everything that can be pressed has a number, also icons without a name |
+| The same thing every morning | It notices, and offers to do it by itself |
 | "Seal the PC" | The display is blurred, keyboard and mouse are off, and you work on from your phone |
 
 With a Gemini or OpenAI key you can also just talk back and forth with it, live, and interrupt it.
@@ -137,7 +141,7 @@ Switch it on once in Settings > Voice > **Hey Raptra**. A small model on your PC
 
 With an iPhone: choose **iPhone** in step 2, and [go on here](docs/iphone.md).
 
-It works in any network, and nothing has to be changed in your router. Phone and PC meet at a relay on the internet; everything is encrypted before it leaves either of them, and the relay never sees what is said or shown. [All about the phone](docs/phone.md)
+It works from any network to any other, at any distance, and nothing has to be changed in your router. The PC has to be on and signed in; if it is not there, the phone says why. Phone and PC meet at a relay on the internet; everything is encrypted before it leaves either of them, and the relay never sees what is said or shown. [All about the phone](docs/phone.md)
 
 ## From your words to the strike
 
@@ -163,6 +167,7 @@ Talking live needs a Gemini or OpenAI key.
 | **To Google or OpenAI, as sound** | Only if you choose one of them to write down what you say, or while you talk live |
 | **To the relay** | Only with a connected phone, and only encrypted. Files between phone and PC go the same way |
 | **To Apple, Google or Mozilla** | Only when you allowed messages on an iPhone or in a browser: that something came, encrypted for that phone alone |
+| **To Cloudflare or Google** | Only with a connected phone, and only when your network does not find the free relays: the question where they are |
 | **To GitHub** | Only when you press "Look for a new version", and only the name of the program |
 | **Never** | Password fields and password managers: they are black in every picture. The sound while Raptra waits for its name |
 

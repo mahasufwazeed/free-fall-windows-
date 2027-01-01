@@ -33,17 +33,33 @@ public static class KeyVault
 public static class Startup
 {
     public static bool On => Lib.Login(-1) == 1;
-    public static void Set(bool on) => Lib.Login(on ? 1 : 0);
+    /// A Raptra with a folder of its own is a test, or is carried around: it does not touch what starts with the Mac.
+    public static void Set(bool on, bool asked = false) { if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("RAPTRA_DATA"))) Lib.Login(on ? 1 : 0); }
+    /// The user has to allow it in System Settings > General > Login Items.
+    public static bool Barred => false;
 }
 
 public static unsafe class Moments
 {
-    static Action? _locked, _unlocked, _woke;
+    static Action? _locked, _unlocked, _woke, _sleeps;
     public static event Action? LayoutChanged;
-    public static void Watch(Action locked, Action unlocked, Action woke) { (_locked, _unlocked, _woke) = (locked, unlocked, woke); Lib.Watch(&Seen); }
+    public static void Watch(Action locked, Action unlocked, Action woke, Action sleeps) { (_locked, _unlocked, _woke, _sleeps) = (locked, unlocked, woke, sleeps); Lib.Watch(&Seen); }
     [UnmanagedCallersOnly]
-    static void Seen(int what) { try { (what switch { 1 => _locked, 2 => _unlocked, 3 => _woke, _ => LayoutChanged })?.Invoke(); } catch (Exception e) { Log.Write($"moments: {e.Message}"); } }
-    public static void Awake(bool on) => Lib.Awake(on ? 1 : 0, on ? 1 : 0);
+    static void Seen(int what) { try { (what switch { 1 => _locked, 2 => _unlocked, 3 => _woke, 5 => _sleeps, _ => LayoutChanged })?.Invoke(); } catch (Exception e) { Log.Write($"moments: {e.Message}"); } }
+    public static void Awake(bool system, bool display) => Lib.Awake(display ? 1 : 0, system ? 1 : 0);
+    /// Plugged in, or a Mac without a battery.
+    public static bool Mains
+    {
+        get
+        {
+            try
+            {
+                using var p = Process.Start(new ProcessStartInfo("/usr/bin/pmset", ["-g", "ps"]) { UseShellExecute = false, RedirectStandardOutput = true });
+                return p?.StandardOutput.ReadToEnd().Contains("Battery Power") == false;
+            }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; }
+        }
+    }
     public static bool Handles(string scheme) => Lib.Handles(scheme) == 1;
 }
 
@@ -308,6 +324,8 @@ public static class SystemControl
         Log.Write($"power: {said.ToLowerInvariant()}{(Pretend ? " (pretended)" : "")}");
         return Pretend || act() ? said : throw No("macOS did not allow it");
     }
+    /// Takes Raptra itself off one list of what macOS allows, so that macOS asks for it anew. It can take away only, never give.
+    public static bool Forget(string what) => Tool("/usr/bin/tccutil", "reset", what, "app.raptra.mac");
     static bool Events(string what) => Tool("/usr/bin/osascript", "-e", $"tell application \"System Events\" to {what}");
     static bool Tool(string path, params string[] args)
     {

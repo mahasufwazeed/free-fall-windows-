@@ -21,7 +21,7 @@ public sealed partial class AppState
     {
         var h = _session?.Worked() ?? WindowList.Front()?.Hwnd ?? 0;
         var exe = h == 0 ? "" : Processes.Exe(WindowList.OwnerOf(h).Pid);
-        return new(Quick.HasTabs(exe), Quick.IsBrowser(exe), Confirming is not null, Opener.Known, SystemControl.RunningApp) { Phone = _viaPhone };
+        return new(Quick.HasTabs(exe), Quick.IsBrowser(exe), Confirming is not null, Opener.Known, SystemControl.RunningApp) { Phone = _viaPhone, Numbers = NumbersOn, Learning = Learning, Lesson = Lesson is not null, Flow = n => Workflows.Named(n) is not null };
     }
 
     /// True when it was a command: it is being done, or was answered.
@@ -34,7 +34,7 @@ public sealed partial class AppState
             // Too late for the last question, or there was none.
             var late = _missed is { } m && Environment.TickCount64 - m.At < 60_000 ? _missed : null;
             _missed = null;
-            if (late?.Q is { } q && Quick.Parse(text, Quick_Around() with { Asking = true }) is [{ What: Do.Yes }]) { _ = RunDirect([q with { Now = true }], spoken, false); return true; }
+            if (late?.Q is { } q && Quick.Parse(text, Quick_Around() with { Asking = true }) is [{ What: Do.Yes }]) { _ = q.What == Do.Again ? Repeat(q with { Now = true }, spoken) : RunDirect([q with { Now = true }], spoken, false); return true; }
             Say(Status.Idle, late is null ? "Nothing is waiting for your answer" : "That question ran out. Please ask again", 3);
             return true;
         }
@@ -47,15 +47,17 @@ public sealed partial class AppState
                 AnswerConfirm(all[0].What == Do.Yes, spoken ? "you, by voice" : "you");
                 return true;
             case Do.Stop:
+                if (Learning && !IsBusy && !LiveOn) { LessonDone(); return true; }
                 if (!IsBusy && !LiveOn && Confirming is null) { Say(Status.Idle, "Nothing is running", 2); return true; }
                 StopAll("you said stop");
                 return true;
         }
         // The PC's own controls work in every mode. What touches an app needs a mode that may act, and a session to act in.
-        var apps = all.Any(q => !q.System);
+        var apps = all.Any(q => !q.System && !q.Teaches);
         if (apps && (S.PrivateMode || Mode == Mode.Guide || _session is not { Open: true })) return false;
         // While a question waits, "next tab" is no answer to it.
         if (Confirming is not null && !all.All(q => q.Beside)) return false;
+        if (all is [{ What: Do.Again } again]) { _ = Repeat(again, spoken); return true; }
         _ = RunDirect(all, spoken, all.All(q => q.Beside) && (Running || LiveOn || Question is not null), text);
         return true;
     }
@@ -64,7 +66,7 @@ public sealed partial class AppState
     /// `Wrong`: why it did not work. `Said`: what was done.
     async System.Threading.Tasks.Task<(string? Wrong, string Said)> RunDirect(List<Quick> all, bool spoken, bool beside, string? asked = null)
     {
-        var t = new TaskRecord { Id = $"{DirectId}{++_direct}", Title = string.Join(_tongue == "ta" ? ", பிறகு " : ", then ", all.Select(q => T(q.Said))), ModeName = Mode.Title(), Asked = asked };
+        var t = new TaskRecord { Id = $"{DirectId}{++_direct}", Title = string.Join(_tongue == "ta" ? ", பிறகு " : ", then ", all.Select(q => T(q.Said))), ModeName = Mode.Title(), Asked = asked, Does = [.. all.Select(q => q.Said)] };
         if (!beside)
         {
             // One task at a time, as with any other request.
@@ -79,6 +81,7 @@ public sealed partial class AppState
         var said = "";
         string? wrong = null;
         var phone = _viaPhone;
+        var pupil = _pupil;
         for (var i = 0; i < all.Count && wrong is null; i++)
         {
             var q = all[i];
@@ -88,12 +91,12 @@ public sealed partial class AppState
             if (!beside) Steps.Add(step);
             (var how, said) = await One(q, t, step, beside, i == 0, spoken, phone);
             if (how == Went.Gone) return (Stopped, "");
-            if (how == Went.Model && q.What == Do.ToPhone && !beside && all.Count == 1 && asked is not null)
+            if (how == Went.Model && q.What is (Do.ToPhone or Do.Pack) && !beside && all.Count == 1 && asked is not null)
             {
                 if (ReferenceEquals(Task, t)) { Task = null; Steps.Clear(); ToModel(asked, spoken, false); }
                 return (null, "");
             }
-            if (how == Went.Model && q.What == Do.ToPhone) { said = "I found no file like that"; (step.State, step.Record.Status) = ("failed", "failed"); how = Went.Failed; }
+            if (how == Went.Model && q.What is (Do.ToPhone or Do.Pack)) { said = q.What == Do.Pack ? "I found no folder of that name" : "I found no file like that"; (step.State, step.Record.Status) = ("failed", "failed"); how = Went.Failed; }
             if (how == Went.Model && all.Count == 1)
             {
                 // Nothing of exactly that name: the model looks at the screen instead.
@@ -104,10 +107,12 @@ public sealed partial class AppState
             if (how != Went.Done) wrong = said;
             t.Steps.Add(step.Record);
         }
+        // What the user says while they show something is a part of it, as a click would be.
+        if (pupil is not null && ReferenceEquals(pupil, _pupil) && wrong is null && asked is not null && all.All(q => q.What is Do.Open or Do.Search or Do.Click or Do.Keys)) pupil.Told(asked);
         if (beside)
         {
             (t.Ended, t.Landed, t.Problem) = (DateTime.UtcNow, wrong is null, wrong is null ? null : T(wrong));
-            History.Add(t);
+            History.Add(t); MayBeHabit();
             Changed(nameof(Recent));
             Caption = T(wrong ?? said);
             if (_called && all is [{ Tells: true }] && wrong is null) Respond(T(said), true); else if (_called && IsBusy) Respond(T(wrong ?? said), wrong is not null);
@@ -140,7 +145,7 @@ public sealed partial class AppState
                 if (q.Asks && !q.Now && !await AskDirect(q, step)) throw new LineException("bad_command: " + Executor.NotAllowed);
                 if (!beside && (!ReferenceEquals(Task, t) || t.Ended is not null)) return (Went.Gone, "");
                 var h = _session?.Worked() ?? WindowList.Front()?.Hwnd ?? 0;
-                var done = q.What == Do.Guard ? Guarded(q, phone) : q.What == Do.ToPhone ? await CarryOut(q.Text, h, phone) : q.Clocked ? Clocked(q) : q.System ? await System.Threading.Tasks.Task.Run(() => SystemControl.Run(q, h)) : q.What == Do.CloseApp ? await System.Threading.Tasks.Task.Run(() => SystemControl.CloseApp(q.Text))
+                var done = q.Teaches ? Taught(q) : q.What is Do.Numbers or Do.NoNumbers ? await Numbering(q.What == Do.Numbers) : q.What == Do.Guard ? Guarded(q, phone) : q.What == Do.ToPhone ? await CarryOut(q.Text, h, phone) : q.What == Do.Pack ? await SendPack(q, step, h, phone) : q.Clocked ? Clocked(q) : q.System ? await System.Threading.Tasks.Task.Run(() => SystemControl.Run(q, h)) : q.What == Do.CloseApp ? await System.Threading.Tasks.Task.Run(() => SystemControl.CloseApp(q.Text))
                     : _session is { Open: true } s ? await s.Direct(q, first) : throw new LineException("no_target_app");
                 if (done is null) return (Went.Model, "");
                 said = done;
@@ -154,20 +159,29 @@ public sealed partial class AppState
             said = e.Message.StartsWith("open_failed: ") ? char.ToUpperInvariant(e.Message[13]) + e.Message[14..] : e.Message.StartsWith("open_not_found: ") ? char.ToUpperInvariant(e.Message[16]) + e.Message[17..] : Describe.Failure(e.Message);
             (step.State, step.Record.Status, step.Time) = ("failed", "failed", "");
         }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // A fault of Raptra's own. Said, so that nobody waits for something that is not coming.
+            ok = false;
+            said = "Something went wrong in Raptra itself. The log says where";
+            (step.State, step.Record.Status, step.Time) = ("failed", "failed", "");
+            Log.Write($"command: {Log.Fault(e)}");
+        }
         // The names of the user's files are nobody's business who gets to read the log.
-        Log.Write($"command: {(q.What == Do.ToPhone ? "Send to the phone" : q.Said)}: {(ok ? "done" : q.What == Do.ToPhone ? "failed" : "failed, " + said)} ({(_run is not null ? "workflow" : spoken ? "voice" : "typed")}, {clock.ElapsedMilliseconds} ms)");
+        var rows = RowsWork is { Going: true };
+        Log.Write($"command: {(q.What == Do.ToPhone ? "Send to the phone" : rows ? $"{q.What}, for a row" : q.Said)}: {(ok ? "done" : rows || q.What is Do.ToPhone or Do.Pack ? "failed" : "failed, " + said)} ({(_run is not null ? "workflow" : spoken ? "voice" : "typed")}, {clock.ElapsedMilliseconds} ms)");
         return (ok ? Went.Done : Went.Failed, said);
     }
 
-    async System.Threading.Tasks.Task<bool> AskDirect(Quick q, StepView step)
+    async System.Threading.Tasks.Task<bool> AskDirect(Quick q, StepView step, string why = "")
     {
         var id = $"{DirectId}{_direct}-{Environment.TickCount64}";
         var answer = _directAnswer = new(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
         step.State = "waiting";
         _asked = q;
-        Log.Write($"question: {q.Said}");
+        Log.Write($"question: {(q.What is Do.Again or Do.Pack ? q.What.ToString() : q.Said)}");
         Say(Status.Waiting, null);
-        Confirming = new(id, T($"{q.Said}?"), "", Patience(60), DateTime.UtcNow);
+        Confirming = new(id, T($"{q.Said}?"), why, Patience(60), DateTime.UtcNow);
         AskAloud(Confirming);
         while (!answer.Task.IsCompleted && Confirming?.Id == id) await System.Threading.Tasks.Task.Delay(25);
         return answer.Task.IsCompleted && answer.Task.Result;
@@ -196,7 +210,7 @@ public sealed partial class AppState
         List<string> names = [];
         try { if (_session is { Open: true } s && !S.PrivateMode && Mode is Mode.Background or Mode.Drive) names = await s.Names().WaitAsync(TimeSpan.FromMilliseconds(1700)); }
         catch (TimeoutException) { }
-        if (mine == _talkNumber) Speech.OnScreen(names);
+        if (mine == _talkNumber) Speech.OnScreen(NumbersOn ? names.Concat(Numbers.Select(t => "#" + Numbered.Words(t.N))) : names);
     }
 
     /// The microphone is open and waits for "Hey Raptra".

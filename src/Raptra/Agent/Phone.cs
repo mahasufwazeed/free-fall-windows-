@@ -24,7 +24,7 @@ public sealed partial class AppState
 
     PhoneHost NewPhones()
     {
-        var p = new PhoneHost(Environment.MachineName, () => _phoneState);
+        var p = new PhoneHost(Environment.MachineName, () => _phoneState) { About = () => (Startup.On, OnHotspot) };
         p.Wants += (d, said) => { var m = said.Clone(); On(() => FromPhone(d, m)); };
         p.Seen += (d, n, whole) => { if (_views.TryGetValue(d.Id, out var v)) v.Seen(n, whole); };
         p.Heard += PhoneSound;
@@ -54,8 +54,25 @@ public sealed partial class AppState
         var calm = new Timer(_ => { _phones?.Again(); LookAtNetwork(); });
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += (_, _) => calm.Change(600, Timeout.Infinite);
         _ = System.Threading.Tasks.Task.Run(LookAtNetwork);
+        StartForPhones();
         UsePhones();
     }
+
+    /// A phone finds only a PC on which Raptra runs. So with the first phone it starts with the PC from now on, once, and says
+    /// so; whoever switches it off in the settings is not asked again.
+    void StartForPhones()
+    {
+        if (S.Phones.Count == 0 || S.StartDecided) return;
+        S.StartDecided = true;
+        S.Save();
+        if (Startup.On) return;
+        Startup.Set(true);
+        if (!Startup.On) { Log.Write("phone: Raptra could not be set to start with the PC"); return; }
+        Log.Write("phone: Raptra starts with the PC from now on, so that the phone finds it after a restart");
+        Say(Status.Done, Host.Here("Raptra starts with Windows now, so your phone finds this PC. Change it in Settings > Phone"), 8);
+    }
+    /// The user decided it. Nobody changes it after that.
+    public void StartWithPc(bool on) { Startup.Set(on, true); S.StartDecided = true; S.Save(); _phones?.Say(); }
 
     /// This PC is online through a phone, as it seems.
     public bool OnHotspot { get; private set; }
@@ -67,6 +84,7 @@ public sealed partial class AppState
             if (now == OnHotspot) return;
             OnHotspot = now;
             if (S.Phones.Count > 0) Log.Write(now ? "phone: this PC seems to be online through a phone's hotspot, so it is offline when that phone leaves" : "phone: this PC is not on a phone's hotspot any more");
+            _phones?.Say();
             Changed(nameof(OnHotspot), nameof(Phones));
             TellPhones(true);
         });
@@ -80,6 +98,7 @@ public sealed partial class AppState
         S.PhoneOn = true;
         S.Phones.Add(d);
         S.Save();
+        StartForPhones();
         KeepAwake();
         return d;
     }
@@ -221,6 +240,7 @@ public sealed partial class AppState
         {
             _phoneLook = Environment.TickCount64;
             p.Look();
+            LookAtPower();
             foreach (var (id, v) in _views) if (!v.Alive || !S.PhoneOn || S.Phones.Find(x => x.Id == id) is not { } d || !p.Connected(d)) EndView(id);
         }
         if (!p.AnyHere && _phoneState.Length > 0 && !now) return;
@@ -237,6 +257,8 @@ public sealed partial class AppState
         };
         // What it keeps watch for, and how a closed page can be woken.
         o["watch"] = new JsonArray([.. Vigils.All.Select(v => (JsonNode)new JsonObject { ["id"] = v.Id, ["what"] = Cut(v.Line, 300), ["seen"] = Cut(v.Seen, 200), ["until"] = new DateTimeOffset(v.Until).ToUnixTimeMilliseconds() })]);
+        // A phone shows it like something that is watched, and can call it back the same way.
+        if (PackOut && Pack is { } pack) o["watch"]!.AsArray().Insert(0, new JsonObject { ["id"] = "pack", ["what"] = Cut(pack.Order.What, 300), ["seen"] = Cut(pack.Line, 200), ["until"] = new DateTimeOffset(pack.Since.AddDays(1)).ToUnixTimeMilliseconds() });
         if (Alarms.All.Count > 0) o["due"] = new DateTimeOffset(Alarms.All[0].At).ToUnixTimeMilliseconds();
         if (S.Phones.Count > 0) o["push"] = WebPush.Public(PushKey);
         if (_waits is { } waits) o["waits"] = waits.Ids.Count(f => !Files.All(waits.From, [f]));
@@ -262,14 +284,27 @@ public sealed partial class AppState
         p.Tell();
     }
 
-    bool _awake;
+    bool _awake, _system;
+    /// On mains power, looked at now and then.
+    bool _mains;
+    long _mainsAt = -60_000;
+    void LookAtPower()
+    {
+        if (Environment.TickCount64 - _mainsAt < 15_000) return;
+        _mainsAt = Environment.TickCount64;
+        if (!S.PhoneOn || S.Phones.Count == 0) { KeepAwake(); return; }
+        System.Threading.Tasks.Task.Run(() => { var now = Moments.Mains; On(() => { _mains = now; KeepAwake(); }); });
+    }
     /// A PC that sleeps hears nothing. Runs on the UI thread: Windows ties the wish to the thread that has it.
     void KeepAwake()
     {
-        var on = S.PhoneOn && S.Phones.Count > 0 && (S.PhoneAwake || _call is not null || _locks.Any) || Vigils.All.Count > 0;
-        if (on == _awake) return;
-        _awake = on;
-        Moments.Awake(on);
-        Log.Write($"phone: the PC {(on ? "stays awake" : "may sleep again")}");
+        var on = S.PhoneOn && S.Phones.Count > 0 && (S.PhoneAwake || _call is not null || _locks.Any) || Vigils.All.Count > 0 || PackOut || RowsWork is { Going: true };
+        // Plugged in, it does not fall asleep while a phone may look for it. The display may: whoever passes by sees nothing.
+        var system = on || S.PhoneOn && S.Phones.Count > 0 && S.PhoneMains && _mains;
+        if (on == _awake && system == _system) return;
+        if (on != _awake) Log.Write($"phone: the PC {(on ? "stays awake" : "may sleep again")}{(!on && system ? ", but not while it is plugged in" : "")}");
+        else Log.Write($"phone: the PC {(system ? "does not fall asleep while it is plugged in" : "may sleep again")}");
+        (_awake, _system) = (on, system);
+        Moments.Awake(system, on);
     }
 }

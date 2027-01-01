@@ -157,10 +157,36 @@
             </StackPanel>
           </ui:Cut>
 
+          <ui:Cut x:Name="LessonCard" Style="{StaticResource Card}" Margin="0,0,0,10" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock x:Name="LessonTitle" Text="What you showed me" Style="{StaticResource Strong}"/>
+              <TextBlock x:Name="LessonLines" Style="{StaticResource Note}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+              <TextBlock x:Name="LessonLeft" Style="{StaticResource Note}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+              <StackPanel Orientation="Horizontal" Margin="0,10,0,0"><Button x:Name="LessonYes" Style="{StaticResource Primary}" Content="Done" Margin="0,0,8,0" Click="OnLessonYes"/><Button x:Name="LessonSkip" Style="{StaticResource Ghost}" Content="Skip this row" Margin="0,0,8,0" Click="OnLessonSkip"/><Button x:Name="LessonNo" Style="{StaticResource Ghost}" Content="Forget it" Click="OnLessonNo"/></StackPanel>
+            </StackPanel>
+          </ui:Cut>
+
+          <ui:Cut x:Name="PackCard" Style="{StaticResource Card}" Margin="0,0,0,10" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock x:Name="PackTitle" Text="The pack" Style="{StaticResource Strong}"/>
+              <ui:PackField x:Name="PackDots" Margin="0,8,0,2"/>
+              <TextBlock x:Name="PackLine" Style="{StaticResource Note}" Margin="0,4,0,10"/>
+              <StackPanel Orientation="Horizontal"><Button x:Name="PackOpen" Style="{StaticResource Primary}" Content="Open the table" Margin="0,0,8,0" Click="OnPackOpen"/><Button x:Name="PackEnd" Style="{StaticResource Ghost}" Content="Call it back" Click="OnPackEnd"/></StackPanel>
+            </StackPanel>
+          </ui:Cut>
+
           <ui:Cut x:Name="WatchCard" Style="{StaticResource Card}" Margin="0,0,0,10" Visibility="Collapsed">
             <StackPanel>
               <TextBlock Text="Keeping watch" Style="{StaticResource Strong}"/>
               <StackPanel x:Name="WatchList"/>
+            </StackPanel>
+          </ui:Cut>
+
+          <ui:Cut x:Name="HabitCard" Style="{StaticResource Card}" Margin="0,0,0,10" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="Shall Raptra do this by itself?" Style="{StaticResource Strong}"/>
+              <TextBlock x:Name="HabitText" Style="{StaticResource Note}" Margin="0,4,0,10" TextWrapping="Wrap"/>
+              <StackPanel Orientation="Horizontal"><Button Style="{StaticResource Primary}" Content="Yes, do it" Click="OnHabitYes"/><Button Style="{StaticResource Ghost}" Content="No, never" Margin="8,0,0,0" Click="OnHabitNo"/></StackPanel>
             </StackPanel>
           </ui:Cut>
 

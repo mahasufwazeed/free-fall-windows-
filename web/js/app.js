@@ -8,7 +8,7 @@ import { Order } from './order.js'
 import { Files, kindOf, lookAt, size, typeOf } from './parcel.js'
 import { Speak } from './speak.js'
 import { Tongue } from './tongue.js'
-import { Link, Secret, fromBase64, readCode, everyRelay as relays } from './wire.js'
+import { Link, Secret, fromBase64, readCode, says, everyRelay as relays } from './wire.js'
 import { chime, wake } from './audio.js'
 import * as kept from './store.js'
 const { store } = kept
@@ -24,7 +24,7 @@ const inside = native || navigator.standalone === true || matchMedia('(display-m
 // What the screen shows
 
 const ui = {
-  pc: null, line: 'looking', state: null, stateAt: 0, sending: null, problem: null, locking: null, locking0: 0, pictureProblem: null,
+  pc: null, line: 'looking', word: null, state: null, stateAt: 0, sending: null, problem: null, locking: null, locking0: 0, pictureProblem: null,
   page: '', text: '', check: false, typing: false, code: '', closer: false, sure: false, search: '', full: false, copied: false,
   joining: null, digits: null, joinProblem: null, offered: null, ready: false,
   picked: [], bundle: null, filesNote: null, came: [],
@@ -66,6 +66,7 @@ function open() {
   const on = f => (...a) => { if (link === mine) { f(...a); changed() } }
   mine.told = {
     line: on(now => { const back = now === 'here' && ui.line !== now; ui.line = now; if (back && watching) watch(true); if (back) files.anew() }),
+    word: on(w => { ui.word = w }),
     said: on(hear), sound: b => { if (link === mine) live.sound(b) },
     picture: on(jpeg => { ui.pictureProblem = null; film.show(jpeg, () => { }) }),
     piece: b => { if (link === mine) files.got(b) },
@@ -75,8 +76,8 @@ function open() {
       const pc = ui.pc?.name ?? 'The PC'
       if (ui.sending?.id === what.id) ui.sending = null
       if (what.files) unsent()
-      if (what.t === 'do') ui.problem = `Not sent: ${pc} did not answer. Is it on, and is Raptra running there?`
-      else if (what.t === 'voice') { order.over(); order.problem = `${pc} did not answer. Is it on, and is Raptra running there?` }
+      if (what.t === 'do') ui.problem = `Not sent: ${pc} did not answer.`
+      else if (what.t === 'voice') { order.over(); order.problem = `${pc} did not answer.` }
       else if (what.t === 'screen' || what.t === 'live') { if (watching && !film.now) ui.pictureProblem = `${pc} did not answer.` }
       else if (what.t === 'talk') { if (what.on) live.end(`${pc} did not answer.`) }
       else if (['answer', 'reply', 'stop'].includes(what.t)) ui.problem = `That did not reach ${pc}.`
@@ -89,6 +90,9 @@ function open() {
   }
 }
 function close() { link?.end(); link = null }
+/** Why the PC cannot be reached, and what to do. Null while it can, or while it is still being looked for. */
+const noWay = () => navigator.onLine === false ? 'This phone has no internet right now.' : 'This network lets Raptra through to none of its relays. Try mobile data, or another Wi-Fi.'
+const away = () => ui.line === 'nonet' ? noWay() : ui.line === 'silent' ? says(ui.word) : null
 
 // Files that go along with an order. They start travelling as soon as they are chosen.
 
@@ -318,7 +322,7 @@ async function linkTo(code) {
   ui.joinProblem = null
   const mine = pairing = new Link({ secret, relays: p.relays }, phone, {}), on = f => (...a) => { if (pairing === mine) { f(...a); changed() } }
   mine.told = {
-    line: on(now => { ui.joinProblem = now === 'nonet' ? 'No connection to the internet, or this network blocks it.' : now === 'silent' ? 'The PC does not answer. Is it online? The code may also be too old: make a new one.' : null }),
+    line: on(now => { ui.joinProblem = now === 'nonet' ? noWay() : now === 'silent' ? 'The PC does not answer. Is it online? The code may also be too old: make a new one.' : null }),
     digits: on(d => { ui.digits = d }),
     said: on(async o => {
       if (o.t === 'refused') { cancelJoin(); ui.joinProblem = 'It was refused on the PC.'; return }
@@ -332,7 +336,7 @@ async function linkTo(code) {
       if (location.hash) history.replaceState(null, '', location.pathname)
       navigator.storage?.persist?.()
       ui.offered = null
-      ui.state = null
+      ui.state = ui.word = null
       ui.pc = pc
       open()
       changed()
@@ -430,6 +434,7 @@ function question(q, tight) {
     : h('div.card.cut.w', { key: 'question', role: 'alertdialog', 'aria-label': 'Raptra asks' }, h('div.row', {}, raptor(34, 'waiting'), h('div.grow', {}, part('Raptra asks', 'wait')), title(`${Math.floor(left)} s`, 22, '.wait')), words, buttons, note('No answer means no.'))
 }
 setInterval(() => { if (ui.state?.question) changed() }, 250)
+setInterval(() => { if (ui.line === 'silent') changed() }, 20_000) // what it says gets older
 
 // The pages
 
@@ -457,13 +462,15 @@ function joinPage() {
 function remote() {
   const s = ui.state, on = here(), q = s?.question, busy = on && s.busy, task = s?.task, done = task?.ended, pc = ui.pc.name, asks = s?.asks || ''
   const mood = order.on ? 'listening' : !on || q || asks || s.locked || s.ready === false ? 'waiting' : busy || ui.sending || order.waits ? 'working' : done ? (task.landed ? 'done' : 'trouble') : 'ready'
-  const line = ui.line === 'nonet' ? 'No connection. Is the phone online?' : ui.line === 'silent' ? (s?.hotspot ? 'No answer from the PC. It was on a phone’s hotspot, which may be gone.' : 'The PC does not answer. Is it on, awake and online?') : !on ? 'Finding it' : s.locked ? 'Linked. The PC is locked' : s.ready === false ? 'Linked. Raptra is starting there' : `Linked · ${stance(s.mode)}`
+  const line = ui.line === 'nonet' ? 'No connection' : ui.line === 'silent' ? 'Not there right now' : !on ? 'Finding it' : s.locked ? 'Linked. The PC is locked' : s.ready === false ? 'Linked. Raptra is starting there' : `Linked · ${stance(s.mode)}`
   const send = () => { const t = ui.text; if (ui.picked.length && !small(t) && (t.trim() || !q)) { if (failed()) return; sent(); askWith(t); return } if (!t.trim()) return; sent(); ask(t) }
   const answered = s?.answer && !asks, trouble = s?.trouble && s.trouble !== task?.problem && s.trouble
   return h('div.page.remote', { key: 'remote' },
     h('div.head', {}, raptor(42, mood), h('div.grow', {}, title(pc, 20, '.one'), note(line)), key(store.talk ? 'sound' : 'silent', store.talk ? 'Talking is on' : 'Talking is off', () => { store.talk = !store.talk; if (!store.talk) speak.drop(); changed() }), key('more', 'Settings', () => { ui.page = 'settings'; ui.sure = false; changed() })),
     h('div.scroll', {}, h('div.stage', { 'aria-live': 'polite' },
-      ui.problem && card('b', note(ui.problem, 'ink')), s?.note && card('w', note(s.note, 'ink')), ui.joinProblem && card('w', note(ui.joinProblem, 'ink')),
+      ui.problem && card('b', note(ui.problem, 'ink')),
+      away() && card('w', note(away(), 'ink'), h('div', {}, say('Try again', () => { link?.again(); ui.line = 'looking'; changed() }))),
+      s?.note && card('w', note(s.note, 'ink')), ui.joinProblem && card('w', note(ui.joinProblem, 'ink')),
       q && question(q),
       ringing(),
       arriving(),
@@ -549,8 +556,8 @@ function livePage() {
     if (ui.picked.length && !(agent && q)) { if (failed()) return; const all = ui.picked; sent(); ui.problem = null; if (agent) { hand(t); numbers(all).then(n => { if (!all.some(p => p.item.state === 'gone')) live.write(t, n) }) } else askWith(t); changed(); return }
     if (!t) return; sent(); ui.problem = null; if (agent && q) to.ask('reply', { q: q.id, text: t }); else if (agent) live.write(t); else ask(t); changed() }
   const problem = ui.problem || s?.note || (on && !s.live ? 'For a moving picture, update Raptra on the PC.' : on && !writes ? 'To write here, too, update Raptra on the PC.' : on && store.agent && !agent ? (s.talk ? 'To talk with a Live model here, add a key from Google (Gemini) or OpenAI on the PC, in Settings > Models.' : 'To talk with a Live model here, such as Gemini Live, update Raptra on the PC.') : null)
-  const last = s?.steps?.at(-1), hint = agent ? (!live.on ? `Tap the microphone to talk with ${live.name}` : !on ? 'Finding the PC' : !live.live ? `Starting ${live.name}` : live.speaking ? 'Talk or tap to interrupt' : live.silent ? 'Type here. Tap the microphone to talk, too' : live.muted ? 'It does not hear you. Tap to go on' : writes ? 'Just talk, or type' : 'Just talk')
-    : order.waits ? `${ui.pc.name} is writing it down` : !on ? 'Finding the PC' : speak.speaking ? 'Tap to interrupt' : 'Tap the microphone and say an order, or type'
+  const last = s?.steps?.at(-1), hint = agent ? (!live.on ? `Tap the microphone to talk with ${live.name}` : !on ? away() ? 'The PC is not there right now' : 'Finding the PC' : !live.live ? `Starting ${live.name}` : live.speaking ? 'Talk or tap to interrupt' : live.silent ? 'Type here. Tap the microphone to talk, too' : live.muted ? 'It does not hear you. Tap to go on' : writes ? 'Just talk, or type' : 'Just talk')
+    : order.waits ? `${ui.pc.name} is writing it down` : !on ? away() ? 'The PC is not there right now' : 'Finding the PC' : speak.speaking ? 'Tap to interrupt' : 'Tap the microphone and say an order, or type'
   const mic = () => { if (agent) { if (live.speaking) live.quiet(); else if (!live.on || live.silent) live.start(); else live.mute(!live.muted) } else if (speak.speaking) speak.quiet(); else talk() }
   return h('div.page.live', { key: 'live', role: 'dialog', 'aria-label': 'Live view' },
     h('div.head', {}, h('div.grow', {}, title(ui.pc.name, 18, '.one'), h('div.row', { css: { gap: '7px' } }, diamond(moving ? 'done' : 'waiting', 9), note(!on ? 'Finding it' : !s.live ? 'Every few seconds' : moving ? 'Live' : film.old ? 'The last picture. The new one is coming' : 'Waiting for the picture'))),

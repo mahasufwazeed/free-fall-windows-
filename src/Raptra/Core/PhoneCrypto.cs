@@ -11,12 +11,14 @@ namespace Raptra.Core;
 /// hello   (phone): 1 | phone key 65 | nonce 12 | sealed with the secret
 /// welcome (PC):    2 | session 8 | PC key 65 | nonce 12 | sealed with the secret, bound to both keys
 /// data    (both):  3 | session 8 | number 8 | sealed with this session's own key, one for each direction
+/// note    (PC):    4 | nonce 12 | sealed with the secret. The relay keeps it for a phone that comes while the PC is not
+///                  there: since when, and why. Whoever sends an old one again can only make the phone say something old.
 /// The keys of a session come from both one-time keys and the secret. What was recorded earlier is worth nothing in a later
 /// session, and it cannot be read afterwards, not even with the secret.
 public static class PhoneCrypto
 {
     public const int SecretBytes = 32, KeyBytes = 65, SessionBytes = 8;
-    public const byte Hello = 1, Welcome = 2, Data = 3;
+    public const byte Hello = 1, Welcome = 2, Data = 3, Note = 4;
 
     /// Where a side listens at the relay: 128 bits nobody can guess, and nothing in it says whose it is.
     public static string Topic(byte[] secret, string side) => Convert.ToHexStringLower(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes($"freefall topic {side}")).AsSpan(0, 16));
@@ -37,6 +39,13 @@ public static class PhoneCrypto
         try { using var gcm = new AesGcm(key, 16); gcm.Decrypt(nonce, box[..^16], box[^16..], o, bound); return o; }
         catch (CryptographicException) { return null; }
     }
+
+    public static byte[] SayNote(byte[] secret, byte[] about)
+    {
+        var nonce = RandomNumberGenerator.GetBytes(12);
+        return [Note, .. nonce, .. Seal(Derive(secret, [], "freefall note", 32), nonce, about, [Note])];
+    }
+    public static byte[]? ReadNote(byte[] secret, byte[] p) => p.Length > 1 + 12 + 16 && p[0] == Note ? Open(Derive(secret, [], "freefall note", 32), p.AsSpan(1, 12), p.AsSpan(13), [Note]) : null;
 
     static byte[] Public(ECDiffieHellman k) { var q = k.ExportParameters(false).Q; return [4, .. q.X!, .. q.Y!]; }
     static byte[] Agree(ECDiffieHellman mine, ReadOnlySpan<byte> theirs)

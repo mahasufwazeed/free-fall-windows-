@@ -17,13 +17,15 @@ class FarTest {
     @Test fun fromAnywhere() {
         val words = System.getenv("RAPTRA_FAR")
         assumeNotNull(words)
-        val nets = listOf<Pair<String, (Int) -> Boolean>>("an open network" to { false }, "one without port 8883" to { it == 8883 }, "one that lets only web pages through" to { it != 443 })
+        val nets = listOf<Pair<String, (Int) -> Boolean>>("an open network" to { false }, "one without port 8883" to { it == 8883 }, "one that lets only web pages through" to { it != 443 }, "one that answers no names" to { false })
+        val net = Names.network
         val said = StringBuilder()
         var all = true
         try {
             for ((n, word) in words!!.split(',').withIndex()) for ((name, blocks) in nets) {
                 val secret = MessageDigest.getInstance("SHA-256").digest(word.toByteArray())
                 swallowed = blocks
+                if ("names" in name) Names.network = { throw java.net.UnknownHostException(it) }
                 val began = System.nanoTime()
                 fun ms() = (System.nanoTime() - began) / 1_000_000
                 val here = CountDownLatch(1)
@@ -48,7 +50,7 @@ class FarTest {
                 link.end()
                 Thread.sleep(1500)
             }
-        } finally { swallowed = null }
+        } finally { swallowed = null; Names.network = net }
         assertTrue(said.toString(), all)
     }
 }

@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Raptra manual: how to use it</title>
+<meta name="description" content="Install Raptra on Windows, Mac, Android and iPhone, pick a brain, and use everything it can do: orders, workflows, show it once, the pack, your phone and the safety questions.">
+<meta name="theme-color" content="#0a0c0f">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Raptra manual: how to use it">
+<meta property="og:description" content="From the download to your first workflow, step by step, for Windows, Mac, Android and iPhone.">
+<meta property="og:image" content="pictures/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="pictures/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="pictures/icon-180.png">
+<link rel="preload" href="fonts/display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/text.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="manual.css">
+<script type="module" src="js/manual.js"></script>
+</head>
+<body class="book">
+<a class="skip" href="#install">Skip to the content</a>
+
+<svg class="store" aria-hidden="true">
+  <symbol id="raptor" viewBox="0 13 100 87"><path class="r-head" d="M0 15 L30 22 L45 35 L50 32.5 L55 35 L70 22 L100 15 L88 36 L70 42 L54.5 50.5 L59 62 L56 80 L50 98 L44 80 L41 62 L45.5 50.5 L30 42 L12 36 Z M17 49.5 L25 60 L37.5 63 L40 79 L27 68 Z M83 49.5 L75 60 L62.5 63 L60 79 L73 68 Z"/><path class="r-shade" d="M50 32.5 L55 35 L70 22 L100 15 L88 36 L70 42 L54.5 50.5 L59 62 L56 80 L50 98 Z M83 49.5 L75 60 L62.5 63 L60 79 L73 68 Z"/><path class="r-eyes" d="M14.5 40 L30 46 L41.5 52 L38 58.5 L25.5 56 Z M85.5 40 L70 46 L58.5 52 L62 58.5 L74.5 56 Z"/></symbol>
+  <symbol id="eyes" viewBox="10 36 80 26"><path d="M14.5 40 L30 46 L41.5 52 L38 58.5 L25.5 56 Z M85.5 40 L70 46 L58.5 52 L62 58.5 L74.5 56 Z"/></symbol>
+  <symbol id="word" viewBox="0 0 533 100"><g fill-rule="evenodd"><path d="M0 0H60L78 18V44L64 58.5L80 100H55.5L41.5 64H31L22 73V100H0ZM22 20V44H50L56 38V26L50 20Z"/><path transform="translate(85)" d="M32 0H56L88 100H64.5L44 33L23.5 100H0Z"/><path transform="translate(184)" d="M0 0H60L78 18V46L60 64H31L22 73V100H0ZM22 20V44H50L56 38V26L50 20Z"/><path transform="translate(269)" d="M0 0H82L75 20H52V91L41 100L30 91V20H7Z"/><path transform="translate(360)" d="M0 0H60L78 18V44L64 58.5L80 100H55.5L41.5 64H31L22 73V100H0ZM22 20V44H50L56 38V26L50 20Z"/><path transform="translate(445)" d="M32 0H56L88 100H64.5L44 33L23.5 100H0Z"/></g></symbol>
+</svg>
+
+<header class="top off" id="top">
+  <a class="logo" href="./" aria-label="Raptra, the front page"><svg class="mark"><use href="#raptor"/></svg><svg class="name"><use href="#word"/></svg></a>
+  <nav aria-label="The website" id="nav"><a href="./#new">What is new</a><a href="./#workflows">Workflows</a><a href="./#compare">Compare</a><a href="./#phone">Phone</a><a href="./#open">Open source</a><a href="manual.html" aria-current="page">Manual</a></nav>
+  <a class="btn small" href="./#download">Get Raptra</a>
+  <button class="burger" aria-expanded="false" aria-controls="nav" aria-label="Menu"><i></i><i></i></button>
+</header>
+
+<div class="cover">
+  <div class="wide">
+    <h1>How to use Raptra</h1>
+    <p class="lead">From the download to your first workflow. For version <span data-version>1.4.0</span> on Windows, Mac, Android and iPhone.</p>
+    <div class="find"><input id="find" type="search" aria-label="Find in the manual" placeholder="Find in the manual" autocomplete="off"><button class="btn line" id="print">Print or save as PDF</button></div>
+    <p class="tiny" id="found" role="status"></p>
+  </div>
+</div>
+
+<div class="wide pages">
+<nav class="toc" aria-label="Chapters" id="toc">
+  <a href="#install">Install it</a><a class="sub" href="#windows">Windows</a><a class="sub" href="#mac">Mac</a><a class="sub" href="#android">Android</a><a class="sub" href="#iphone">iPhone and iPad</a>
+  <a href="#brain">Pick a brain</a><a href="#begin">Your first order</a><a href="#words">What you can say</a><a href="#once">Show it once</a><a href="#pack">Send the pack</a><a href="#numbers">Numbers</a><a href="#workflows">Workflows and habits</a><a href="#watch">Keep watch</a><a href="#files">Files and your phone</a><a href="#phone">Use your phone</a><a href="#safety">Stay in charge</a><a href="#memory">Memory and contacts</a><a href="#language">Your language</a><a href="#trouble">When something does not work</a><a href="#update">Update and remove</a>
+</nav>
+
+<main>
+<section id="install">
+  <h2>Install it</h2>
+  <p>Raptra lives on your PC or Mac and does the work there. Your phone is a remote control for it. So start with the computer, then add the phone.</p>
+
+  <h3 id="windows">Windows</h3>
+  <p class="need">Windows 10 (version 2004 or newer) or 11, 64-bit. <span data-size="RaptraSetup.exe">230 MB</span> to download, about 435 MB on the disk.</p>
+  <ol>
+    <li>Download <a data-file="RaptraSetup.exe" href="https://github.com/mahasufwazeed/raptra/releases/latest/download/RaptraSetup.exe">RaptraSetup.exe</a>. If the browser says that the file is not commonly downloaded, choose <b>Keep</b>.</li>
+    <li>Open it. Windows does not know the maker, because the file is not signed by a company, and shows a blue window. Choose <b>More info</b>, then <b>Run anyway</b>.
+      <div class="shown" role="img" aria-label="A drawing of the two steps: first More info, then Run anyway."><div class="blue"><b>Windows protected your PC</b><span>Microsoft Defender SmartScreen prevented an unrecognized app from starting.</span><u>More info</u></div><i></i><div class="blue"><b>Windows protected your PC</b><span>App: RaptraSetup.exe<br>Publisher: Unknown publisher</span><em>Run anyway</em></div></div></li>
+    <li>It installs for you only and needs no administrator. Then Raptra opens and leads you through the first minute: what leaves your PC, the brain, the keys to talk with.</li>
+    <li>From now on the raptor sits beside the clock. If you do not see it there, open the small arrow and drag it out.</li>
+  </ol>
+  <details><summary>Check that you got the right file</summary><p>Every file has a SHA-256, a kind of fingerprint. Open PowerShell in your Downloads folder and type:</p><pre>(Get-FileHash RaptraSetup.exe -Algorithm SHA256).Hash</pre><p>It must show the same as here, in capital letters: <code data-sum="RaptraSetup.exe">b4b7bccd080e772f53e4030250504b55051df693591958866cf7c0fc1b2ee7d6</code></p></details>
+
+  <h3 id="mac">Mac <em>Preview</em></h3>
+  <p class="need">macOS 14 or newer. This version is built and tested on GitHub’s Macs and was tried on one M4.</p>
+  <ol>
+    <li>Apple menu &gt; <b>About This Mac</b> shows your chip. Download the file for the <a data-file="Raptra-Mac-Apple.zip" href="https://github.com/mahasufwazeed/raptra/releases/latest/download/Raptra-Mac-Apple.zip">Apple chip</a> (M1 or newer) or for <a data-file="Raptra-Mac-Intel.zip" href="https://github.com/mahasufwazeed/raptra/releases/latest/download/Raptra-Mac-Intel.zip">Intel</a>.</li>
+    <li>Unpack it and move Raptra into <b>Applications</b>.</li>
+    <li>Open it. macOS says that it cannot check who made it. Close that message.</li>
+    <li>System Settings &gt; <b>Privacy &amp; Security</b>, scroll down, <b>Open Anyway</b>. This is needed once.</li>
+    <li>Raptra now asks for four permissions, one after the other:
+      <ul class="four-gates"><li><b>Microphone</b> and <b>Speech Recognition</b>, its ears. Choose Allow.</li><li><b>Accessibility</b>, its hands, and <b>Screen &amp; System Audio Recording</b>, its eyes. macOS lets only you switch these on. Raptra opens the right list, and you turn on the switch beside <b>Raptra</b>.</li></ul></li>
+  </ol>
+  <p>Raptra then sits in the menu bar. After an update macOS can ask for some of it again.</p>
+
+  <h3 id="android">Android</h3>
+  <p class="need">Android 8 or newer, and Raptra on your PC or Mac.</p>
+  <div class="beside"><ol>
+    <li>On the phone, download <a data-file="Raptra-Android.apk" href="https://github.com/mahasufwazeed/raptra/releases/latest/download/Raptra-Android.apk">Raptra-Android.apk</a>, or scan the code here with it.</li>
+    <li>Open the file. It is not from the Play Store, so Android asks whether your browser may install apps. Allow it.</li>
+    <li>On the PC: Settings &gt; Phone &gt; <b>Connect a phone</b>.</li>
+    <li>On the phone: <b>Scan the code</b>. Both show the same four digits. Choose <b>Allow</b> on the PC.</li>
+  </ol><figure class="code"><img src="pictures/android-code.svg" width="190" height="190" alt="Code that downloads Raptra-Android.apk"><figcaption>Downloads the app</figcaption></figure></div>
+
+  <h3 id="iphone">iPhone and iPad</h3>
+  <p class="need">iOS 16.4 or newer, and Raptra on your PC or Mac. There is nothing to download: Raptra is a page that lives on your home screen like an app.</p>
+  <div class="beside"><ol>
+    <li>On the PC: Settings &gt; Phone &gt; <b>Connect a phone</b> &gt; <b>iPhone</b>. A code appears.</li>
+    <li>Point the camera of the iPhone at it, and open the page.</li>
+    <li>Tap <b>Share</b> (on newer iPhones it is inside <b>•••</b>), then <b>Add to Home Screen</b>.</li>
+    <li>Open Raptra from the home screen and tap <b>Link</b>. Both show the same four digits. Choose <b>Allow</b> on the PC.</li>
+  </ol><figure class="code"><img src="pictures/iphone-code.svg" width="190" height="190" alt="Code with the address mahasufwazeed.github.io/raptra"><figcaption>Opens Raptra, to look at it first. Only the code on your PC links the two</figcaption></figure></div>
+  <p>Do not leave out the home screen: Safari forgets pages you do not visit for a week, and the link with them. For messages while Raptra is closed, tap <b>Also tell me while Raptra is closed</b> once.</p>
+</section>
+
+<section id="brain">
+  <h2>Pick a brain</h2>
+  <p>Raptra has eyes and claws of its own. The thinking is done by a model, and you pick which one in <b>Settings &gt; Models</b>. You can change it at any time.</p>
+  <dl class="picks-of">
+    <div><dt>Demo</dt><dd>Needs nothing. It only plans, so you can see how Raptra goes about it.</dd></div>
+    <div><dt>Local</dt><dd>Free, and nothing leaves your PC. Install <a href="https://ollama.com">Ollama</a>, then type <code>ollama pull qwen3-vl:4b-instruct</code> in a terminal. How fast it is depends on your graphics card.</dd></div>
+    <div><dt>Gemini, OpenAI, Anthropic and others</dt><dd>Faster and better at long tasks. You need a key of your own: Settings has a link <b>Get a key</b> beside each one. You pay that company for what you use. The key is kept in Windows Credential Manager.</dd></div>
+  </dl>
+  <p>Clear orders such as “open Notepad” work with every one of them, because your PC does those without a model.</p>
+  <figure class="shot"><img src="pictures/app-models.webp" width="900" height="485" loading="lazy" alt="Settings, Models: the provider, the model on this PC, and fields for the keys of other companies"></figure>
+</section>
+
+<section id="begin">
+  <h2>Your first order</h2>
+  <div class="keys">
+    <div><p><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd></p><p><b>Hold and talk.</b> Say “open Calculator”, and let go. Works in every app.</p></div>
+    <div><p><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>R</kbd></p><p><b>Open the deck,</b> the window of Raptra. Type there, or see the plan and every step.</p></div>
+    <div><p><kbd>Esc</kbd> <kbd>Esc</kbd></p><p><b>Stop everything.</b> At any moment, in every app. This one cannot be changed.</p></div>
+  </div>
+  <p>The first two can be changed in Settings &gt; Shortcuts. On a Mac the deck shows its own keys.</p>
+  <p><b>Without any key:</b> switch on Settings &gt; Voice &gt; <b>Hey Raptra</b>. Then say “Hey Raptra, open YouTube”, or only the name, and wait for the tone. After an answer it listens for six more seconds. “Thanks” ends it.</p>
+  <figure class="shot"><img src="pictures/app-deck.webp" width="900" height="858" loading="lazy" alt="The deck: the field for an order, the four stances, live talk, the seal, a task that can go on, workflows and what was done earlier"></figure>
+  <h3>Its eyes tell you what it is doing</h3>
+  <ul class="eyes"><li style="--c:#7fae00"><svg><use href="#eyes"/></svg>Ready, or at work</li><li style="--c:#0b84bd"><svg><use href="#eyes"/></svg>Listening</li><li style="--c:#7a4fd6"><svg><use href="#eyes"/></svg>Thinking</li><li style="--c:#c98200"><svg><use href="#eyes"/></svg>Waiting for you</li><li style="--c:#d42a3c"><svg><use href="#eyes"/></svg>In trouble</li><li style="--c:#0b8a5a"><svg><use href="#eyes"/></svg>Done</li></ul>
+</section>
+
+<section id="words">
+  <h2>What you can say</h2>
+  <p>These need no model and no internet connection to be understood. Say them or type them. The whole list is in Settings &gt; Voice &gt; <b>Show the list</b>.</p>
+  <table>
+    <tr><th scope="row">Apps and websites</th><td>“open Notepad”, “switch to WhatsApp”, “close Paint”, “open YouTube”, “search YouTube for piano”</td></tr>
+    <tr><th scope="row">In the app in front</th><td>“click Save”, “press Enter”, “type hello”, “scroll down”, “select all”, “copy”, “paste”, “undo”</td></tr>
+    <tr><th scope="row">In the browser</th><td>“new tab”, “next tab”, “close tab”, “go back”, “refresh”, “zoom in”</td></tr>
+    <tr><th scope="row">Windows</th><td>“maximise this window”, “snap left”, “show the desktop”, “take a screenshot”, “open Wi-Fi settings”</td></tr>
+    <tr><th scope="row">Sound and screen</th><td>“volume 40”, “mute”, “brightness 60”, “next song”, “pause”</td></tr>
+    <tr><th scope="row">Clock</th><td>“set a timer for ten minutes”, “remind me at five to call Anna”, “wake me up at 7”, “snooze”</td></tr>
+    <tr><th scope="row">Sums</th><td>“what is 15 percent of 240?”, “ten miles in kilometres”</td></tr>
+  </table>
+  <h3>Larger tasks</h3>
+  <p>Everything else goes to your model. Say what you want in the end, not how: “Find the three cheapest flights to Berlin, put them in a table and mail it to Anna.” You see the plan in the deck. When a step fails, Raptra looks at the screen and finds another way.</p>
+  <ul>
+    <li>It pauses by itself after 20 minutes. You can change that in Settings &gt; General.</li>
+    <li>When it was interrupted, say <b>“continue the task”</b>. What is done is not done again.</li>
+    <li>When it has a question, answer by voice or in the deck.</li>
+  </ul>
+  <h3>Live talk</h3>
+  <p>With a Gemini or OpenAI key you can talk back and forth, interrupt it, and watch it work. Switch on <b>Live talk</b> in the deck.</p>
+</section>
+
+<section id="once">
+  <h2>Show it once</h2>
+  <p>For everything that you do again and again, above all with a list. It needs no model.</p>
+  <ol>
+    <li>Say <b>“watch me”</b>. Then click and type as usual, in any app. For a table, use the values of one of its rows.</li>
+    <li>Say <b>“done”</b>. The deck shows the steps as Raptra understood them.</li>
+    <li>Say <b>“do it again”</b>, or <b>“do that for every row in contacts”</b> with the name of your Excel or CSV file.</li>
+    <li>Raptra shows how many rows there are and which steps it will do, and asks once. Then it goes through the others.</li>
+  </ol>
+  <ul>
+    <li><b>To keep it</b>, say “call it New member”. From then on: “run new member for every row in contacts”.</li>
+    <li><b>When a row does not work</b>, it stops there and says why. You repair it, leave it out, or end it. “Go on” continues.</li>
+    <li>Passwords, card numbers and signing in are never written down. Dragging cannot be repeated.</li>
+  </ul>
+</section>
+
+<section id="pack">
+  <h2>Send the pack</h2>
+  <p>One question to many files. Every file gets a helper of its own. It needs a model.</p>
+  <table>
+    <tr><th scope="row">“Go through all invoices in Downloads and make a table with company, date and total”</th><td>One Excel table, a row for each file</td></tr>
+    <tr><th scope="row">“Go through all PDFs in Contracts and tell me which end this year”</th><td>One answer</td></tr>
+    <tr><th scope="row">“How is the pack?”, “stop the pack”</th><td>It works in the background. You go on with something else</td></tr>
+  </table>
+  <ul>
+    <li>It reads PDF, Word, Excel, PowerPoint, text and pictures, up to 1,000 files in one go.</li>
+    <li>It asks first and tells you how many files your model will get. Each file is one call to the model, a long one is more. With a company’s model that costs money.</li>
+    <li>Up to 32 helpers work at the same time, depending on your provider. A model on your own PC takes one file after the other.</li>
+  </ul>
+</section>
+
+<section id="numbers">
+  <h2>Numbers</h2>
+  <p>For icons without a name, or when “click Save” finds the wrong one. Say <b>“show numbers”</b>. Everything that can be pressed gets one. Then say or type <b>“12”</b> or <b>“right click 30”</b>. <b>“Hide numbers”</b> or <kbd>Esc</kbd> takes them away. The number on Delete still asks first.</p>
+</section>
+
+<section id="workflows">
+  <h2>Workflows and habits</h2>
+  <p>Several things under one name. Three are ready to be added in <b>Settings &gt; Workflows</b>: Good morning, Quiet time and Good night.</p>
+  <h3>Make your own</h3>
+  <ol>
+    <li>Settings &gt; Workflows &gt; <b>New workflow</b>. Give it a short name that is easy to say.</li>
+    <li>Write the steps, one a line, as you would say them. Raptra shows below which of them need a model.</li>
+    <li>If it should run by itself, switch on <b>Run by itself</b> and choose the days and the time.</li>
+    <li>Start it: say “run” and its name, click it in the deck, or say it into your phone.</li>
+  </ol>
+  <pre>open Gmail
+tell me who wrote to me today</pre>
+  <p><b>Quicker:</b> do something once by voice, then say “save this as a workflow called report”. Or say all of it at once: “run good morning every weekday at 8:30”.</p>
+  <p>A workflow with a time runs while Raptra is on and the PC is not locked. You see it 10 seconds before, and <kbd>Esc</kbd> <kbd>Esc</kbd> stops it. What asks first still asks.</p>
+  <figure class="shot"><img src="pictures/app-workflows.webp" width="900" height="429" loading="lazy" alt="Settings, Workflows: Good morning at 8:30 from Monday to Friday, Quiet time, and Good night, which can be added"></figure>
+  <h3>Habits</h3>
+  <p>When you ask for the same thing at about the same time on at least three days, the deck offers to do it by itself. Yes makes a workflow of it. After a no it never asks about that again. Settings &gt; Memory &gt; <b>Notice habits</b> switches it off.</p>
+</section>
+
+<section id="watch">
+  <h2>Keep watch</h2>
+  <p>Say what you wait for, and go and do something else. Raptra rings on the PC and on your phone when it has happened.</p>
+  <table>
+    <tr><th scope="row">“Tell me when the download is finished”</th><td>Without a model</td></tr>
+    <tr><th scope="row">“Tell me when the battery is at 80 percent”</th><td>Without a model</td></tr>
+    <tr><th scope="row">“Tell me when the export is done, then shut down the computer”</th><td>Looks at that window with your model. It still asks before it shuts down</td></tr>
+    <tr><th scope="row">“What are you watching?”, “stop watching”</th><td>Shows the list, ends it</td></tr>
+  </table>
+  <p>Up to five things at once, for six hours, or as long as you say. When the PC is locked it cannot look at the screen, and tells you so.</p>
+</section>
+
+<section id="files">
+  <h2>Files and your phone</h2>
+  <p>Files go both ways, encrypted.</p>
+  <ul>
+    <li><b>To the phone:</b> “send the newest download to my phone”, “send rent.pdf to my phone”, “send a screenshot to my phone”. Or right-click a file &gt; Send to &gt; <b>My phone (Raptra)</b>.</li>
+    <li><b>To the PC:</b> tap <b>+</b> beside the text and choose a photo, a film or a file. Say what is to become of it: “How much is this bill?”, “put it on the desktop”, “print it”. Without words it goes to Downloads &gt; Raptra.</li>
+    <li>Up to 300 MB for each file. A photo is there in seconds. 100 MB of film takes a quarter of an hour or longer.</li>
+  </ul>
+</section>
+
+<section id="phone">
+  <h2>Use your phone</h2>
+  <p>It works from any network to any other. The PC has to be on and signed in, with Raptra running. Starting with Windows, and staying awake while plugged in or always, are in Settings &gt; Phone.</p>
+  <div class="phones"><img src="pictures/android-photo.webp" width="600" height="1333" loading="lazy" alt="The first page: a photo of a bill with the order “Add it to my expenses”"><img src="pictures/android-live.webp" width="600" height="1333" loading="lazy" alt="The live view of the PC"><img src="pictures/android-ask.webp" width="600" height="1333" loading="lazy" alt="A question on the phone: No, or Do it now"><img src="pictures/android-seal.webp" width="600" height="1333" loading="lazy" alt="The sealed PC"></div>
+  <ul>
+    <li><b>Talk or type.</b> Everything you can say at the PC works here.</li>
+    <li><b>Live view.</b> See the screen of the PC move, and talk with it like on a call. Two fingers bring the picture closer. With a Gemini or OpenAI key on the PC it answers in a voice of its own.</li>
+    <li><b>Apps of the PC.</b> Choose up to 24, and open them with one tap.</li>
+    <li><b>Questions.</b> Before something risky your phone asks. No answer means no.</li>
+    <li><b>Hey Raptra</b> on Android: switch it on in the settings of the app. An iPhone does not allow this for a page.</li>
+  </ul>
+  <figure class="shot"><img src="pictures/app-phone.webp" width="900" height="443" loading="lazy" alt="Settings, Phone: connect a phone, seal this PC, and the relay"></figure>
+  <h3>Seal the PC</h3>
+  <p>For when other people can get at it. <b>Seal the PC</b> on the phone blurs the display and switches keyboard and mouse off. Your phone works on. To open it, tap <b>Sealed</b> there.</p>
+  <p class="mind"><b>Without the phone:</b> press <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Del</kbd>, choose <b>Lock</b>, and sign in to Windows. That works even when Raptra or the phone does not. On a Mac: <kbd>Control</kbd> <kbd>Command</kbd> <kbd>Q</kbd>, then sign in.</p>
+  <p><b>Lost your phone?</b> Settings &gt; Phone &gt; <b>Remove</b>. It can then do nothing more.</p>
+</section>
+
+<section id="safety">
+  <h2>Stay in charge</h2>
+  <p>The stance decides how far Raptra goes. You choose it in the deck.</p>
+  <table>
+    <tr><th scope="row">Coach</th><td>Draws on your screen and shows you how. You click.</td></tr>
+    <tr><th scope="row">Scout</th><td>Shows every step it would take, and touches nothing. Good for the first day.</td></tr>
+    <tr><th scope="row">Shadow</th><td>Works inside apps, also in a window behind yours. Your mouse stays yours. For every day.</td></tr>
+    <tr><th scope="row">Strike</th><td>Takes your real mouse and keyboard, for apps that do not react to Shadow, such as many games. Allow it first in Settings &gt; Safety. Move the mouse to take over.</td></tr>
+  </table>
+  <ul>
+    <li>Before it <b>sends, deletes, closes, restarts or shuts down</b>, it asks. Say “do it now” or “no”, or click. No answer means no.</li>
+    <li><b>Passwords, signing in and payments</b> need your own click. A spoken yes is not enough.</li>
+    <li><b>“Do it now”</b> at the end of an order skips the question: “close this window, do it now”.</li>
+    <li><b>One app (Private)</b> in Settings &gt; Privacy shares the windows of a single app and nothing else.</li>
+  </ul>
+  <figure class="shot"><img src="pictures/app-safety.webp" width="900" height="485" loading="lazy" alt="Settings, Safety: what asks first, what needs your click, and the switch for Strike"></figure>
+</section>
+
+<section id="memory">
+  <h2>Memory and contacts</h2>
+  <p>“Remember that I use Edge.” “What do you remember?” “Forget about the old address.” All of it stays on your PC, in Settings &gt; Memory, where you can read and delete it. Passwords, codes and card numbers are not kept.</p>
+  <p>In <b>Settings &gt; Contacts</b> you add people, or import a .vcf or .csv file from your phone, Google or Outlook. Then “message Anna on WhatsApp: I am on my way” is enough. Raptra writes the message, asks, and only then sends it. When two people fit a name, it names them and waits for the whole name.</p>
+</section>
+
+<section id="language">
+  <h2>Your language</h2>
+  <p>Ask in Tamil and it answers in Tamil. Hindi, Telugu, Malayalam, Kannada and others work the same way, and you may change from one sentence to the next. Clear orders work in Tamil, too: <span lang="ta">“நோட்பேட் ஓபன் பண்ணு”, “வால்யூம் 40 வை”</span>, or “volume kammi pannu”.</p>
+  <ul>
+    <li><b>To speak it at the PC:</b> English is written down on your PC. For other languages choose Google or OpenAI in Settings &gt; Voice, or use Live talk. They get what you say as sound, only after you agreed.</li>
+    <li><b>To hear it:</b> Windows Settings &gt; Time &amp; language &gt; Speech &gt; <b>Add voices</b>.</li>
+    <li><b>On Android</b> you choose up to three languages in the settings of the app, and it hears by itself which one it is (Android 13 or newer).</li>
+  </ul>
+</section>
+
+<section id="trouble">
+  <h2>When something does not work</h2>
+  <div class="faq">
+    <details><summary>Nothing happens when I hold the keys</summary><p>Another program may own them. Pick others in Settings &gt; Shortcuts. If the eyes turn blue but no words appear: Windows Settings &gt; Privacy &amp; security &gt; Microphone &gt; <b>Let desktop apps access your microphone</b>.</p></details>
+    <details><summary>It clicks, but the app does not react</summary><p>Some apps and many games ignore clicks that come from inside. Allow <b>Strike</b> in Settings &gt; Safety and choose it in the deck. Apps that run as administrator cannot be reached at all, nor can the permission prompt of Windows.</p></details>
+    <details><summary>It presses the wrong button</summary><p>Say “show numbers” and then the number. Or name the button as it is written: “click Save as”.</p></details>
+    <details><summary>The phone does not find the PC</summary><p>From version 1.4.1 on, the phone says why: the PC was shut down, sleeps, or Raptra was closed there, and since when. Is the PC on, is somebody signed in, and is the raptor beside the clock? Settings &gt; Phone &gt; <b>Found from anywhere</b> starts Raptra with Windows and keeps a plugged-in PC awake. Is the PC online by itself, and not through the hotspot of the phone you took along? If a network blocks almost everything, try mobile data on the phone.</p></details>
+    <details><summary>The code for the phone does not work any more</summary><p>It is good for five minutes and for one phone. Choose <b>Connect a phone</b> again for a new one.</p></details>
+    <details><summary>The iPhone forgot the link</summary><p>Raptra was open in Safari and not on the home screen. Link it again, then Share &gt; <b>Add to Home Screen</b>, and open it from there.</p></details>
+    <details><summary>A task stops in the middle</summary><p>The deck says why. A busy model or a lost connection is waited for. Say “continue the task” to go on. With a small model on your own PC, give shorter tasks.</p></details>
+    <details><summary>It does not find a person or the message field in WhatsApp</summary><p>Get version 1.4.0 or newer: this part was built anew there. Put the person into Settings &gt; Contacts with the same name as in WhatsApp. If it still fails, say “show numbers” and choose the field yourself, and please tell us.</p></details>
+    <details><summary>It answers in the wrong language</summary><p>In Settings &gt; Voice, look at <b>Written down by</b>. “This PC” understands English best. Google and OpenAI understand the others.</p></details>
+    <details><summary>Where do I report a problem?</summary><p>On <a href="https://github.com/mahasufwazeed/raptra/issues">GitHub</a>. Say what you asked for, what you saw, and which version you have (Settings &gt; About). Never put keys, passwords or private pictures into a report: everybody can read it.</p></details>
+  </div>
+</section>
+
+<section id="update">
+  <h2>Update and remove</h2>
+  <ul>
+    <li><b>Windows:</b> Settings &gt; About &gt; <b>Look for a new version</b>. Raptra loads it, checks the fingerprint, closes for about a minute and comes back. It never looks by itself.</li>
+    <li><b>Mac:</b> the same button opens the page of the new version. <b>Android:</b> the same button in the settings of the app opens the download.</li>
+    <li><b>iPhone:</b> nothing to do.</li>
+    <li><b>Remove on Windows:</b> Windows Settings &gt; Apps &gt; Installed apps &gt; Raptra. Your settings and your memory are in <code>%APPDATA%\Raptra</code>.</li>
+    <li><b>Remove on a Mac:</b> put Raptra from Applications into the bin. The data is in <code>~/Library/Application Support/Raptra</code>.</li>
+  </ul>
+  <p>For everything in more depth there is the <a href="https://github.com/mahasufwazeed/raptra#the-handbook">handbook on GitHub</a>.</p>
+</section>
+</main>
+</div>
+
+<footer><div class="wide end"><a class="btn" href="./#download">Get Raptra</a><p>Raptra is free and open source under the <a href="https://github.com/mahasufwazeed/raptra/blob/main/LICENSE">MIT License</a>. Windows, Android, Mac, iPhone, Gemini, OpenAI, Anthropic and WhatsApp are names of their owners. This project has nothing to do with them.</p></div></footer>
+</body>
+</html>
