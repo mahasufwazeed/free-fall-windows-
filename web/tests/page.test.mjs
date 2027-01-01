@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { address, button, enter, errors, hash, hears, host, linked, onlyBreak, run, sees, send, shot, skip, tap, tell, text, type, until, wait } from './browser.mjs'
+import { address, button, enter, errors, hash, hears, host, linked, onlyBreak, press, run, sees, send, shot, skip, tap, tell, text, type, until, wait } from './browser.mjs'
 
 test('linking: the code in the address, the same digits, and nothing of it left', { skip }, async () => {
   await send('Page.navigate', { url: address + hash })
@@ -125,8 +125,15 @@ test('apps, the seal and the settings', { skip }, async () => {
   await run(() => document.querySelector('button.app').click())
   await tap('Done')
   await until('its picture', () => run(() => document.querySelector('.plate img')?.naturalWidth > 20))
-  await tap(`Open ${first}`)
+  // The page is drawn anew while the finger is down: it is still a short tap, and nothing opens above it.
+  await press(`Open ${first}`, () => run(() => document.querySelector('textarea').dispatchEvent(new Event('input', { bubbles: true }))), 200)
   await host.says(/would open/)
+  await wait(900)
+  assert.doesNotMatch(await text(), /^Apps on/)
+  await until('the tile again', () => run(() => !document.querySelector('.plate.lit')))
+  await press(`Open ${first}`, null, 900)
+  await sees(/^Apps on/)
+  await tap('Done')
   await tap('Lock display, keyboard and mouse')
   await sees(/Sealed/)
   await tap('Unlock')

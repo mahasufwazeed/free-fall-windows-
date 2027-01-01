@@ -142,7 +142,9 @@ public sealed class PhoneHost : IDisposable
     /// What a phone finds at the relays when this PC is not there: since when, and why. "on" while it runs, said again now and
     /// then, so that after a power cut or without internet the phone still knows when it was there last.
     string _why = "on";
-    long _noted, _since;
+    long _noted, _since, _left;
+    /// So long after its last word it does not answer: whoever asks right then would take it for being there, and wait for it.
+    internal static int LeavesFor = 5000;
     const int NoteAgain = 150_000;
     /// What else a phone should know: whether Raptra comes back by itself, and whether this PC is online through a phone.
     public Func<(bool Starts, bool Hotspot)> About { get; init; } = () => default;
@@ -158,7 +160,7 @@ public sealed class PhoneHost : IDisposable
         }
         if (only is null) _noted = Environment.TickCount64;
     }
-    void Note(string why) { (_why, _since) = (why, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); Leave(); }
+    void Note(string why) { (_why, _since, _left) = (why, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Environment.TickCount64); Leave(); }
     /// Something of what the phones should know is different now.
     public void Say() { lock (_gate) Leave(); }
 
@@ -260,6 +262,11 @@ public sealed class PhoneHost : IDisposable
         lock (_gate)
         {
             if (body.Length < 30 || _peers.FirstOrDefault(p => p.In == topic) is not { } p) return;
+            if (_why is not ("on" or "no"))
+            {
+                if (Environment.TickCount64 - _left < LeavesFor) return;
+                Note("on"); // Windows did not shut down after all, or nobody said that it woke up
+            }
             if (body[0] == PhoneCrypto.Hello) { Welcome(p, body); return; }
             byte[]? plain = null;
             if (p.Now is { } now && now.Mine(body)) { p.Came[via.Address.Host] = p.Came.GetValueOrDefault(via.Address.Host) + 1; plain = now.Unpack(body); }
