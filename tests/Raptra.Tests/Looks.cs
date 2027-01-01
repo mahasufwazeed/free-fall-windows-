@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Raptra.Agent;
+using Raptra.Native;
 using Raptra.Core;
 using Raptra.UI;
 
@@ -184,6 +185,24 @@ static class Looks
             Settle(400);
             Shoot(set, "settings-Phone-iphone");
             app.Phones.StopPairing();
+            // With a phone: whether it finds this PC from afar, and what that takes
+            using (var relay = new FakeRelay())
+            {
+                KeyVault.Save("phone-looks", Convert.ToBase64String(new byte[32]));
+                app.S.Phones.Add(new PhoneDevice { Id = "looks", Name = "Pixel 9", Seen = DateTime.UtcNow });
+                (app.S.PhoneRelay, app.S.PhoneOn) = (relay.Address, true);
+                app.UsePhones();
+                CodePhone.Until(() => app.Phones.Lines.Any(l => l.Up));
+                set.Go("General"); set.Go("Phone");
+                Settle(700);
+                All(set).OfType<System.Windows.Controls.ScrollViewer>().First(v => v.ScrollableHeight > 0).ScrollToVerticalOffset(260);
+                Shoot(set, "settings-Phone-linked");
+                app.S.Phones.Clear();
+                (app.S.PhoneRelay, app.S.PhoneOn) = ("", false);
+                app.UsePhones();
+                KeyVault.Delete("phone-looks");
+                Startup.Forget();
+            }
             // The list of what you can say, opened
             set.Go("Voice");
             Settle(900);

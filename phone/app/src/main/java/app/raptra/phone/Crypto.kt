@@ -30,6 +30,7 @@ object Crypto {
     private const val HELLO: Byte = 1
     private const val WELCOME: Byte = 2
     const val DATA: Byte = 3
+    private const val NOTE: Byte = 4
     private val random = SecureRandom()
 
     fun random(n: Int) = ByteArray(n).also { random.nextBytes(it) }
@@ -98,6 +99,12 @@ object Crypto {
     }
 
     fun isWelcome(p: ByteArray) = p.isNotEmpty() && p[0] == WELCOME
+
+    fun isNote(p: ByteArray) = p.isNotEmpty() && p[0] == NOTE
+
+    /** What the PC left at the relays for whoever comes while it is not there. */
+    fun note(secret: ByteArray, p: ByteArray): ByteArray? =
+        if (p.size < 1 + 12 + 16 || !isNote(p)) null else open(derive(secret, ByteArray(0), "freefall note".toByteArray(), 32), p.copyOfRange(1, 13), p.copyOfRange(13, p.size), byteArrayOf(NOTE))
 
     /** The PC's answer: null when it is not one to this hello, or not from this PC. */
     fun welcomed(secret: ByteArray, mine: Hello, p: ByteArray): Pair<Session, ByteArray>? {

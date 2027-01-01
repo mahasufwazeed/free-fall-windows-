@@ -167,6 +167,7 @@ public typealias Moment = @convention(c) (Int32) -> Void
     _ = far.addObserver(forName: NSNotification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { _ in seen(1) }
     _ = far.addObserver(forName: NSNotification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { _ in seen(2) }
     _ = near.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in seen(3) }
+    _ = near.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in seen(5) }
     _ = far.addObserver(forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main) { _ in Layout.forget(); seen(4) }
 }
 

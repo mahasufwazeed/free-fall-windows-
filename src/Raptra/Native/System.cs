@@ -81,13 +81,23 @@ public static class KeyVault
 
 public static class Startup
 {
-    const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run", Name = "Raptra";
-    public static bool On { get { using var k = Registry.CurrentUser.OpenSubKey(Run); return k?.GetValue(Name) is string; } }
-    public static void Set(bool on)
+    const string Name = "Raptra";
+    /// A Raptra with a folder of its own is a test, or is carried around: it does not touch what starts with Windows.
+    static readonly string Root = Environment.GetEnvironmentVariable("RAPTRA_DATA") is { Length: > 0 } ? @"Software\Raptra tests\" : @"Software\Microsoft\Windows\CurrentVersion\";
+    /// Windows has a second list, of what the user switched off in the Task Manager or in Settings > Apps > Startup.
+    static string Approved => Root + @"Explorer\StartupApproved\Run";
+    /// The user switched it off there. A program must not go over that.
+    public static bool Barred { get { using var k = Registry.CurrentUser.OpenSubKey(Approved); return k?.GetValue(Name) is byte[] { Length: > 0 } b && (b[0] & 1) != 0; } }
+    public static bool On { get { using var k = Registry.CurrentUser.OpenSubKey(Root + "Run"); return k?.GetValue(Name) is string && !Barred; } }
+    /// By a click in Raptra's own settings it is switched on again there, too; `asked`: otherwise not.
+    public static void Set(bool on, bool asked = false)
     {
-        using var k = Registry.CurrentUser.CreateSubKey(Run);
+        using var k = Registry.CurrentUser.CreateSubKey(Root + "Run");
         if (on) k.SetValue(Name, $"\"{Environment.ProcessPath}\" --tray"); else k.DeleteValue(Name, false);
+        if (on && asked && Barred) using (var a = Registry.CurrentUser.OpenSubKey(Approved, true)) a?.DeleteValue(Name, false);
     }
+    /// For tests.
+    internal static void Forget() => Registry.CurrentUser.DeleteSubKeyTree(@"Software\Raptra tests", false);
 }
 
 /// `open "Notepad"`: apps from the Start menu, the user's own folders, and web addresses. Nothing else.

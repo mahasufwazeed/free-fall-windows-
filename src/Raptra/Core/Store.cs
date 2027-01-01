@@ -119,6 +119,10 @@ public sealed class Settings
     /// Files may come from the phone.
     public bool PhoneFiles { get; set; } = true;
     public bool PhoneAwake { get; set; }
+    /// Plugged in, the PC does not fall asleep while a phone is connected with it. The display may go dark.
+    public bool PhoneMains { get; set; } = true;
+    /// Whether Raptra starts with the PC was decided: by the user, or once by the first phone.
+    public bool StartDecided { get; set; }
 
     [JsonIgnore] public string Model
     {
@@ -236,6 +240,10 @@ public sealed class History
 public static class LastEnd
 {
     static string Note => Paths.File("running.txt");
+    /// Why it ends, as it was said first.
+    public static string? Why { get; private set; }
+    /// The same in one word, for the phones: off, out, update, quit, end (macOS does not say which of the two).
+    public static string Word => Why switch { null => "quit", var w when w.Contains("or Quit") => "end", var w when w.Contains("shutting down") => "off", var w when w.Contains("signed out") => "out", var w when w.Contains("pdate") || w.Contains("installer") => "update", _ => "quit" };
     static int _said;
     /// How it ended the time before, when that was not simply Quit.
     public static string? Before { get; private set; }
@@ -263,6 +271,7 @@ public static class LastEnd
     public static void Say(string why)
     {
         if (Interlocked.Exchange(ref _said, 1) != 0) return;
+        Why = why;
         Log.Write($"closing: {why}");
         try { File.Delete(Note); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

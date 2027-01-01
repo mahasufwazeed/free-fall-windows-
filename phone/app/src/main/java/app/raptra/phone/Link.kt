@@ -50,6 +50,8 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
 
     interface Told {
         fun line(now: Line)
+        /** The PC's last word, read at a relay. */
+        fun word(w: Word) {}
         fun said(o: JsonObject)
         fun picture(jpeg: ByteArray) {}
         /** Pieces of the live view. */
@@ -84,6 +86,9 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
     private var spoke = false
     private val waiting = LinkedHashMap<String, Waiting>()
     private var line: Line? = null
+    /** The newest one, and when it was read. */
+    private var word: Word? = null
+    private var wordAt = 0L
     private var over = false
 
     init {
@@ -177,6 +182,8 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
             s != null && t - heard < GONE && up() -> Line.Here
             !up() -> if (t - since > 12_000) Line.NoNet else Line.Looking
             t - maxOf(heard, since) > 14_000 -> Line.Silent
+            // It said itself that it is not there. A moment, in case that is from before it came back.
+            word?.gone == true && t - maxOf(since, wordAt) > 2500 -> Line.Silent
             else -> Line.Looking
         }
         if (l != line) { line = l; told.line(l) }
@@ -185,6 +192,7 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
     /** True: it is from the PC. */
     private fun got(p: ByteArray): Boolean {
         if (over) return false
+        if (Crypto.isNote(p)) { Crypto.note(pc.secret, p)?.let { read(it) }; return false }
         if (Crypto.isWelcome(p)) {
             val (s, _) = hellos.firstNotNullOfOrNull { Crypto.welcomed(pc.secret, it, p) } ?: return false
             if (session?.id.contentEquals(s.id)) return true
@@ -211,6 +219,20 @@ class Link(private val pc: Pc, private val phone: String, private val told: Told
         if (o.text("t") == "got") { if (waiting.remove(o.text("id")) != null) told.arrived(o.text("id")) } else told.said(o)
         look()
         return true
+    }
+
+    /** Each relay keeps one, and not every relay got the newest. */
+    private fun read(note: ByteArray) {
+        val w = try { (Json.parseToJsonElement(String(note)) as? JsonObject)?.let { Word.read(it) } } catch (_: IllegalArgumentException) { null } ?: return
+        val old = word
+        if (old != null && w.at <= old.at) return
+        word = w
+        wordAt = now()
+        told.word(w)
+        // It is there again, or just went away: nobody waits for the next round.
+        if (!w.gone && (old == null || old.gone)) helloAt = 0
+        if (w.gone && session != null && (old?.gone == false || Math.abs(System.currentTimeMillis() - w.at) < 60_000)) { heard = minOf(heard, now() - GONE); helloAt = 0 }
+        look()
     }
 
     private companion object { const val GONE = 20_000L }

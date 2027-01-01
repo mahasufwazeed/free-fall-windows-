@@ -48,7 +48,7 @@ export class Secret {
   async session(shared, phone, pc) { return expand(await signs(await hmac(this.mac, shared)), cat(utf8('freefall session'), phone, pc), 64) }
 }
 
-const HELLO = 1, WELCOME = 2, DATA = 3, KEY = 65
+const HELLO = 1, WELCOME = 2, DATA = 3, NOTE = 4, KEY = 65
 const P256 = { name: 'ECDH', namedCurve: 'P-256' }
 
 export async function sayHello(secret, about) {
@@ -59,6 +59,36 @@ export async function sayHello(secret, about) {
 }
 
 export const isWelcome = p => p[0] === WELCOME
+
+/** What the PC left at the relays for whoever comes while it is not there: that it is there, or why not, and since when. */
+export async function readNote(secret, p) {
+  const plain = p.length < 1 + 12 + 16 || p[0] !== NOTE ? null : await open(await secret.key('freefall note'), p.slice(1, 13), p.slice(13), Uint8Array.of(NOTE))
+  try { const o = plain && JSON.parse(read.decode(plain)); return typeof o?.why === 'string' && Number.isFinite(o.at) ? o : null } catch { return null }
+}
+
+const NOTHING = 'The PC does not answer. Is it on and awake, and is Raptra open there?'
+/** Why nobody answers, and what to do. The same as Word.kt in the Android app. */
+export function says(word, now = Date.now()) {
+  if (!word) return NOTHING
+  const { why, at, starts, hotspot, mac } = word, it = mac ? 'Your Mac' : 'Your PC'
+  const two = n => `${n}`.padStart(2, '0'), d = new Date(at), clock = `${two(d.getHours())}:${two(d.getMinutes())}`, before = new Date(now)
+  before.setDate(before.getDate() - 1)
+  const then = d.toDateString() === new Date(now).toDateString() ? `at ${clock}` : d.toDateString() === before.toDateString() ? `yesterday at ${clock}` : `on ${d.getDate()} ${d.toLocaleString('en', { month: 'long' })} at ${clock}`
+  const back = starts ? 'Sign in there, and it links by itself.' : 'Sign in and open Raptra there, and it links by itself.'
+  const since = `${it} has been out of reach since about ${then.replace(/^at /, '')}`
+  switch (why) {
+    case 'sleep': return `${it} went to sleep ${then}. Wake it up, and it links by itself.`
+    case 'off': return `${it} was shut down or restarted ${then}. ${back}`
+    case 'out': return `Somebody signed out there ${then}. ${back}`
+    case 'quit': return `Raptra was closed there ${then}. Open it again, and it links by itself.`
+    case 'update': return now - at < 10 * 60_000 ? 'Raptra is being updated there. That takes a minute or two.' : `Raptra was updated there ${then} and has not come back. Open it there.`
+    case 'end': return `Raptra ended there ${then}. Open it again, and it links by itself.`
+    case 'no': return 'Phones are switched off there. Switch them on in Raptra, Settings, Phone.'
+    // It says so again every two and a half minutes.
+    case 'on': return now - at < 6 * 60_000 ? `${it} is on, but its answer does not come through. Raptra keeps trying.` : hotspot ? `${since}. It was on a phone's hotspot, which may be gone.` : `${since}: asleep, switched off or without internet.`
+    default: return NOTHING
+  }
+}
 
 /** The PC's answer: null when it is not one to this hello, or not from this PC. */
 export async function welcomed(secret, hello, p) {
@@ -204,7 +234,8 @@ export class Relay {
     ws.binaryType = 'arraybuffer'
     this.#left = new Uint8Array(0)
     const mine = f => (...a) => { if (this.ws === ws) f(...a) }
-    this.late = setTimeout(mine(() => this.#broken()), 15_000)
+    // Some computers of the free relays take the call and never say a word: then soon another try, which often gets another one.
+    this.late = setTimeout(mine(() => this.#broken()), this.#tries < 3 ? 7000 : 15_000)
     ws.onopen = mine(() => {
       const { user, password } = this.address
       ws.send(packet(0x10, cat(word('MQTT'), [4, 2 | (user != null ? 0x80 : 0) | (password != null ? 0x40 : 0), 0, Relay.ALIVE], word('f' + hex(random(10))), user != null ? word(user) : [], password != null ? word(password) : [])))
@@ -255,7 +286,7 @@ export class Relay {
   #again() {
     if (this.#over) return
     clearTimeout(this.wait)
-    this.wait = setTimeout(() => this.#open(), Math.min(30, 2 ** Math.min(this.#tries++, 5)) * 1000 * (0.5 + Math.random() / 2))
+    this.wait = setTimeout(() => this.#open(), Math.min(10, 2 ** Math.min(this.#tries++, 5)) * 1000 * (0.5 + Math.random() / 2))
   }
   send(topic, body, first = false, key = null, last = false) {
     if (!this.up) return
@@ -282,7 +313,7 @@ const GONE = 20_000
 
 /**
  * Says hello, keeps in touch, sends again what did not arrive, and never does anything twice. `told` hears of it:
- * line('nonet'|'looking'|'silent'|'here'), said(object), film(bytes), picture(jpeg), sound(bytes), piece(bytes), digits(four), lost(what), arrived(id).
+ * line('nonet'|'looking'|'silent'|'here'), word(object), said(object), film(bytes), picture(jpeg), sound(bytes), piece(bytes), digits(four), lost(what), arrived(id).
  */
 export class Link {
   #hellos = []
@@ -302,6 +333,9 @@ export class Link {
   #spares = false
   /** The phone came into another network, or back to this page. */
   #moved = 0
+  /** The newest word of the PC, and when it was read. */
+  #word = null
+  #wordAt = 0
 
   constructor(pc, phone, told) { Object.assign(this, { pc, phone, told, relays: [] }); this.ready = this.#begin() }
   async #begin() {
@@ -376,13 +410,16 @@ export class Link {
       }
     }
     for (const [k, w] of this.#waiting) if (t - w.since > 25_000) { this.#waiting.delete(k); this.told.lost?.(w.what) }
-    const line = this.#session && t - this.#heard < GONE && this.#up() ? 'here' : !this.#up() ? (t - since > 12_000 ? 'nonet' : 'looking') : t - Math.max(this.#heard, since) > 14_000 ? 'silent' : 'looking'
+    const line = this.#session && t - this.#heard < GONE && this.#up() ? 'here' : !this.#up() ? (t - since > 12_000 ? 'nonet' : 'looking') : t - Math.max(this.#heard, since) > 14_000 ? 'silent'
+      // It said itself that it is not there. A moment, in case that is from before it came back.
+      : this.#word && this.#word.why !== 'on' && t - Math.max(since, this.#wordAt) > 2500 ? 'silent' : 'looking'
     if (line !== this.#line) { this.#line = line; this.told.line?.(line) }
   }
 
   /** Opened as they come, side by side; heard in the order they came. */
   #got(p) {
-    if (this.#over) return
+    if (this.#over || !p.length) return
+    if (p[0] === NOTE) { readNote(this.pc.secret, p).then(w => { if (w && !this.#over) this.#read(w) }); return }
     if (isWelcome(p)) { this.#greets++; this.#order = this.#order.then(() => this.#welcome(p)).catch(() => { }).then(() => { this.#greets-- }); return }
     // The keys are still being worked out, and what comes right behind the welcome needs them.
     if (this.#greets) { this.#order = this.#order.then(async () => { const plain = await this.#session?.unpack(p); if (plain && !this.#over) this.#said(plain) }).catch(e => console.warn('link', e)); return }
@@ -390,6 +427,18 @@ export class Link {
     if (!from) return
     const opened = from.unpack(p)
     this.#order = this.#order.then(async () => { const plain = await opened; if (plain && !this.#over && from === this.#session) this.#said(plain) }).catch(e => console.warn('link', e))
+  }
+  /** Each relay keeps one, and not every relay got the newest. */
+  #read(w) {
+    const old = this.#word
+    if (old && w.at <= old.at) return
+    this.#word = w
+    this.#wordAt = Date.now()
+    this.told.word?.(w)
+    // It is there again, or just went away: nobody waits for the next round.
+    if (w.why === 'on' && old?.why !== 'on') this.#helloAt = 0
+    if (w.why !== 'on' && this.#session && (old?.why === 'on' || Math.abs(Date.now() - w.at) < 60_000)) { this.#heard = Math.min(this.#heard, Date.now() - GONE); this.#helloAt = 0 }
+    this.#look()
   }
   async #welcome(p) {
     if (this.#session && Date.now() - this.#heard < GONE) return // an answer to an older hello, or a second copy

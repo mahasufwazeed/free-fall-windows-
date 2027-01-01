@@ -351,6 +351,64 @@ static class EndToEnd
     static string Say(TaskRecord? t) => (_model is null ? "" : $"[model: {string.Join(", ", _model.Notes)}] ") + Told(t);
     static string Told(TaskRecord? t) => t is null ? "the task never ended\n" + LogTail() : $"landed {t.Landed}, problem '{t.Problem}', steps {string.Join(" | ", t.Steps.Select(s => $"{s.Text}: {s.Status}"))}";
 
+    /// The whole app and a phone, without a screen, a key or the mouse: what the phone finds when this PC goes and comes back.
+    /// Usage: Raptra.Tests found <Raptra.exe> <work folder>
+    public static int Found(string exe, string folder)
+    {
+        (_exe, _work) = (exe, folder);
+        Directory.CreateDirectory(folder);
+        Environment.SetEnvironmentVariable("RAPTRA_VAULT", Vault);
+        using var relay = new FakeRelay();
+        var secret = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+        const string id = "e2efound";
+        KeyVault.Save($"phone-{id}", Convert.ToBase64String(secret));
+        try
+        {
+            object Knowing() => new { Onboarded = true, Mode = "Background", Provider = "Local", OpenKeys = "Ctrl+Alt+Shift+F11", TalkKeys = "Ctrl+Alt+Shift+F12", PhoneOn = true, PhoneRelay = relay.Address, Phones = new[] { new { Id = id, Name = "Test phone" } } };
+            // What a phone finds that looks right now
+            (string Why, bool Starts, string All) Finds()
+            {
+                using var p = new CodePhone(relay.Address, secret, "Test phone");
+                return CodePhone.Until(() => p.Notes.Count > 0, 2) ? (p.Notes[^1].Text("why"), p.Notes[^1].GetProperty("starts").GetBoolean(), p.Notes[^1].GetRawText()) : ("nothing", false, "nothing");
+            }
+            // It says hello again when nobody answers, as the real ones do
+            bool Answers()
+            {
+                for (var i = 0; i < 4; i++) { using var p = new CodePhone(relay.Address, secret, "Test phone"); if (p.Join(3.5) && CodePhone.Until(() => { p.Ping(); return p.Last("state") is not null; }, 4)) return true; }
+                return false;
+            }
+            void Tell(uint msg, nint w, nint l) { foreach (var h in Windows()) PostMessageW(h, msg, w, l); }
+
+            StartApp(Knowing());
+            Check("a phone reaches the app", Answers(), LogTail());
+            Check("with its first phone it starts with Windows, and the phone knows", Until(() => Finds() is { Why: "on", Starts: true }, 4) && LogTail(60).Contains("starts with the PC from now on"), $"{Finds()} {LogTail(20)}");
+            Check("written down, so nobody is asked again", Until(() => File.ReadAllText(Path.Combine(Data, "settings.json")).Contains("\"StartDecided\": true") || File.ReadAllText(Path.Combine(Data, "settings.json")).Contains("\"StartDecided\":true"), 4));
+
+            // Windows says that the PC goes to sleep, and that it woke up
+            Tell(0x218, 4, 0);
+            var slept = Until(() => Finds().Why == "sleep", 5);
+            Check("it goes to sleep", slept, $"{Finds()} {LogTail(8)}");
+            Tell(0x218, 7, 0); Tell(0x218, 18, 0);
+            Check("and woke up", Until(() => Finds().Why == "on", 5) && Answers(), $"{Finds()} {LogTail(8)}");
+
+            // Windows shuts down
+            var clock = Stopwatch.StartNew();
+            Tell(0x11, 0, 0); Tell(0x16, 1, 0);
+            var ended = _app!.WaitForExit(8000);
+            Check("Windows shuts down: the app ends in time", ended && clock.ElapsedMilliseconds < 4500, $"{clock.ElapsedMilliseconds} ms {LogTail(8)}");
+            Check("and the phone reads that, and that it comes back by itself", Finds() is { Why: "off", Starts: true }, Finds());
+
+            // Signed in again: as Windows starts it
+            StartApp(Knowing(), fresh: false);
+            Check("after the restart the phone is linked again", Answers() && Until(() => Finds().Why == "on", 3), $"{Finds()} {LogTail(12)}");
+            _app!.Kill(true); _app.WaitForExit(3000);
+            Check("after a power cut it knows at least until when", Finds() is { Why: "on", All: var all } && all.Contains("\"at\":1"), Finds());
+        }
+        finally { StopApp(); KeyVault.Delete($"phone-{id}"); Environment.SetEnvironmentVariable("RAPTRA_DATA", Data); Startup.Forget(); }
+        Console.WriteLine($"found: {_ok} passed, {Failed.Count} failed");
+        return Failed.Count;
+    }
+
     public static int Run(string[] a)
     {
         (_exe, _work) = (a[0], a[1]);
